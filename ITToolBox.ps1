@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.14.11
+    ITToolBox v4.14.12
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -16,6 +16,8 @@
       - Install/Uninstall apps (multi-select, by category, by pack)
       - Bulk update via Winget
       - Full App CRUD (Add, Edit, Delete, Move between categories)
+      - App descriptions (v4.14.12): one line per app saying what it does / what it is for,
+        shown in the console lists and details, the Web UI and the AI assistant
       - Install methods: Winget, direct Download (.exe/.msi), or remote Script (.ps1)
       - Installer-type templates for one-shot silent-install parameters
         (NSIS / Inno Setup / MSI-Generic / InstallShield)
@@ -42,13 +44,26 @@
         "ExportDate":"...", "AppsConfig":[ <app>, ... ], "Lists":[ <pack>, ... ],
         "Scripts":[ <script>, ... ] }
       <app>  = { Name, ID, Type (Winget|MSStore|Download|Script), Category, Params,
-                 Prereq:{Type,ID,Params} }
+                 Prereq:{Type,ID,Params}, Description }   (Description optional, max 300)
       <pack> = { Name, Apps:[ <app>, ... ] }
       <script> = { Name, Category, Engine (Any|5.1|7), Source (Embedded|Url), Url, Params,
                    Description, Code }
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
 
+    CHANGELOG v4.14.12:
+      NEW   App DESCRIPTION field (what the app does / what it is for, one line, max 300 chars).
+            Stored in the APPSCONFIG block, exported / imported / synced in the JSON (key
+            "Description"; older files without it still load). Verbose mode: shown in dark grey
+            after the name in every app list (install, uninstall, packs, edit...), in View app
+            details and in Edit app ([7] Description); asked (optional) when an app is added.
+            Web UI 1.6.1: description under the name in the install tiles and the catalog table,
+            in the tooltip, in the app form (Description field) and included in the app search.
+            AI mode: list_apps shows and searches the description, app_info and the add / edit
+            summaries show it, add_app / edit_app accept "description"; new rule 15 tells the
+            model to answer "what does X do / which app for Y" from the descriptions.
+      CHG   Sync: a catalog without descriptions never blanks the local ones; a description
+            change alone does not mark a pack as different.
     CHANGELOG v4.14.11:
       NEW   Web UI 1.6.0 - PARALLEL TASKS. Long tasks run in their own hidden PowerShell process (the
             same script started as a "worker", talking to the Web UI server over HTTP with a private
@@ -416,7 +431,7 @@ try {
 try { $Host.UI.RawUI.BackgroundColor = "Black" } catch {}
 Clear-Host
 
-$SCRIPT_VERSION    = "4.14.11"
+$SCRIPT_VERSION    = "4.14.12"
 $script:CliArgs    = @($args)                # command line (-UI -Port N -Lan -NoBrowser -UISelfTest), read by Module 16
 $ScriptPath        = $PSCommandPath          # Path to this script (for self-modification)
 $script:AppsConfig = @()                     # App database (in memory)
@@ -668,6 +683,22 @@ function Read-CategoryChoice {
 #   $null if the user pressed [V]
 # ============================================================================
 
+# Ends a selection-list line: prints the item's description (.Desc, optional) in dark grey
+# after the label, cut to the console width so every item stays on one line.
+function Write-SelectionDesc {
+    param([object]$Item, [int]$Used)
+    $d = ""
+    if ($Item.PSObject.Properties['Desc']) { $d = "$($Item.Desc)".Trim() }
+    if (-not $d) { Write-Host ""; return }
+    $w = 120
+    try { $w = [Console]::WindowWidth } catch { }
+    if ($w -lt 40) { $w = 120 }
+    $room = $w - $Used - 5
+    if ($room -lt 12) { Write-Host ""; return }
+    if ($d.Length -gt $room) { $d = $d.Substring(0, $room - 3).TrimEnd() + "..." }
+    Write-Host ("  - " + $d) -ForegroundColor DarkGray
+}
+
 function Invoke-SelectionMenu {
     param(
         [string]      $Title,
@@ -715,13 +746,15 @@ function Invoke-SelectionMenu {
                     $di++
                     if ($item.Disabled) {
                         $note = if ($item.Note) { "  [$($item.Note)]" } else { "" }
-                        Write-Host "  [---] $($item.Label)$note" -ForegroundColor DarkGray
+                        Write-Host "  [---] $($item.Label)$note" -ForegroundColor DarkGray -NoNewline
+                        Write-SelectionDesc $item ("  [---] $($item.Label)$note").Length
                     } else {
                         $on   = ($sel[$di] -eq $true)
                         $mark = if ($on) { "[X]" } else { "[ ]" }
                         $col  = if ($on) { "Green" } else { "White" }
                         $note = if ($item.Note) { "  [$($item.Note)]" } else { "" }
-                        Write-Host "  $mark $di. $($item.Label)$note" -ForegroundColor $col
+                        Write-Host "  $mark $di. $($item.Label)$note" -ForegroundColor $col -NoNewline
+                        Write-SelectionDesc $item ("  $mark $di. $($item.Label)$note").Length
                     }
                 }
                 Write-Host ""
@@ -732,13 +765,15 @@ function Invoke-SelectionMenu {
                 $di   = $i + 1
                 if ($item.Disabled) {
                     $note = if ($item.Note) { "  [$($item.Note)]" } else { "" }
-                    Write-Host "  [---] $($item.Label)$note" -ForegroundColor DarkGray
+                    Write-Host "  [---] $($item.Label)$note" -ForegroundColor DarkGray -NoNewline
+                    Write-SelectionDesc $item ("  [---] $($item.Label)$note").Length
                 } else {
                     $on   = ($sel[$di] -eq $true)
                     $mark = if ($on) { "[X]" } else { "[ ]" }
                     $col  = if ($on) { "Green" } else { "White" }
                     $note = if ($item.Note) { "  [$($item.Note)]" } else { "" }
-                    Write-Host "  $mark $di. $($item.Label)$note" -ForegroundColor $col
+                    Write-Host "  $mark $di. $($item.Label)$note" -ForegroundColor $col -NoNewline
+                    Write-SelectionDesc $item ("  $mark $di. $($item.Label)$note").Length
                 }
             }
         }
@@ -889,13 +924,16 @@ function ConvertTo-CanonicalApp {
     $cat = ConvertTo-SafeText $cat 60
     if ([string]::IsNullOrWhiteSpace($cat)) { $cat = "General" }
 
+    $desc = if ($a.Description) { $a.Description } elseif ($a.Descripcion) { $a.Descripcion } else { "" }
+
     return @{
-        Name     = ConvertTo-SafeText $name 120
-        ID       = ConvertTo-SafeText $a.ID 1000
-        Type     = $type
-        Category = $cat
-        Params   = ConvertTo-SafeText $a.Params 500
-        Prereq   = ConvertTo-CanonicalPrereq -p $a.Prereq
+        Name        = ConvertTo-SafeText $name 120
+        ID          = ConvertTo-SafeText $a.ID 1000
+        Type        = $type
+        Category    = $cat
+        Params      = ConvertTo-SafeText $a.Params 500
+        Prereq      = ConvertTo-CanonicalPrereq -p $a.Prereq
+        Description = ConvertTo-SafeText $desc 300
     }
 }
 
@@ -972,6 +1010,7 @@ function Copy-App {
         Category = "$($a.Category)"
         Params   = "$($a.Params)"
         Prereq   = @{ Type = "$($pr.Type)"; ID = "$($pr.ID)"; Params = "$($pr.Params)" }
+        Description = "$($a.Description)"
     }
 }
 
@@ -986,6 +1025,7 @@ function ConvertTo-ExportApp {
         Category = $c.Category
         Params   = $c.Params
         Prereq   = [ordered]@{ Type = $c.Prereq.Type; ID = $c.Prereq.ID; Params = $c.Prereq.Params }
+        Description = $c.Description
     }
 }
 
@@ -1119,6 +1159,7 @@ function Get-AppItems {
             Tag      = $app.Category
             Disabled = $excl
             Note     = if ($excl) { "already in list" } else { $null }
+            Desc     = "$($app.Description)"
         }
     }
     return $items
@@ -1150,7 +1191,7 @@ function ConvertTo-PrereqLiteral {
 function ConvertTo-AppLiteral {
     param([object]$a)
     $cat = if ($a.Category) { $a.Category } else { "General" }
-    return "@{Name=$(ConvertTo-PsLiteral $a.Name); ID=$(ConvertTo-PsLiteral $a.ID); Type=$(ConvertTo-PsLiteral $a.Type); Category=$(ConvertTo-PsLiteral $cat); Params=$(ConvertTo-PsLiteral $a.Params); Prereq=$(ConvertTo-PrereqLiteral -p $a.Prereq)}"
+    return "@{Name=$(ConvertTo-PsLiteral $a.Name); ID=$(ConvertTo-PsLiteral $a.ID); Type=$(ConvertTo-PsLiteral $a.Type); Category=$(ConvertTo-PsLiteral $cat); Params=$(ConvertTo-PsLiteral $a.Params); Prereq=$(ConvertTo-PrereqLiteral -p $a.Prereq); Description=$(ConvertTo-PsLiteral $a.Description)}"
 }
 
 # Rewrites ONE marker-delimited data block of this very script.
@@ -2486,7 +2527,8 @@ function Show-UninstallFromPackMenu {
 # ============================================================================
 # MODULE 10: FULL APPLICATION CRUD
 #
-# Show-ViewAppDetails  -> view every field of an app
+# Show-ViewAppDetails  -> view every field of an app (incl. Description)
+# Read-AppDescription  -> optional one-line description asked when an app is added
 # Show-AddAppByWinget  -> search Winget and add the result to the script
 # Show-AddAppManual    -> add a manually-downloaded app (URL-based installer only)
 # Show-EditAppMenu     -> edit any field of an existing app
@@ -2517,7 +2559,8 @@ function Show-ViewAppDetails {
                 Write-Host " --- $($a.Category) ---" -ForegroundColor Cyan
                 $lastCat = $a.Category
             }
-            Write-Host "   $($i+1). $($a.Name)  [$($a.Type)]" -ForegroundColor White
+            Write-Host "   $($i+1). $($a.Name)  [$($a.Type)]" -ForegroundColor White -NoNewline
+            Write-SelectionDesc ([PSCustomObject]@{ Desc = $a.Description }) ("   $($i+1). $($a.Name)  [$($a.Type)]").Length
         }
 
         Show-PageFooter "[No.] View full detail`n[V] Back"
@@ -2532,6 +2575,7 @@ function Show-ViewAppDetails {
                 Show-PageTitle "DETAILS: $($a.Name)"
                 Write-Host ""
                 Write-Host "  Name        : $($a.Name)"     -ForegroundColor White
+                Write-Host "  Description : $(if($a.Description) {$a.Description} else{'(none)'})" -ForegroundColor Cyan
                 Write-Host "  Category    : $($a.Category)" -ForegroundColor White
                 Write-Host "  ID / URL    : $($a.ID)"       -ForegroundColor White
                 Write-Host "  Type        : $($a.Type)"     -ForegroundColor White
@@ -2647,6 +2691,17 @@ function Read-PrereqDefinition {
 }
 
 # -----------------------------------------------------------------------------
+# Asks for the optional one-line description of an app (what it does / what it
+# is for). Shown in the install lists, the Web UI and the AI assistant.
+# -----------------------------------------------------------------------------
+function Read-AppDescription {
+    Write-Host ""
+    Write-Host " DESCRIPTION (optional)" -ForegroundColor Yellow
+    Write-Host "   One line: what the app does or what it is for." -ForegroundColor Gray
+    return (ConvertTo-SafeText (Read-Host " Description (ENTER = none)") 300)
+}
+
+# -----------------------------------------------------------------------------
 # ADD APP FROM WINGET (built-in search)
 # -----------------------------------------------------------------------------
 function Show-AddAppByWinget {
@@ -2685,6 +2740,7 @@ function Show-AddAppByWinget {
 
             $prm = (Read-Host " Extra install parameters (ENTER = none)").Trim()
             $pre = Read-PrereqDefinition
+            $dsc = Read-AppDescription
 
             $script:AppsConfig += @{
                 Name     = $foundName
@@ -2693,6 +2749,7 @@ function Show-AddAppByWinget {
                 Category = $cat
                 Params   = $prm
                 Prereq   = $pre
+                Description = $dsc
             }
 
             if (Save-AppsToScript) {
@@ -2745,8 +2802,10 @@ function Show-AddAppByWinget {
 
             $prm = (Read-Host " Extra install parameters (ENTER = none)").Trim()
             $pre = Read-PrereqDefinition
+            $dsc = Read-AppDescription
 
             $script:AppsConfig += @{
+                Description = $dsc
                 Name     = $sel.Name
                 ID       = $sel.ID
                 Type     = if ($sel.Source -eq "MS Store") { "MSStore" } else { "Winget" }
@@ -2820,8 +2879,10 @@ function Show-AddAppManual {
         $prm = (Read-Host " Arguments (ENTER = none)").Trim()
 
         $pre = Read-PrereqDefinition
+        $dsc = Read-AppDescription
 
         $script:AppsConfig += @{
+            Description = $dsc
             Name     = $name
             ID       = $id
             Type     = "Script"
@@ -2860,8 +2921,10 @@ function Show-AddAppManual {
 
     $prm = Select-InstallerParamsTemplate
     $pre = Read-PrereqDefinition
+    $dsc = Read-AppDescription
 
     $script:AppsConfig += @{
+        Description = $dsc
         Name     = $name
         ID       = $id
         Type     = "Download"
@@ -2911,7 +2974,8 @@ function Show-EditAppMenu {
         Write-Host "  [4] Type        : $($app.Type)   (Winget / MSStore / Download / Script)" -ForegroundColor White
         Write-Host "  [5] Parameters  : $(if($app.Params) {$app.Params} else{'(none)'})" -ForegroundColor Gray
         Write-Host "  [6] Prerequisite: $(if($app.Prereq -and $app.Prereq.Type -ne 'None'){"[$($app.Prereq.Type)] $($app.Prereq.ID)"} else {'(none)'})" -ForegroundColor Gray
-        Show-PageFooter "[1-6] Edit field`n[G] Save changes`n[V] Cancel without saving"
+        Write-Host "  [7] Description : $(if($app.Description) {$app.Description} else{'(none)'})" -ForegroundColor Gray
+        Show-PageFooter "[1-7] Edit field`n[G] Save changes`n[V] Cancel without saving"
 
         switch ((Read-Host).Trim().ToUpper()) {
             "1" {
@@ -2945,6 +3009,10 @@ function Show-EditAppMenu {
             "6" {
                 $app.Prereq = ConvertTo-CanonicalPrereq -p (Read-PrereqDefinition)
             }
+            "7" {
+                $v = (Read-Host " Description (use `"-`" to clear)").Trim()
+                if ($v -eq "-") { $app.Description = "" } elseif ($v) { $app.Description = ConvertTo-SafeText $v 300 }
+            }
             "G" {
                 # -- validate before touching the database ---------------------------------
                 if ([string]::IsNullOrWhiteSpace($app.Name)) {
@@ -2977,6 +3045,7 @@ function Show-EditAppMenu {
                 $orig.Type     = $app.Type
                 $orig.Params   = $app.Params
                 $orig.Prereq   = @{ Type = $app.Prereq.Type; ID = $app.Prereq.ID; Params = $app.Prereq.Params }
+                $orig.Description = $app.Description
 
                 if (Save-AppsToScript) {
                     Show-Message "App '$($orig.Name)' saved successfully." "Success"
@@ -3809,6 +3878,8 @@ function Get-AppDiff {
     if ($Local.Category -cne $Remote.Category) { $d += "category" }
     if ($Local.Type     -cne $Remote.Type)     { $d += "type" }
     if ($Local.Params   -cne $Remote.Params)   { $d += "parameters" }
+    # An older catalog without descriptions never blanks the local ones
+    if ("$($Remote.Description)" -and ("$($Local.Description)" -cne "$($Remote.Description)")) { $d += "description" }
     if (($Local.Prereq.Type   -cne $Remote.Prereq.Type) -or
         ($Local.Prereq.ID     -cne $Remote.Prereq.ID)   -or
         ($Local.Prereq.Params -cne $Remote.Prereq.Params)) { $d += "prerequisite" }
@@ -3818,7 +3889,8 @@ function Get-AppDiff {
 # A comparable text fingerprint of a pack's contents (order-insensitive).
 function Get-PackSignature {
     param([hashtable]$Pack)
-    $lines = @(@($Pack.Apps) | Sort-Object { $_.ID.ToLowerInvariant() } | ForEach-Object { ConvertTo-AppLiteral $_ })
+    # The description is informative only: it does not make a pack "different"
+    $lines = @(@($Pack.Apps) | Sort-Object { $_.ID.ToLowerInvariant() } | ForEach-Object { $c = Copy-App $_; $c.Description = ""; ConvertTo-AppLiteral $c })
     return ($lines -join "`n")
 }
 
@@ -3966,6 +4038,7 @@ function Invoke-CatalogApply {
         $r = $u.Remote
         $t.Name = $r.Name; $t.Category = $r.Category; $t.Type = $r.Type; $t.Params = $r.Params
         $t.Prereq = @{ Type = $r.Prereq.Type; ID = $r.Prereq.ID; Params = $r.Prereq.Params }
+        if ("$($r.Description)") { $t.Description = "$($r.Description)" }
     }
 
     if (@($Act.DeleteApps).Count -gt 0) {
@@ -12233,6 +12306,11 @@ Current values of these sections are replaced (providers and categories are merg
 App settings imported: {0}. ||| Ajustes de la app importados: {0}.
 Web interface: reload the page to see the new look. ||| Interfaz web: recarga la pagina para ver el nuevo aspecto.
 The file has no app settings. ||| El archivo no tiene ajustes de la app.
+Description : {0} ||| Descripcion : {0}
+[7] Description : {0} ||| [7] Descripcion : {0}
+[1-7] Edit field ||| [1-7] Editar campo
+DESCRIPTION (optional) ||| DESCRIPCION (opcional)
+One line: what the app does or what it is for. ||| Una linea: que hace la app o para que sirve.
 '@; 'en-US' = @'
 Usando el proveedor de IA activo '{0}': {1} ||| Using the active AI provider '{0}': {1}
 (sin salida) ||| (no output)
@@ -13278,23 +13356,23 @@ function AI-BuildActions {
         AI-Show $l 'Gray'; return ($l -join "`n")
     }
 
-    AI-Def 'list_apps' 'core' 'safe' 'Lists catalog apps (optionally filtered by category or text).' ([ordered]@{ category = (AI-PS 'Category (optional)'); query = (AI-PS 'Text to search in name or ID (optional)') }) @() {
+    AI-Def 'list_apps' 'core' 'safe' 'Lists catalog apps with their description (optionally filtered by category or text). Use it also to find which app does something.' ([ordered]@{ category = (AI-PS 'Category (optional)'); query = (AI-PS 'Text to search in name, ID or description (optional)') }) @() {
         param($a, $ctx)
         $apps = @($script:AppsConfig)
         if ($a.category) { $c = AI-FindCategoryOne $a.category; if ($c.Error) { return "ERROR: $($c.Error)" }; $apps = @($apps | Where-Object { $_.Category -eq $c.Name }) }
-        if ($a.query) { $q = AI-Norm $a.query; $apps = @($apps | Where-Object { (AI-Norm $_.Name).Contains($q) -or (AI-Norm $_.ID).Contains($q) }) }
+        if ($a.query) { $q = AI-Norm $a.query; $apps = @($apps | Where-Object { (AI-Norm $_.Name).Contains($q) -or (AI-Norm $_.ID).Contains($q) -or (AI-Norm "$($_.Description)").Contains($q) }) }
         if ($apps.Count -eq 0) { return 'No matching apps.' }
-        $lines = @($apps | Sort-Object Category, Name | ForEach-Object { "$($_.Name) | $($_.ID) | $($_.Type) | $($_.Category)" })
+        $lines = @($apps | Sort-Object Category, Name | ForEach-Object { "$($_.Name) | $($_.ID) | $($_.Type) | $($_.Category)$(if ($_.Description) { ' | ' + $_.Description })" })
         AI-Show $lines 'White' 80
         return "$($apps.Count) app(s):`n" + (AI-Cap $lines 60)
     }
 
-    AI-Def 'app_info' 'core' 'safe' 'Details of a catalog app (ID, type, parameters, prerequisite).' ([ordered]@{ name = (AI-PS 'App name') }) @('name') {
+    AI-Def 'app_info' 'core' 'safe' 'Details of a catalog app (description - what it does -, ID, type, parameters, prerequisite).' ([ordered]@{ name = (AI-PS 'App name') }) @('name') {
         param($a, $ctx)
         $r = AI-ResolveApps @($a.name)
         if ($r.Problems.Count -gt 0) { return 'ERROR: ' + ($r.Problems -join ' ') }
         $x = $r.Apps[0]
-        $l = @("Name: $($x.Name)", "ID/URL: $($x.ID)", "Type: $($x.Type)", "Category: $($x.Category)", "Parameters: $(if ($x.Params) { $x.Params } else { '(none)' })",
+        $l = @("Name: $($x.Name)", "Description: $(if ($x.Description) { $x.Description } else { '(none)' })", "ID/URL: $($x.ID)", "Type: $($x.Type)", "Category: $($x.Category)", "Parameters: $(if ($x.Params) { $x.Params } else { '(none)' })",
                "Prerequisite: $(if ($x.Prereq.Type -ne 'None') { '[' + $x.Prereq.Type + '] ' + $x.Prereq.ID } else { '(none)' })")
         AI-Show $l 'White'; return ($l -join "`n")
     }
@@ -13949,7 +14027,9 @@ function AI-PrereqFrom($a, [bool]$ParamsDecided) {
 }
 
 function AI-DescribeApp($x) {
-    $l = @("Name: $($x.Name)", "Type: $($x.Type)   ID/URL: $($x.ID)", "Category: $($x.Category)", "Arguments: $(if ($x.Params) { $x.Params } else { '(none / default)' })")
+    $l = @("Name: $($x.Name)")
+    if ($x.Description) { $l += "Description: $($x.Description)" }
+    $l += @("Type: $($x.Type)   ID/URL: $($x.ID)", "Category: $($x.Category)", "Arguments: $(if ($x.Params) { $x.Params } else { '(none / default)' })")
     if ($x.Prereq.Type -ne 'None') { $l += "Prerequisite: [$($x.Prereq.Type)] $($x.Prereq.ID)$(if ($x.Prereq.Params) { '  args: ' + $x.Prereq.Params })" } else { $l += 'Prerequisite: (none)' }
     return $l
 }
@@ -13997,6 +14077,7 @@ function AI-BuildActionsExtra {
         prereq_app = (AI-PS 'Prerequisite = another app ALREADY in the catalog (name)')
         prereq_type = (AI-PE 'Prerequisite type' @('None', 'Winget', 'Download', 'Script')); prereq_id = (AI-PS 'Prerequisite winget ID / URL'); prereq_params = (AI-PS 'Prerequisite arguments')
         destination = (AI-PE 'catalog = save in the catalog (script); install = only install now without saving; both = both' @('catalog', 'install', 'both'))
+        description = (AI-PS 'Optional one-line description: what the app does / what it is for (English unless the user says otherwise)')
     }) @() {
         param($a, $ctx)
         $app = $ctx.App; $out = @()
@@ -14059,7 +14140,9 @@ function AI-BuildActionsExtra {
         }
         if ($needs.Count -gt 0) { return @{ Needs = $needs } }
         if (@('catalog', 'install', 'both') -notcontains $dest) { return @{ Error = "invalid destination '$dest'." } }
-        $app = @{ Name = $name; ID = $id; Type = $type; Category = $cat; Params = $params; Prereq = $pr.Prereq }
+        $dsc = if (AI-Has $a 'description') { ConvertTo-SafeText $a.description 300 } else { '' }
+        if (AI-IsNone $dsc) { $dsc = '' }
+        $app = @{ Name = $name; ID = $id; Type = $type; Category = $cat; Params = $params; Prereq = $pr.Prereq; Description = $dsc }
         $e = Test-AppEntry -App $app; if ($e) { return @{ Error = $e } }
         if (($dest -ne 'install') -and (@($script:AppsConfig | Where-Object { $_.ID -ieq $id }).Count -gt 0)) { return @{ Error = "An app with that ID/URL already exists in the catalog. To change it use edit_app." } }
         $isNew = (@(Get-Categories) -notcontains $cat)
@@ -14071,7 +14154,8 @@ function AI-BuildActionsExtra {
     }
 
     # ---------------- edit app (guided, any field) ----------------
-    AI-Def 'edit_app' 'catalog' 'confirm' 'Edits ANY field of a catalog app: name, category, type, ID/URL, arguments and prerequisite.' ([ordered]@{
+    AI-Def 'edit_app' 'catalog' 'confirm' 'Edits ANY field of a catalog app: name, description, category, type, ID/URL, arguments and prerequisite.' ([ordered]@{
+        description = (AI-PS 'New description: what the app does (use "-" to clear it)')
         name = (AI-PS 'App to edit'); new_name = (AI-PS 'New name'); category = (AI-PS 'New category')
         type = (AI-PE 'New type' @('Winget', 'MSStore', 'Download', 'Script')); id_or_url = (AI-PS 'New ID / URL')
         params = (AI-PS 'New arguments (use "-" to clear them)')
@@ -14082,7 +14166,7 @@ function AI-BuildActionsExtra {
         $x = $ctx.App; $c = $ctx.New
         if ($c.Type -eq 'Script' -and ($c.ID -ne $x.ID) -and -not (Confirm-RemoteScriptTrust -Url $c.ID)) { return 'CANCELLED: the remote script was not approved.' }
         if ($c.Prereq.Type -eq 'Script' -and ($c.Prereq.ID -ne $x.Prereq.ID) -and -not (Confirm-RemoteScriptTrust -Url $c.Prereq.ID)) { return 'CANCELLED: the prerequisite script was not approved.' }
-        $x.Name = $c.Name; $x.ID = $c.ID; $x.Type = $c.Type; $x.Category = $c.Category; $x.Params = $c.Params; $x.Prereq = $c.Prereq
+        $x.Name = $c.Name; $x.ID = $c.ID; $x.Type = $c.Type; $x.Category = $c.Category; $x.Params = $c.Params; $x.Prereq = $c.Prereq; $x.Description = $c.Description
         if (Save-AppsToScript) { return "App updated: $($x.Name)" }
         return 'Changed in memory, but saving failed.'
     } {
@@ -14090,12 +14174,13 @@ function AI-BuildActionsExtra {
         $r = AI-ResolveApps @($a.name)
         if ($r.Problems.Count -gt 0) { return @{ Error = ($r.Problems -join ' ') } }
         $x = $r.Apps[0]
-        $changeKeys = @('new_name', 'category', 'type', 'id_or_url', 'params', 'prereq_app', 'prereq_type', 'prereq_id', 'prereq_params')
+        $changeKeys = @('new_name', 'description', 'category', 'type', 'id_or_url', 'params', 'prereq_app', 'prereq_type', 'prereq_id', 'prereq_params')
         if (-not (@($changeKeys | Where-Object { AI-Has $a $_ }).Count)) {
-            return @{ Needs = @("What do you want to change in '$($x.Name)'? Fields: name, category, type, ID/URL, arguments, prerequisite.") + @(AI-DescribeApp $x | ForEach-Object { 'Current - ' + $_ }) }
+            return @{ Needs = @("What do you want to change in '$($x.Name)'? Fields: name, description, category, type, ID/URL, arguments, prerequisite.") + @(AI-DescribeApp $x | ForEach-Object { 'Current - ' + $_ }) }
         }
         $c = Copy-App $x
         if (AI-Has $a 'new_name') { $c.Name = ConvertTo-SafeText $a.new_name 120 }
+        if (AI-Has $a 'description') { $dv = ConvertTo-SafeText $a.description 300; $c.Description = $(if ($dv -eq '-') { '' } else { $dv }) }
         if (AI-Has $a 'category') { $c.Category = ConvertTo-SafeText $a.category 60 }
         if (AI-Has $a 'type') { $c.Type = [string]$a.type }
         if (AI-Has $a 'id_or_url') { $c.ID = ([string]$a.id_or_url).Trim(); if (-not (AI-Has $a 'type')) { $it = AI-InferType $c.ID; if ($it -and $it -ne $c.Type -and ($c.Type -ne 'MSStore' -or $it -ne 'Winget')) { $c.Type = $it } } }
@@ -14111,7 +14196,7 @@ function AI-BuildActionsExtra {
         if ($c.ID -ine $x.ID -and (@($script:AppsConfig | Where-Object { $_.ID -ieq $c.ID }).Count -gt 0)) { return @{ Error = 'Another app with that ID/URL already exists.' } }
         if ($c.Type -eq 'Winget' -and $c.ID -ne $x.ID) { $f = AI-VerifyWingetId $c.ID; if ($null -eq $f -or $f -eq '') { return @{ Error = "winget does not find the exact ID '$($c.ID)'." } } }
         $diff = @()
-        foreach ($k in 'Name', 'Type', 'ID', 'Category', 'Params') { if ([string]$x[$k] -cne [string]$c[$k]) { $diff += "   $k : '$($x[$k])' -> '$($c[$k])'" } }
+        foreach ($k in 'Name', 'Type', 'ID', 'Category', 'Params', 'Description') { if ([string]$x[$k] -cne [string]$c[$k]) { $diff += "   $k : '$($x[$k])' -> '$($c[$k])'" } }
         if (($x.Prereq.Type + '|' + $x.Prereq.ID + '|' + $x.Prereq.Params) -cne ($c.Prereq.Type + '|' + $c.Prereq.ID + '|' + $c.Prereq.Params)) {
             $diff += "   Prerequisite: [$($x.Prereq.Type)] $($x.Prereq.ID) $($x.Prereq.Params) -> [$($c.Prereq.Type)] $($c.Prereq.ID) $($c.Prereq.Params)"
         }
@@ -15012,6 +15097,7 @@ RULES:
 12. SERVICES: the HTTP server runs hidden in the background; use service_control (start / stop / kill / open_folder / autostart / keep_running) and service_status. 'Kill' forces it down.
 13. SCRIPT INSTALLERS: to install/uninstall/run with a script from a URL, file or pasted code use run_script_source (library scripts: run_library_script).
 14. When the task is done, confirm in one sentence. Do not repeat long lists already shown on screen.
+15. DESCRIPTIONS: catalog apps may have a Description (what the app does / what it is for). When the user asks what an app does, which app is for some task, or wants a recommendation, use list_apps (its query also searches descriptions) or app_info and answer from that Description; show it next to the name when you list apps. add_app / edit_app accept a description.
 STATE: categories [$cats]; packs [$packs]; apps in catalog: $(@($script:AppsConfig).Count).
 "@
 }
@@ -16846,7 +16932,7 @@ function Show-MainMenu {
 # Pure ASCII, PS 5.1 and 7+. Internal prefix: functions UI-*, variables $script:UI_*.
 # ============================================================================
 
-$script:UI_Version    = '1.6.0'
+$script:UI_Version    = '1.6.1'
 $script:UI_Sync       = $null       # synchronized hashtable shared with the listener runspace
 $script:UI_Job        = $null       # task running on the main thread
 $script:UI_JobActive  = $false      # prompts / screen clears / output are bridged to the browser
@@ -16988,6 +17074,7 @@ function UI-AppOut {
     return [ordered]@{
         Name = "$($a.Name)"; ID = "$($a.ID)"; Type = "$($a.Type)"; Category = "$($a.Category)"; Params = "$($a.Params)"
         Prereq = [ordered]@{ Type = "$($pr.Type)"; ID = "$($pr.ID)"; Params = "$($pr.Params)" }
+        Description = "$($a.Description)"
         Risk = $risk
     }
 }
@@ -17511,6 +17598,7 @@ function UI-BuildOps {
         if ($orig) {
             $orig.Name = $new.Name; $orig.Category = $new.Category; $orig.ID = $new.ID; $orig.Type = $new.Type; $orig.Params = $new.Params
             $orig.Prereq = @{ Type = $new.Prereq.Type; ID = $new.Prereq.ID; Params = $new.Prereq.Params }
+            $orig.Description = $new.Description
         } else { $script:AppsConfig += $new }
         UI-Saved (Save-AppsToScript) 'the apps'
         Show-Message "App '$($new.Name)' saved." 'Success'
@@ -18941,6 +19029,7 @@ textarea.code{font:12.5px/1.5 var(--mono);min-height:260px;white-space:pre;tab-s
 .tile .tx{min-width:0;flex:1}
 .tile .nm{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tile .ds{font-size:11.5px;color:var(--fg3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tile .ds.dd{color:var(--fg2);white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.35}
 .list .tile{border-radius:9px}
 .tiles.list{grid-template-columns:1fr}
 .empty{text-align:center;padding:46px 20px;color:var(--fg3);border:1px dashed var(--line2);border-radius:var(--r)}
@@ -19161,7 +19250,7 @@ var ES = {
   'Nothing pending.': 'Nada pendiente.', 'Name': 'Nombre', 'A task is already running': 'Ya hay una tarea en marcha', 'This action uses the same thing as that task (e.g. two installs or updates), so it cannot run at the same time. It was not started and nothing was sent to the running task.': 'Esta acci\u00f3n usa lo mismo que esa tarea (p. ej. dos instalaciones o actualizaciones), as\u00ed que no pueden ir a la vez. No se ha iniciado y no se ha enviado nada a la tarea en marcha.', 'Tasks': 'Tareas', 'Only one task can run at a time. The action you chose was not started and nothing was sent to the running task.': 'Solo puede ejecutarse una tarea a la vez. La acci\u00f3n elegida no se ha iniciado y no se ha enviado nada a la tarea en marcha.', 'Show the task': 'Ver la tarea', 'Stop it and continue': 'Detenerla y continuar', 'Stopping': 'Deteniendo', 'The task did not stop. Try again or use Cancel task.': 'La tarea no se detuvo. Int\u00e9ntalo de nuevo o usa Cancelar tarea.', 'App settings': 'Ajustes de la app', 'Web UI look, AI providers, NetAgent, sync, HTTP server, categories': 'Aspecto de la interfaz, proveedores IA, NetAgent, sync, servidor HTTP, categor\u00edas', 'Include the AI API keys in clear text (keep the file private)': 'Incluir las claves API de IA en texto claro (guarda el archivo en privado)', 'AI providers and models': 'Proveedores y modelos de IA', 'Active provider': 'Proveedor activo', 'Model': 'Modelo', 'not selected': 'sin elegir', 'No provider configured.': 'No hay ning\u00fan proveedor configurado.', 'Ollama, LM Studio or any OpenAI-compatible server, local or on the LAN.': 'Ollama, LM Studio o cualquier servidor compatible con OpenAI, local o en la LAN.', 'Manage providers': 'Gestionar proveedores', 'Type': 'Tipo', 'active': 'activo', 'Activate': 'Activar', 'Edit': 'Editar', 'Add provider': 'A\u00f1adir proveedor', 'Remove provider': 'Quitar proveedor', 'Edit provider': 'Editar proveedor', 'Ollama on the LAN': 'Ollama en la LAN', 'automatic': 'autom\u00e1tico', 'API key (optional)': 'Clave API (opcional)', 'saved - leave empty to keep it': 'guardada - d\u00e9jalo vac\u00edo para conservarla', '(load the list)': '(carga la lista)', 'Load models': 'Cargar modelos', 'Use as the active provider': 'Usar como proveedor activo', 'Connecting...': 'Conectando...', 'No connection': 'Sin conexi\u00f3n', 'Connected, but the server has no models (e.g. ollama pull gemma3).': 'Conectado, pero el servidor no tiene modelos (p. ej. ollama pull gemma3).', 'Connected': 'Conectado', 'models': 'modelos', 'Invalid URL: it must start with http:// or https://': 'URL no v\u00e1lida: debe empezar por http:// o https://', 'NetAgent model': 'Modelo de NetAgent', 'NetAgent needs an Ollama server (Ollama API). If its URL does not answer it uses the active AI provider.': 'NetAgent necesita un servidor Ollama (API de Ollama). Si su URL no responde usa el proveedor de IA activo.', 'Use the server of': 'Usar el servidor de', 'This server does not answer the Ollama API': 'Este servidor no responde a la API de Ollama', 'Choose a provider and a model first.': 'Elige primero un proveedor y un modelo.', 'Number or option': 'N\u00famero u opci\u00f3n', 'Type your answer': 'Escribe tu respuesta', 'Confirm': 'Confirmar', 'Yes': 'S\u00ed', 'No': 'No', 'Skip / back': 'Omitir / volver', 'Show the console output of tasks (classic view)': 'Mostrar la salida de consola de las tareas (vista cl\u00e1sica)', 'New category': 'Nueva categor\u00eda', 'The category is empty.': 'La categor\u00eda est\u00e1 vac\u00eda.', 'Always ask (UI / Verbose / AI)': 'Preguntar siempre (UI / Verbose / IA)', 'UI Mode (web interface)': 'Modo UI (interfaz web)', 'Verbose Mode (console menus)': 'Modo Verbose (men\u00fas de consola)', 'ID': 'ID', 'Category': 'Categor\u00eda', 'Type': 'Tipo', 'Parameters': 'Par\u00e1metros', 'Prerequisite': 'Prerrequisito', 'none': 'ninguno',
   'Add app': 'A\u00f1adir app', 'Search winget': 'Buscar en winget', 'Manual (URL / script)': 'Manual (URL / script)', 'Edit app': 'Editar app', 'New app': 'Nueva app',
   'Move to category': 'Mover a categor\u00eda', 'Delete selected': 'Eliminar seleccionadas', 'ID / URL': 'ID / URL', 'Installer template': 'Plantilla del instalador', 'Verify ID': 'Verificar ID',
-  'Prerequisite type': 'Tipo de prerrequisito', 'Prerequisite ID / URL': 'ID / URL del prerrequisito', 'Prerequisite parameters': 'Par\u00e1metros del prerrequisito',
+  'Prerequisite type': 'Tipo de prerrequisito', 'Prerequisite ID / URL': 'ID / URL del prerrequisito', 'Prerequisite parameters': 'Par\u00e1metros del prerrequisito', 'What the app does or what it is for': 'Qu\u00e9 hace la app o para qu\u00e9 sirve',
   'Results': 'Resultados', 'Type a search term': 'Escribe un t\u00e9rmino de b\u00fasqueda', 'Pick': 'Elegir', 'Source': 'Origen',
   'New name': 'Nuevo nombre', 'Delete category': 'Eliminar categor\u00eda', 'Move its apps to': 'Mover sus apps a', 'Delete its apps too': 'Eliminar tambi\u00e9n sus apps',
   'New pack': 'Nuevo pack', 'Pack name': 'Nombre del pack', 'Edit apps': 'Editar apps', 'Export': 'Exportar', 'Import': 'Importar', 'In the pack': 'En el pack', 'Catalog apps': 'Apps del cat\u00e1logo',
@@ -19738,8 +19827,8 @@ function readFile(accept) {
 }
 function appTile(a, sel, extra) {
   var inst = S.installed ? S.installed[low(a.ID)] : undefined;
-  return '<div class="tile ' + (sel ? 'sel' : '') + '" data-a="selApp" data-id="' + esc(a.ID) + '" title="' + esc(a.ID) + '">' +
-    '<div class="av" style="background:' + hashCol(a.Name) + '">' + esc(initials(a.Name)) + '</div><div class="tx"><div class="nm">' + esc(a.Name) + '</div><div class="ds">' + esc(a.ID) + '</div></div>' +
+  return '<div class="tile ' + (sel ? 'sel' : '') + '" data-a="selApp" data-id="' + esc(a.ID) + '" title="' + esc(a.Name + (a.Description ? '\n' + a.Description : '') + '\n' + a.ID) + '">' +
+    '<div class="av" style="background:' + hashCol(a.Name) + '">' + esc(initials(a.Name)) + '</div><div class="tx"><div class="nm">' + esc(a.Name) + '</div>' + (a.Description ? '<div class="ds dd">' + esc(a.Description) + '</div>' : '') + '<div class="ds mono">' + esc(a.ID) + '</div></div>' +
     '<div class="row nw" style="gap:5px">' + (inst === true ? '<span class="badge ok">' + ico('check') + '</span>' : (inst === false ? '<span class="badge">&#x2014;</span>' : '')) + typeBadge(a.Type) +
     (extra || '') + '</div></div>';
 }
@@ -19943,7 +20032,7 @@ function filteredApps() {
     if (c && a.Category !== c) { return false; }
     if (tp && a.Type !== tp) { return false; }
     if (inst && S.installed) { var v = S.installed[low(a.ID)]; if (inst === 'yes' && v !== true) { return false; } if (inst === 'no' && v === true) { return false; } }
-    if (q && norm(a.Name + ' ' + a.ID + ' ' + a.Category).indexOf(q) < 0) { return false; }
+    if (q && norm(a.Name + ' ' + a.ID + ' ' + a.Category + ' ' + (a.Description || '')).indexOf(q) < 0) { return false; }
     return true;
   }).sort(byName);
 }
@@ -20023,7 +20112,7 @@ A.selVisible = function () { var s = S.sel[MK()], l = filteredApps(); var all = 
 A.clearSel = function (el) { S.sel[el.getAttribute('data-k')] = {}; render(true); };
 A.srcRun = function (el) { var m = el.getAttribute('data-m'); job('scriptsource.run', { mode: m }, m === 'Uninstall' ? t('Uninstall with a script') : t('Install from a script'), { max: true, keepOpen: true }); };
 function selectedApps() { return selKeys(MK()).map(findApp).filter(Boolean); }
-function appListHtml(list) { return '<div class="tiles list" style="max-height:46vh;overflow:auto">' + list.map(function (a) { return '<div class="tile" style="cursor:default"><div class="av" style="background:' + hashCol(a.Name) + '">' + esc(initials(a.Name)) + '</div><div class="tx"><div class="nm">' + esc(a.Name) + '</div><div class="ds">' + esc(a.ID) + '</div></div>' + typeBadge(a.Type) + '</div>'; }).join('') + '</div>'; }
+function appListHtml(list) { return '<div class="tiles list" style="max-height:46vh;overflow:auto">' + list.map(function (a) { return '<div class="tile" style="cursor:default"><div class="av" style="background:' + hashCol(a.Name) + '">' + esc(initials(a.Name)) + '</div><div class="tx"><div class="nm">' + esc(a.Name) + '</div><div class="ds">' + esc(a.Description || a.ID) + '</div></div>' + typeBadge(a.Type) + '</div>'; }).join('') + '</div>'; }
 function doInstall(list, uninstall) {
   if (!list.length) { return; }
   var ask = uninstall || S.cfg.confirmInstall;
@@ -20089,7 +20178,7 @@ var APP_TYPES = ['Winget', 'MSStore', 'Download', 'Script'];
 var TEMPLATES = [['', '-'], ['/S', 'NSIS  /S'], ['/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-', 'Inno Setup'], ['/quiet /norestart', 'MSI / Generic'], ['/s /v"/qn"', 'InstallShield']];
 function catalogApps() {
   var q = norm(S.f.cq), c = S.f.ccat;
-  return apps().filter(function (a) { return (!c || a.Category === c) && (!q || norm(a.Name + ' ' + a.ID + ' ' + a.Category + ' ' + a.Type).indexOf(q) >= 0); })
+  return apps().filter(function (a) { return (!c || a.Category === c) && (!q || norm(a.Name + ' ' + a.ID + ' ' + a.Category + ' ' + a.Type + ' ' + (a.Description || '')).indexOf(q) >= 0); })
     .sort(function (a, b) { return String(a.Category).localeCompare(String(b.Category)) || byName(a, b); });
 }
 function catalogTable() {
@@ -20100,7 +20189,7 @@ function catalogTable() {
   return '<div class="wrap"><table class="tbl"><thead><tr><th style="width:36px"><input type="checkbox" class="chk" id="catAll" ' + (allOn ? 'checked' : '') + '></th><th>' + esc(t('Name')) + '</th><th>' + esc(t('Category')) + '</th><th>' + esc(t('Type')) + '</th><th class="hide-m">' + esc(t('ID / URL')) + '</th><th class="hide-m">' + esc(t('Prerequisite')) + '</th><th></th></tr></thead><tbody>' +
     l.map(function (a) {
       var on = !!S.sel.catalog[low(a.ID)], pr = a.Prereq || {};
-      return '<tr class="' + (on ? 'sel' : '') + '"><td><input type="checkbox" class="chk" data-cs="' + esc(a.ID) + '" ' + (on ? 'checked' : '') + '></td><td><b>' + esc(a.Name) + '</b>' + (a.Risk ? ' <span class="badge warn">' + esc(a.Risk) + '</span>' : '') + '</td><td>' + esc(a.Category) + '</td><td>' + typeBadge(a.Type) +
+      return '<tr class="' + (on ? 'sel' : '') + '"><td><input type="checkbox" class="chk" data-cs="' + esc(a.ID) + '" ' + (on ? 'checked' : '') + '></td><td><b>' + esc(a.Name) + '</b>' + (a.Risk ? ' <span class="badge warn">' + esc(a.Risk) + '</span>' : '') + (a.Description ? '<div class="muted small trunc" style="max-width:420px" title="' + esc(a.Description) + '">' + esc(a.Description) + '</div>' : '') + '</td><td>' + esc(a.Category) + '</td><td>' + typeBadge(a.Type) +
         '</td><td class="mono small trunc hide-m" style="max-width:320px" title="' + esc(a.ID) + '">' + esc(a.ID) + '</td><td class="small hide-m">' + (pr.Type && pr.Type !== 'None' ? esc(pr.Type) + ': <span class="mono">' + esc(pr.ID) + '</span>' : '<span class="muted">-</span>') +
         '</td><td class="act">' + btn('', 'appEdit', { kind: 'ghost', sm: 1, ic: 'edit', data: 'data-id="' + esc(a.ID) + '"', title: t('Edit') }) + btn('', 'appDel', { kind: 'ghost', sm: 1, ic: 'trash', data: 'data-id="' + esc(a.ID) + '"', title: t('Delete') }) + '</td></tr>';
     }).join('') + '</tbody></table></div>';
@@ -20142,7 +20231,7 @@ PAGES.catalog = {
   }
 };
 function appForm(a, title) {
-  a = a || { Name: '', ID: '', Type: 'Winget', Category: '', Params: '', Prereq: { Type: 'None', ID: '', Params: '' } };
+  a = a || { Name: '', ID: '', Type: 'Winget', Category: '', Params: '', Prereq: { Type: 'None', ID: '', Params: '' }, Description: '' };
   var pr = a.Prereq || { Type: 'None', ID: '', Params: '' };
   var opt = function (list, cur) { return list.map(function (x) { var v = Array.isArray(x) ? x[0] : x, l = Array.isArray(x) ? x[1] : x; return '<option value="' + esc(v) + '" ' + (String(cur) === String(v) ? 'selected' : '') + '>' + esc(l) + '</option>'; }).join(''); };
   var body = '<div class="form c2">' +
@@ -20154,6 +20243,7 @@ function appForm(a, title) {
     '<label class="f">' + esc(t('Prerequisite type')) + '<select class="in" name="PType">' + opt([['None', t('none')], 'Winget', 'Download', 'Script'], pr.Type || 'None') + '</select></label>' +
     '<label class="f">' + esc(t('Prerequisite ID / URL')) + '<input class="in mono" name="PID" value="' + esc(pr.ID) + '"></label>' +
     '<label class="f full">' + esc(t('Prerequisite parameters')) + '<input class="in mono" name="PParams" value="' + esc(pr.Params) + '"></label>' +
+    '<label class="f full">' + esc(t('Description')) + '<textarea class="in" name="Description" maxlength="300" rows="2" style="min-height:58px" placeholder="' + esc(t('What the app does or what it is for')) + '">' + esc(a.Description || '') + '</textarea></label>' +
     '<div class="note full">' + esc(t('Remote scripts are previewed in the task panel and need YES before they are saved.')) + '</div></div>';
   return formBox({ title: title, wide: true, body: body,
     onOpen: function (el) {
@@ -20182,7 +20272,7 @@ function appForm(a, title) {
       return '';
     } }).then(function (v) {
     if (!v) { return null; }
-    return { Name: v.Name.trim(), ID: v.ID.trim(), Type: v.Type, Category: v.Category.trim() || 'General', Params: v.Params.trim(), Prereq: { Type: v.PType, ID: v.PType === 'None' ? '' : v.PID.trim(), Params: v.PType === 'None' ? '' : v.PParams.trim() } };
+    return { Name: v.Name.trim(), ID: v.ID.trim(), Type: v.Type, Category: v.Category.trim() || 'General', Params: v.Params.trim(), Prereq: { Type: v.PType, ID: v.PType === 'None' ? '' : v.PID.trim(), Params: v.PType === 'None' ? '' : v.PParams.trim() }, Description: String(v.Description || '').replace(/\s+/g, ' ').trim() };
   });
 }
 function saveApp(orig, a) { return job('app.save', { orig: orig || '', app: a }, t('Save') + ': ' + a.Name, { silent: true }).then(function (r) { if (r.state === 'done') { toast(t('Saved.'), 'ok'); } return r; }); }

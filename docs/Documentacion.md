@@ -1,6 +1,6 @@
-# ITToolBox v4.14.11 - Documentacion de producto y manual de usuario
+# ITToolBox v4.14.12 - Documentacion de producto y manual de usuario
 
-> Version documentada: **4.14.11** (script `ITToolBox.ps1`). Este documento se actualiza en cada version nueva.
+> Version documentada: **4.14.12** (script `claude/ITToolBox_v4.14.12.ps1`). Este documento se actualiza en cada version nueva.
 
 ---
 
@@ -12,6 +12,7 @@
 - **Un solo archivo autocontenido:** apps, packs, scripts y dispositivos Wake on LAN viven dentro del propio script; copiarlo es copiar toda la configuracion.
 - **Instalacion desatendida:** winget, MS Store, instaladores .exe / .msi / .msix y scripts remotos, con requisitos previos encadenados.
 - **Catalogo compartido:** un `AppsDB.json` publicado (URL, Nextcloud, Google Drive, OneDrive, Dropbox, GitHub, carpeta local o servidor HTTP propio) mantiene todos los equipos iguales, con vista previa antes de aplicar.
+- **Cada app explica que hace (desde 4.14.12):** descripcion de una linea visible en consola, interfaz web y Modo IA.
 - **Interfaz web integrada (desde 4.14.0):** `.\ITToolBox.ps1 -UI` abre en el navegador una interfaz moderna, responsiva y configurable (tema claro / oscuro, color de acento, densidad, ingles / espanol) con **todo el programa**. Va dentro del propio script y no necesita instalar nada (.NET HttpListener). Se genera sola a partir del estado del programa: apps, packs, scripts, acciones de IA y menus clasicos nuevos aparecen sin tocar la interfaz.
 - **Sin Python (desde 4.14.0):** el servidor HTTP local es nativo (PowerShell + HttpListener), asi que funciona en equipos recien instalados.
 - **IA local:** controla toda la aplicacion hablando (Ollama, LM Studio o cualquier servidor compatible OpenAI, en el PC o en la LAN). La IA solo puede ejecutar acciones registradas, nunca comandos libres. Tolera errores de escritura: si un nombre no esta en el catalogo propone las coincidencias mas cercanas y la busqueda en Winget / MS Store.
@@ -51,6 +52,7 @@ El script es ASCII puro.
 - **Tipos de instalacion:** `Winget`, `MSStore`, `Download` (.exe / .msi / .msix / .appx, detectado por la extension) y `Script` (.ps1 remoto, siempre por HTTPS).
 - **Plantillas de parametros silenciosos:** NSIS, Inno Setup, MSI/generico, InstallShield o personalizado. Codigos 3010 y 1641 cuentan como exito.
 - **Requisito previo estructurado** por app: paquete winget, otro instalador o script remoto.
+- **Descripcion por app (4.14.12):** una linea (max. 300 caracteres) que dice que hace la app o para que sirve. En modo Verbose sale en gris detras del nombre en todas las listas de apps (instalar, desinstalar, packs, editar...), en *Ver detalle* y en *Editar* (`[7] Description`); se pide (opcional) al anadir una app. Se exporta, importa y sincroniza en el JSON (clave `Description`); un catalogo sin descripciones nunca borra las locales y un cambio solo de descripcion no marca un pack como distinto.
 - **Catalogo** (`[4]`): alta de apps desde busqueda en winget, por ID exacto verificado (`winget show`) o manual (URL de instalador / script); editar, borrar, mover entre categorias, ver detalle. Las ediciones trabajan sobre una copia: "Cancelar" descarta de verdad.
 - **Categorias** (`[4]` > `C`): **crear una nueva vacia** (`[N]`; tambien en la interfaz web y con la accion de IA `add_category`), renombrar (se propaga a apps y packs), borrar (mover o eliminar sus apps; una vacia se borra directamente). Las vacias se guardan en el Modulo 2b y salen de el solas en cuanto una app las usa.
 - **Packs** (`[4]` > `L`): crear, editar, renombrar, borrar, anadir/quitar apps; instalar y desinstalar un pack entero.
@@ -96,6 +98,7 @@ Agente de red en lenguaje natural sobre un Ollama local o de la LAN. `[1]` abre 
 - **Proveedores:** Ollama (`/api/*`) y compatibles OpenAI v1 (LM Studio, llama.cpp, vLLM, LocalAI, OpenAI...), locales o en red.
 - **~50 acciones** agrupadas en: core, catalogo, instalar, packs, datos, servicios, scripts, wol, ia, ajustes, ayuda (`help_topic`, `explain_error_code`) y navegacion.
 - **Nombres tolerantes a errores:** si no hay coincidencia, la IA dice que **no la ha encontrado**, ofrece las **coincidencias mas aproximadas** y, como otra opcion, **buscarla** en Winget / Store. No busca ni instala hasta que el usuario elige.
+- **Descripciones (4.14.12):** `list_apps` muestra la descripcion de cada app y su busqueda tambien mira en ella; `app_info` y los resumenes de `add_app` / `edit_app` la muestran, y ambas aceptan `description`. Puedes preguntar *"para que sirve Tftpd64"* o *"que app tengo para medir ancho de banda"*.
 - **Modelo de seguridad:** solo acciones registradas; riesgo `safe` (se ejecuta), `confirm` (plan + s/N) y `danger` (escribir YES). Los nombres los resuelve el **codigo**; la IA nunca inventa IDs. Claves API cifradas con DPAPI.
 - **Comandos del chat:** `/ayuda`, `/nuevo`, `/estado`, `/modelo`, `/proveedor`, `/herramientas`, `/idioma`, `/log`, `/salir`.
 
@@ -110,7 +113,8 @@ Agente de red en lenguaje natural sobre un Ollama local o de la LAN. `[1]` abre 
 ### 3.9 Interfaz web (menu [W], `-UI`)
 - **Arranque:** `.\ITToolBox.ps1 -UI` (opciones `-Port N`, `-Lan`, `-NoBrowser`); tambien menu principal `[W]`, pantalla de inicio (`[1]` UI Mode) o Ajustes > Modo de arranque = UI. Se abre el navegador por defecto (como usuario de escritorio, no elevado). En la consola: `[O]` reabre el navegador, `[Q]` detiene la interfaz y vuelve al menu clasico.
 - **Menu lateral** (mismo orden que la consola): *General:* Inicio | Modo IA. *Software:* Instalar | Desinstalar | Actualizaciones | Catalogo. *Herramientas:* Scripts | Wake on LAN | NetAgent. *Sistema:* Datos y sync | Servicios | Ajustes. Cada menu clasico pertenece a una sola pagina y se abre con el boton de **menu clasico** de la barra superior (en Catalogo y Datos y sync depende de la pestana abierta). La pagina **Acciones** esta oculta (Ctrl+K, o Ajustes > Comportamiento > "Mostrar la pagina Acciones").
-- **Paginas:** Inicio (resumen, sistema, servicios, acciones rapidas, tareas recientes) | Modo IA (chat, proveedores, consola IA) | Instalar (mosaico o lista, filtros, comprobar instaladas, packs, categorias, instalar desde un script) | Desinstalar (filtros y seleccion propios; tras "Comprobar instaladas" solo las instaladas; packs; desinstalar con un script) | Actualizaciones (pendientes, actualizar todo, forzar seleccionadas, segunda pasada sin admin) | Catalogo (alta / edicion / borrado / mover, busqueda winget, verificar ID, plantillas silenciosas, prerrequisitos, categorias, packs) | Scripts | Wake on LAN | NetAgent (agente en el panel de tareas, autotest) | Datos y sync | Servicios | Ajustes.
+- **Paginas:** Inicio (resumen, sistema, servicios, acciones rapidas, tareas recientes) | Modo IA (chat, proveedores, consola IA) | Instalar (mosaico o lista, filtros, comprobar instaladas, packs, categorias, instalar desde un script) | Desinstalar (filtros y seleccion propios; tras "Comprobar instaladas" solo las instaladas; packs; desinstalar con un script) | Actualizaciones (pendientes, actualizar todo, forzar seleccionadas, segunda pasada sin admin) | Catalogo (alta / edicion / borrado / mover, busqueda winget, verificar ID, plantillas silenciosas, prerrequisitos, **descripcion**, categorias, packs) | Scripts | Wake on LAN | NetAgent (agente en el panel de tareas, autotest) | Datos y sync | Servicios | Ajustes.
+- **Descripciones (1.6.1):** la descripcion de cada app aparece bajo el nombre en los mosaicos de Instalar / Desinstalar y en la tabla del Catalogo, en el tooltip y en el formulario de la app (campo *Descripcion*); la busqueda de apps tambien busca en ella.
 - **Todo es interfaz (1.4.0):** las preguntas del codigo clasico ya no salen como texto de consola: se muestran como **dialogos** construidos a partir de la pantalla (titulo, texto, elementos `[x]` como interruptores, opciones `[K]` como botones o lista, listas numeradas, confirmaciones YES como *Confirmar / Cancelar*, Y/N como *Si / No* y un campo de texto cuando se pide un valor). Las tareas muestran un estado compacto con el resultado; la salida de consola queda en *Detalles* (o Ajustes > Terminal > "Mostrar la salida de consola de las tareas"). NetAgent y la consola IA siguen en terminal (son chats). El modo Verbose (consola) no cambia y el Modo IA confirma con *Si / No* en la web (s/N en consola).
 - **Proveedores y modelos de IA (1.5.0):** gestor nativo accesible desde Modo IA, Ajustes y NetAgent: lista, anadir / editar (atajos Ollama local / LAN, LM Studio, OpenAI; tipo, URL, clave API), el **modelo se elige de la lista que devuelve el servidor** (se carga sola y muestra si conecta), activar y quitar. NetAgent tiene su tarjeta *Modelo de NetAgent* (servidor de cualquier proveedor + modelo de su lista). En el chat web, si falta proveedor o modelo, o no conecta, sale un aviso claro con boton al gestor.
 - **Tareas en paralelo (1.6.0):** las tareas largas se ejecutan en su **propio proceso PowerShell oculto** (el mismo script en modo *worker*, que habla con el servidor por HTTP con una clave privada), asi que pueden ir varias a la vez: p. ej. NetAgent escaneando + actualizar apps + exportar. Solo esperan las que tocan lo mismo: software (instalar / desinstalar / actualizar / ejecutar scripts), catalogo, scripts, Wake on LAN, ajustes, servidor HTTP o NetAgent; los menus clasicos y las acciones de IA son exclusivos. Si chocan sale el aviso *Ver la tarea / Detenerla y continuar / Cerrar*. Las tareas cortas (guardar una app, verificar un ID, comprobar instaladas...) siguen en el proceso principal. El script lo escribe un solo proceso a la vez (mutex) y, cuando un worker cambia datos, el proceso principal los recarga antes de seguir. Varios paneles de tarea: uno visible y el resto en segundo plano; el boton de tareas de la barra superior muestra cuantas hay y las lista.
@@ -133,7 +137,7 @@ Un unico script monolitico organizado en modulos:
 | 2b | Categorias vacias (`CategoriesConfig`) |
 | 3 | Packs (`PredefinedLists`) |
 | 4 / 4b / 4c / 4d | Ajustes de sincronizacion, biblioteca de scripts, Wake on LAN, ajustes de IA |
-| 5 / 6 | Motor visual y motor de seleccion generico (`Invoke-SelectionMenu`) |
+| 5 / 6 | Motor visual y motor de seleccion generico (`Invoke-SelectionMenu`, descripcion por elemento con `Write-SelectionDesc`) |
 | 7 | Persistencia de datos (autoescritura segura) |
 | 8 | Utilidades: winget, descargas, certificados, dialogos, JSON, enlaces de nube |
 | 9 / 10 / 11 / 12 | Instalar/desinstalar, CRUD de apps, categorias, packs |
@@ -147,28 +151,29 @@ Un unico script monolitico organizado en modulos:
 ### 4.2 Autopersistencia
 El script se **reescribe a si mismo** entre marcadores `# <<NOMBRE_START>>` / `# <<NOMBRE_END>>`: `APPSCONFIG`, `CATEGORIES`, `LISTS`, `SYNCCONFIG`, `SCRIPTS`, `WOL`, `AI`, `NETAGENT`. **No mover ni borrar los marcadores.**
 Garantias (`Update-ScriptSection`): marcadores solo al inicio de linea; el script nuevo se pasa por el parser y **no se escribe nada si hay errores**; escritura atomica en UTF-8 con BOM (Windows PowerShell 5.1 lee bien cualquier caracter); respeta CRLF/LF; literales con comillas simples.
+Cada app se guarda como `@{Name=...; ID=...; Type=...; Category=...; Params=...; Prereq=@{...}; Description=...}` (las entradas antiguas sin `Description` se cargan con la descripcion vacia).
 
 ### 4.3 Interfaz web: API interna
 - `GET /?t=<clave>` -> cookie `itb<puerto>` HttpOnly SameSite=Strict y redireccion a `/`. Sin cookie: 401.
-- `GET /api/state` (instantanea JSON publicada por el hilo principal tras cada cambio), `GET /api/ping` (ocupado, tarea, secuencia), `GET /api/job?id=&from=` (log incremental, pregunta pendiente, resultado).
+- `GET /api/state` (instantanea JSON publicada por el hilo principal tras cada cambio; cada app incluye `Description`), `GET /api/ping` (ocupado, tarea, secuencia), `GET /api/job?id=&from=` (log incremental, pregunta pendiente, resultado).
 - `POST /api/run {op, args}`: operacion rapida (respuesta directa) o tarea (devuelve su id). `POST /api/job/answer {id, pid, value}` y `/api/job/cancel {id}`. Los POST exigen cabecera `X-ITB: 1` y Origin igual al Host. Con una tarea en marcha, `/api/run` responde 409.
 - Ajustes: `<datos>/services/webui.json` (puerto, LAN, abrir navegador) y `webui-prefs.json` (preferencias de la interfaz).
 
 ### 4.4 Formato del catalogo JSON
 ```json
-{ "Format": "ITToolBoxDB", "SchemaVersion": 1, "ExportVersion": "4.14.9",
+{ "Format": "ITToolBoxDB", "SchemaVersion": 1, "ExportVersion": "4.14.12",
   "ExportDate": "...", "AppsConfig": [ <app> ], "Lists": [ <pack> ],
   "Scripts": [ <script> ], "WolDevices": [ ... ], "WolPacks": [ ... ],
   "Settings": { "WebUI", "AI", "NetAgent", "Sync", "HttpServer", "Categories" } }
 ```
-- `<app>` = `{ Name, ID, Type (Winget|MSStore|Download|Script), Category, Params, Prereq:{Type,ID,Params} }`
+- `<app>` = `{ Name, ID, Type (Winget|MSStore|Download|Script), Category, Params, Prereq:{Type,ID,Params}, Description }` (`Description` opcional, max. 300; los JSON sin ella se siguen aceptando)
 - `<pack>` = `{ Name, Apps:[<app>] }`
 - `<script>` = `{ Name, Category, Engine (Any|5.1|7), Source (Embedded|Url), Url, Params, Description, Code }`
 - Apps se comparan por ID (sin distinguir mayusculas), packs y scripts por nombre.
 - Las apps de tipo `Apt` de catalogos de 4.13.x no son validas y se rechazan al importar o sincronizar.
 
 ### 4.5 Limites y valores por defecto
-Catalogo max. 5 MB, 2000 apps, 200 packs, 500 scripts; script individual max. 262144 caracteres; Wake on LAN max. 1000 dispositivos y 200 packs; descarga con timeout de 20 s; WoL puerto UDP 9; servidor HTTP puerto 8080; interfaz web puerto 8765 (si esta ocupado prueba los siguientes); IA: max. 8 pasos por peticion y 6 turnos de historial; NetAgent avisa a partir de 1024 hosts.
+Catalogo max. 5 MB, 2000 apps, 200 packs, 500 scripts; script individual max. 262144 caracteres; descripcion de app max. 300 caracteres; Wake on LAN max. 1000 dispositivos y 200 packs; descarga con timeout de 20 s; WoL puerto UDP 9; servidor HTTP puerto 8080; interfaz web puerto 8765 (si esta ocupado prueba los siguientes); IA: max. 8 pasos por peticion y 6 turnos de historial; NetAgent avisa a partir de 1024 hosts.
 
 ### 4.6 Seguridad
 - Codigo remoto (scripts, apps tipo Script, scripts de catalogo): vista previa + YES, una vez por URL y sesion.
@@ -176,6 +181,7 @@ Catalogo max. 5 MB, 2000 apps, 200 packs, 500 scripts; script individual max. 26
 - Certificados fijados por huella, nunca "ignorar errores".
 - Claves de API cifradas con DPAPI (solo tu usuario de Windows). La clave de Meraki solo en memoria.
 - IA: sin ejecucion libre, confirmacion por nivel de riesgo, nombres resueltos por codigo.
+- Las descripciones se sanean como el resto de textos (sin caracteres de control ni bidi) y se escapan siempre en la interfaz web.
 - Interfaz web: solo 127.0.0.1 por defecto; clave aleatoria de un solo uso en el enlace -> cookie HttpOnly SameSite=Strict; POST con cabecera propia y comprobacion de Origin; comprobacion de Host (DNS rebinding); Content-Security-Policy estricta, sin recursos externos; los textos se escapan siempre. El navegador solo puede pedir operaciones registradas; se conservan las confirmaciones del codigo clasico (YES, revision de scripts, MIRROR). Con `-Lan` cualquiera que tenga el enlace puede usarla: compartelo solo en redes de confianza.
 
 ---
@@ -200,14 +206,15 @@ Mismo orden y nombres que la barra lateral de la interfaz web:
 | INTERFACES | `[A]` Modo IA · `[W]` Interfaz web |
 | | `[Q]` Salir |
 
-Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra de accion = ejecutar sobre lo marcado, **V** = volver.
+Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra de accion = ejecutar sobre lo marcado, **V** = volver. Si una app tiene descripcion, se muestra en gris detras de su nombre (recortada al ancho de la consola).
 
 ### 5.3 Tareas habituales
 **Instalar varias apps:** `[1]` > Catalogo > marca con numeros > `I`.
 **Instalar un pack:** `[1]` > Pack > elige > `I`.
-**Anadir una app de winget:** `[4]` > `[2]` > escribe el nombre > elige > categoria > parametros / requisito (opcional). Para un ID exacto escribe `M`.
+**Anadir una app de winget:** `[4]` > `[2]` > escribe el nombre > elige > categoria > parametros / requisito / descripcion (opcionales). Para un ID exacto escribe `M`.
 **Crear una categoria:** `[4]` > `C` > `N` > nombre (en la web: Catalogo > Categorias > Nueva categoria).
-**Anadir un instalador propio:** `[4]` > `[3]` > URL directa (.exe / .msi) > categoria > parametros.
+**Anadir un instalador propio:** `[4]` > `[3]` > URL directa (.exe / .msi) > categoria > parametros > descripcion (opcional).
+**Cambiar la descripcion de una app:** `[4]` > editar > `[7]` (`-` la vacia); en la web, Catalogo > editar > *Descripcion*; o pideselo a la IA.
 **Actualizar todo:** `[3]`; `R` reintenta, `U` sin Administrador, `A` fuerza pendientes, `F` fuerza una por ID.
 **Sincronizar con el catalogo compartido:** `[8]` > `[1]` > `1` > revisa la vista previa > `A`, `U`, `P` o `M` > confirma.
 **Exportar / importar:** `[8]` > `[2]`.
@@ -216,7 +223,7 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 
 ### 5.4 Usar la IA
 1. `[A]` > `[2]` configura un proveedor y un modelo. Si no tienes ninguno, `[3]` ofrece instalar Ollama y descargar el modelo.
-2. `[1]` y escribe en lenguaje natural: *"instala 7-Zip y VLC"*, *"que apps hay en NETWORK TOOLS"*, *"despierta el servidor de archivos"*, *"actualiza todo"*.
+2. `[1]` y escribe en lenguaje natural: *"instala 7-Zip y VLC"*, *"que apps hay en NETWORK TOOLS"*, *"para que sirve Sysmon"*, *"que app tengo para medir ancho de banda"*, *"despierta el servidor de archivos"*, *"actualiza todo"*.
 3. Segun el riesgo, la IA muestra el plan y pide **s/N** (`confirm`) o que escribas **YES** (`danger`).
 4. Si te equivocas al escribir un nombre, la IA te propondra las apps mas parecidas y la opcion de buscarlo en winget / Store.
 5. Comandos: `/ayuda`, `/nuevo`, `/modelo`, `/proveedor`, `/idioma`, `/estado`, `/salir`.
@@ -249,6 +256,7 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 | `Script path unavailable` | Ejecuta el archivo desde disco y en carpeta con escritura (no por tuberia/stdin) |
 | El sync dice que no es JSON | El enlace no es descargable: comparte el archivo como "Cualquiera con el enlace" |
 | El sync rechaza apps de tipo `Apt` | Catalogo creado con 4.13.x (Linux): quita esas apps del JSON |
+| Tras sincronizar faltan descripciones | El catalogo remoto no las trae: las locales se conservan; las apps nuevas llegan sin ella |
 | Certificado HTTPS rechazado | Revisa la huella y fija ese certificado solo si la reconoces (`[8]` > `[1]` > `[5]`) |
 | El servidor HTTP no arranca | Puerto ocupado (usa otro o `K` para matar restos) o carpeta inexistente |
 | La interfaz web no abre el navegador | Copia el enlace de la consola (con `?t=`) |
@@ -268,7 +276,8 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 
 | Version | Cambios principales |
 |---|---|
-| **4.14.11** | Interfaz web 1.6.0: **tareas en paralelo** en procesos aparte salvo conflicto de recursos; escritura del script protegida entre procesos y recarga de datos; varios paneles de tarea con lista y avisos |
+| **4.14.12** | **Descripcion de cada app** (que hace / para que sirve): en el bloque APPSCONFIG y el JSON (`Description`), visible en modo Verbose (listas, detalle, editar `[7]`, alta), en la interfaz web 1.6.1 (mosaicos, tabla, tooltip, formulario, busqueda) y en el Modo IA (`list_apps`, `app_info`, `add_app`, `edit_app`, regla 15); el sync no borra descripciones locales |
+| 4.14.11 | Interfaz web 1.6.0: **tareas en paralelo** en procesos aparte salvo conflicto de recursos; escritura del script protegida entre procesos y recarga de datos; varios paneles de tarea con lista y avisos |
 | 4.14.10 | Interfaz web: otra accion con una tarea en marcha ya no se mezcla con ella; aviso con Ver la tarea / Detenerla y continuar / Cerrar |
 | 4.14.9 | **Exportar / importar los ajustes de la app** (interfaz web, proveedores y ajustes de IA, NetAgent, sync, servidor HTTP, categorias vacias) en consola, web y acciones de IA; claves API opcionales; importacion con eleccion de grupos y confirmacion |
 | 4.14.8 | NetAgent con modelos pequenos: las acciones escritas como texto se ejecutan de verdad (o se pide de nuevo la llamada); solo se envian las acciones relacionadas con la peticion; regla mas clara en el prompt |

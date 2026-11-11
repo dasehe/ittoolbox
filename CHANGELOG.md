@@ -3,6 +3,19 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.14.12:
+  NEW   App DESCRIPTION field (what the app does / what it is for, one line, max 300 chars).
+        Stored in the APPSCONFIG block, exported / imported / synced in the JSON (key
+        "Description"; older files without it still load). Verbose mode: shown in dark grey
+        after the name in every app list (install, uninstall, packs, edit...), in View app
+        details and in Edit app ([7] Description); asked (optional) when an app is added.
+        Web UI 1.6.1: description under the name in the install tiles and the catalog table,
+        in the tooltip, in the app form (Description field) and included in the app search.
+        AI mode: list_apps shows and searches the description, app_info and the add / edit
+        summaries show it, add_app / edit_app accept "description"; new rule 15 tells the
+        model to answer "what does X do / which app for Y" from the descriptions.
+  CHG   Sync: a catalog without descriptions never blanks the local ones; a description
+        change alone does not mark a pack as different.
 CHANGELOG v4.14.11:
   NEW   Web UI 1.6.0 - PARALLEL TASKS. Long tasks run in their own hidden PowerShell process (the
         same script started as a "worker", talking to the Web UI server over HTTP with a private
