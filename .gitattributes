@@ -1,0 +1,3 @@
+# The script rewrites itself and keeps its own line endings: store it byte for byte.
+*.ps1 -text
+*.md text eol=lf
