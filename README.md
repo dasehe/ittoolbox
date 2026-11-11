@@ -2,7 +2,7 @@
 
 Caja de herramientas para administradores de sistemas **Windows** en **un único archivo PowerShell** (`ITToolBox.ps1`), sin instalación ni dependencias. Gestiona el software de uno o varios PCs, lo sincroniza desde un catálogo compartido y se puede usar desde la consola, desde una **interfaz web integrada** o en **lenguaje natural** con una IA local.
 
-**Versión actual:** 4.14.12 · [Documentación completa](docs/Documentacion.md) · [Changelog](CHANGELOG.md)
+**Versión actual:** 4.14.13 · [Documentación completa](docs/Documentacion.md) · [Changelog](CHANGELOG.md)
 
 ## Características
 
@@ -12,7 +12,7 @@ Caja de herramientas para administradores de sistemas **Windows** en **un único
 - **Exportar / importar:** apps, packs, scripts, Wake on LAN y **ajustes de la app** (interfaz web, proveedores IA, NetAgent, sync, servidor HTTP).
 - **Herramientas:** biblioteca de scripts PowerShell, Wake on LAN con escaneo de red, **NetAgent** (agente de red con IA: ping, descubrimiento, nmap, Wi-Fi, DNS...).
 - **Modo IA:** controla la aplicación hablando (Ollama, LM Studio o cualquier servidor compatible OpenAI, local o en la LAN). Solo ejecuta acciones registradas, con confirmación según el riesgo.
-- **Interfaz web** (`-UI`): todo el programa en el navegador, con diálogos nativos, **tareas en paralelo** (procesos aparte salvo conflicto), temas y ajustes. Sin instalar nada (.NET HttpListener).
+- **Interfaz web** (`-UI`): todo el programa en el navegador, con diálogos nativos, **barras de progreso**, **tareas en paralelo** (procesos aparte salvo conflicto), temas y ajustes. Sin instalar nada (.NET HttpListener).
 - **Seguridad:** el código remoto se revisa y aprueba, certificados fijados por huella SHA-256, claves de API cifradas con DPAPI, la interfaz web solo escucha en localhost con clave de acceso.
 
 ## Requisitos

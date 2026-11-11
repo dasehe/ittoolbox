@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.14.12
+    ITToolBox v4.14.13
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -16,6 +16,9 @@
       - Install/Uninstall apps (multi-select, by category, by pack)
       - Bulk update via Winget
       - Full App CRUD (Add, Edit, Delete, Move between categories)
+      - Progress and status everywhere (v4.14.13): startup steps, install / uninstall / update
+        batches, winget queries, downloads, network scans, NetAgent tools and AI answers show a
+        progress bar or a "[|] ... 12s" spinner (console) and a bar in the Web UI task panel
       - App descriptions (v4.14.12): one line per app saying what it does / what it is for,
         shown in the console lists and details, the Web UI and the AI assistant
       - Install methods: Winget, direct Download (.exe/.msi), or remote Script (.ps1)
@@ -51,6 +54,25 @@
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
 
+    CHANGELOG v4.14.13:
+      NEW   PROGRESS AND STATUS for long work (Module 5: Show-Progress, Show-BusyTick, Invoke-Busy,
+            Invoke-AppBatch, Format-Elapsed). Console: PowerShell progress bar plus a one-line
+            "[|] label  12s" spinner for waits without a percentage (hidden when output is
+            redirected); Web UI 1.6.2: the Write-Progress proxy now sends structured progress
+            (log kind 'prog', also from worker processes) drawn as one or more bars at the top of
+            the task panel (determinate % or indeterminate), never as console text.
+      NEW   Startup: 6 visible steps with a bar (settings and language, winget, database, startup
+            sync, services, start mode) and "Ready in Ns"; the fixed 1-second pause is gone; the
+            language now loads first so every startup message is translated. Starting the web
+            interface shows its own steps.
+      NEW   Install / uninstall (console menus, packs, Web UI, AI): "[i/N] app" line, overall bar
+            and "Finished: N app(s) in T". Update all / force-install / AI upgrade_apps and
+            check_installed show progress; update all prints the elapsed time.
+      NEW   Spinner with elapsed time while: the AI model answers (AI mode and NetAgent, "ESC
+            cancels"), winget search / show / list / pending upgrades (run in a background
+            runspace, cancellable from the Web UI), NetAgent external tools (nmap, ping, shell)
+            and name resolution. Ping sweeps (NetAgent, Wake on LAN scan) show a percentage bar.
+            Remote downloads (catalog sync, remote scripts) show connecting / KB / %.
     CHANGELOG v4.14.12:
       NEW   App DESCRIPTION field (what the app does / what it is for, one line, max 300 chars).
             Stored in the APPSCONFIG block, exported / imported / synced in the JSON (key
@@ -431,7 +453,7 @@ try {
 try { $Host.UI.RawUI.BackgroundColor = "Black" } catch {}
 Clear-Host
 
-$SCRIPT_VERSION    = "4.14.12"
+$SCRIPT_VERSION    = "4.14.13"
 $script:CliArgs    = @($args)                # command line (-UI -Port N -Lan -NoBrowser -UISelfTest), read by Module 16
 $ScriptPath        = $PSCommandPath          # Path to this script (for self-modification)
 $script:AppsConfig = @()                     # App database (in memory)
@@ -614,6 +636,128 @@ function Show-Message {
     $c = if ($colors[$Type])   { $colors[$Type]   } else { "White"  }
     $p = if ($prefixes[$Type]) { $prefixes[$Type] } else { ">>   "  }
     Write-Host "$p$Message" -ForegroundColor $c
+}
+
+# ---------------------------------------------------------------------------
+# PROGRESS AND BUSY INDICATORS (v4.14.13)
+# Show-Progress / Complete-Progress -> progress bar (Write-Progress). In the console it is the
+#     PowerShell bar; inside a Web UI task the Write-Progress proxy turns it into the bar of
+#     the task panel (Module 15b), also from worker processes.
+# Show-BusyTick / Clear-BusyLine -> "[|] Waiting for ... 12s" spinner on one console line while
+#     something with no percentage runs (AI answer, winget query, nmap...). In a Web UI task it
+#     becomes an indeterminate bar. Nothing is drawn when the output is redirected.
+# Invoke-Busy      -> runs a script block (native commands only: winget...) in a background
+#                     runspace and animates the spinner until it ends.
+# Invoke-AppBatch  -> install / uninstall a list of apps with "[i/N]" and an overall bar.
+# Format-Elapsed   -> "8s", "2m 05s"
+# ---------------------------------------------------------------------------
+$script:ITB_SpinI     = 0
+$script:ITB_BusyShown = $false
+$script:ITB_BusyLen   = 0
+
+function Format-Elapsed {
+    param([double]$Seconds)
+    $s = [int][Math]::Floor($Seconds)
+    if ($s -lt 60) { return "${s}s" }
+    return ("{0}m {1:00}s" -f [int][Math]::Floor($s / 60), ($s % 60))
+}
+
+function Test-ItbConsole {
+    if ($global:ITB_ProgressHook) { return $false }
+    try { return (-not [Console]::IsOutputRedirected) } catch { return $false }
+}
+
+$script:ITB_ProgT = @{}
+function Show-Progress {
+    param([string]$Activity, [string]$Status = '', [int]$Percent = -1, [int]$Id = 1)
+    # Console: at most ~5 redraws per second per bar (the Web UI proxy throttles on its own)
+    if (-not $global:ITB_ProgressHook) {
+        $now = [datetime]::UtcNow; $k = [string]$Id
+        $lp = $script:ITB_ProgT[$k]
+        if ($lp -and ($now - $lp.T).TotalMilliseconds -lt 200 -and [Math]::Abs($Percent - $lp.P) -lt 5) { return }
+        $script:ITB_ProgT[$k] = @{ T = $now; P = $Percent }
+    }
+    if ($script:AI_TrActive) { $Activity = AI-Tr $Activity; if ($Status) { $Status = AI-Tr $Status } }
+    $a = @{ Activity = $(if ($Activity) { $Activity } else { ' ' }); Id = $Id }
+    if ($Status) { $a.Status = $Status }
+    if ($Percent -ge 0) { $a.PercentComplete = [Math]::Max(0, [Math]::Min(100, $Percent)) }
+    try { Write-Progress @a } catch { }
+}
+
+function Complete-Progress {
+    param([int]$Id = 1)
+    [void]$script:ITB_ProgT.Remove([string]$Id)
+    try { Write-Progress -Activity ' ' -Id $Id -Completed } catch { }
+}
+
+function Show-BusyTick {
+    param([string]$Label, [datetime]$Since, [int]$Id = 9)
+    $sec = ([datetime]::UtcNow - $Since).TotalSeconds
+    if ($global:ITB_ProgressHook) { Show-Progress -Activity $Label -Status (Format-Elapsed $sec) -Id $Id; return }
+    if (-not (Test-ItbConsole)) { return }
+    if ($sec -lt 0.8) { return }    # quick answers: no flicker
+    $lbl = if ($script:AI_TrActive) { AI-Tr $Label } else { $Label }
+    $fr = '|/-\'[$script:ITB_SpinI % 4]; $script:ITB_SpinI++
+    $txt = " [$fr] $lbl  $(Format-Elapsed $sec)"
+    $w = 120; try { $w = [Console]::WindowWidth - 1 } catch { }
+    if ($w -lt 20) { $w = 79 }
+    if ($txt.Length -gt $w) { $txt = $txt.Substring(0, $w) }
+    $pad = [Math]::Max(0, $script:ITB_BusyLen - $txt.Length)
+    try {
+        $fc = [Console]::ForegroundColor; [Console]::ForegroundColor = 'DarkCyan'
+        [Console]::Write("`r" + $txt + (' ' * $pad))
+        [Console]::ForegroundColor = $fc
+    } catch { }
+    $script:ITB_BusyLen = $txt.Length; $script:ITB_BusyShown = $true
+}
+
+function Clear-BusyLine {
+    param([int]$Id = 9)
+    if ($global:ITB_ProgressHook) { Complete-Progress -Id $Id; return }
+    if (-not $script:ITB_BusyShown) { return }
+    try { [Console]::Write("`r" + (' ' * $script:ITB_BusyLen) + "`r") } catch { }
+    $script:ITB_BusyShown = $false; $script:ITB_BusyLen = 0
+}
+
+function Invoke-Busy {
+    param([string]$Label, [scriptblock]$Script, [object[]]$ArgumentList = @())
+    if (-not $global:ITB_ProgressHook -and -not (Test-ItbConsole)) { return (& $Script @ArgumentList) }
+    $ps = [powershell]::Create()
+    [void]$ps.AddScript($Script.ToString())
+    foreach ($x in @($ArgumentList)) { [void]$ps.AddArgument($x) }
+    $t0 = [datetime]::UtcNow
+    $h = $ps.BeginInvoke()
+    try {
+        while (-not $h.AsyncWaitHandle.WaitOne(150)) {
+            Show-BusyTick $Label $t0
+            if ($global:ITB_ProgressHook -and (Get-Command UI-CheckCancel -ErrorAction SilentlyContinue)) {
+                try { UI-CheckCancel } catch { try { $ps.Stop() } catch { }; throw }
+            }
+        }
+        return @($ps.EndInvoke($h))
+    } finally {
+        Clear-BusyLine
+        try { $ps.Dispose() } catch { }
+    }
+}
+
+function Invoke-AppBatch {
+    param([ValidateSet('Install', 'Uninstall')][string]$Verb, [object[]]$Apps, [scriptblock]$Before = $null)
+    $list = @($Apps | Where-Object { $_ }); $n = $list.Count; $i = 0; $t0 = [datetime]::UtcNow
+    $act = if ($Verb -eq 'Uninstall') { 'Uninstalling applications' } else { 'Installing applications' }
+    try {
+        foreach ($app in $list) {
+            if ($Before) { & $Before }
+            $i++
+            Show-Progress -Activity $act -Status ("{0}/{1}: {2}" -f $i, $n, $app.Name) -Percent ([int](($i - 1) * 100 / [Math]::Max(1, $n))) -Id 2
+            if ($n -gt 1) { Write-Host ""; Write-Host (" [{0}/{1}] {2}" -f $i, $n, $app.Name) -ForegroundColor DarkCyan -NoNewline; Write-Host "" }
+            if ($Verb -eq 'Uninstall') { Uninstall-App -App $app } else { Install-App -App $app }
+        }
+    } finally { Complete-Progress -Id 2 }
+    if ($n -gt 1) {
+        Write-Host ""
+        Write-Host (" Finished: {0} app(s) in {1}." -f $n, (Format-Elapsed ([datetime]::UtcNow - $t0).TotalSeconds)) -ForegroundColor Cyan
+    }
 }
 
 # Wait-KeyPress: pauses until the user presses any key.
@@ -1393,9 +1537,9 @@ function Search-Winget {
     $origEnc = [Console]::OutputEncoding
     [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
-    $raw = winget search "$SearchTerm" `
-        --accept-source-agreements `
-        --disable-interactivity 2>&1 | Out-String -Width 500
+    $raw = (@(Invoke-Busy -Label "Searching Winget" -Script {
+        param($q) winget search "$q" --accept-source-agreements --disable-interactivity 2>&1 | Out-String -Width 500
+    } -ArgumentList @($SearchTerm)) -join "")
 
     [Console]::OutputEncoding = $origEnc
 
@@ -1465,8 +1609,9 @@ function Test-WingetId {
     try {
         $origEnc = [Console]::OutputEncoding
         [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-        $raw = winget show --id "$Id" --exact `
-            --accept-source-agreements --disable-interactivity 2>&1 | Out-String
+        $raw = (@(Invoke-Busy -Label "Verifying the ID with Winget" -Script {
+            param($i) winget show --id "$i" --exact --accept-source-agreements --disable-interactivity 2>&1 | Out-String
+        } -ArgumentList @($Id)) -join "")
         [Console]::OutputEncoding = $origEnc
     }
     catch { return $null }
@@ -1630,7 +1775,9 @@ function Get-RemoteBytes {
         $req.ServerCertificateValidationCallback = [AMCert]::GetCallback()
     }
 
-    $resp = $req.GetResponse()
+    $dlHost = try { ([Uri]$Url).Host } catch { $Url }
+    Show-Progress -Activity "Downloading" -Status "Connecting to $dlHost..." -Id 5
+    try { $resp = $req.GetResponse() } catch { Complete-Progress -Id 5; throw }
     $st   = $null
     try {
         if ($resp.ContentLength -gt $MaxBytes) {
@@ -1639,8 +1786,12 @@ function Get-RemoteBytes {
         $st  = $resp.GetResponseStream()
         $ms  = New-Object System.IO.MemoryStream
         $buf = New-Object byte[] 65536
+        $len = [int64]$resp.ContentLength
         while (($n = $st.Read($buf, 0, $buf.Length)) -gt 0) {
             $ms.Write($buf, 0, $n)
+            $kb = [int]($ms.Length / 1KB)
+            if ($len -gt 0) { Show-Progress -Activity "Downloading" -Status ("{0}: {1} / {2} KB" -f $dlHost, $kb, [int]($len / 1KB)) -Percent ([int]($ms.Length * 100 / $len)) -Id 5 }
+            else { Show-Progress -Activity "Downloading" -Status ("{0}: {1} KB" -f $dlHost, $kb) -Id 5 }
             if ($ms.Length -gt $MaxBytes) {
                 throw "the response is larger than the allowed maximum ($([math]::Round($MaxBytes / 1MB, 1)) MB)."
             }
@@ -1648,6 +1799,7 @@ function Get-RemoteBytes {
         return ,$ms.ToArray()
     }
     finally {
+        Complete-Progress -Id 5
         try { if ($st) { $st.Close() } } catch {}
         try { $resp.Close() } catch {}
     }
@@ -2114,7 +2266,7 @@ function Get-PendingWingetUpgrades {
     $prev = [Console]::OutputEncoding
     try {
         [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-        $lines = @(& winget upgrade --include-unknown --accept-source-agreements 2>&1 | ForEach-Object { ("$_" -split "`r")[-1] })
+        $lines = @(Invoke-Busy -Label "Reading pending upgrades (winget)" -Script { & winget upgrade --include-unknown --accept-source-agreements 2>&1 | ForEach-Object { ("$_" -split "`r")[-1] } })
     }
     catch { return @() }
     finally { [Console]::OutputEncoding = $prev }
@@ -2153,12 +2305,15 @@ function Invoke-ForcePending {
     $pick = if ($sel -eq "A") { $p } else {
         @($sel -split '[,\s]+' | Where-Object { $_ -match '^\d+$' -and [int]$_ -ge 1 -and [int]$_ -le $p.Count } | ForEach-Object { $p[[int]$_ - 1] })
     }
+    $fi = 0
     foreach ($a in $pick) {
+        $fi++; Show-Progress -Activity 'Force-installing' -Status ("{0}/{1}: {2}" -f $fi, @($pick).Count, $a.Name) -Percent ([int](($fi - 1) * 100 / [Math]::Max(1, @($pick).Count))) -Id 2
         Write-Host ""
         Write-Host " Force-installing $($a.Name)..." -ForegroundColor Cyan
         & winget install --id $a.Id --exact --force --silent --accept-source-agreements --accept-package-agreements
         Show-Message "$($a.Id): winget exit code $LASTEXITCODE." $(if ($LASTEXITCODE -eq 0) { "Success" } else { "Warning" })
     }
+    Complete-Progress -Id 2
     Wait-KeyPress
 }
 
@@ -2169,9 +2324,13 @@ function Invoke-WingetUpgradeAll {
         Show-Header
         Show-PageTitle "UPDATE EVERYTHING - WINGET UPGRADE"
         Write-Host " Running: winget $($wArgs -join ' ')" -ForegroundColor Cyan
+        Write-Host " This can take several minutes: winget shows the progress of each package below." -ForegroundColor DarkGray
         Write-Host ""
-        & winget @wArgs
+        $upT0 = [datetime]::UtcNow
+        Show-Progress -Activity 'Updating all apps' -Status 'winget upgrade --all (see the output below)' -Id 2
+        try { & winget @wArgs } finally { Complete-Progress -Id 2 }
         Write-Host ""
+        Write-Host " Elapsed: $(Format-Elapsed ([datetime]::UtcNow - $upT0).TotalSeconds)" -ForegroundColor DarkGray
         Show-Message "Update pass finished (winget exit code $LASTEXITCODE)." "Info"
         Write-Host " If some app failed: 'service busy/unavailable' = temporary server problem" -ForegroundColor DarkGray
         Write-Host " (retry); 'user scope cannot be uninstalled as administrator' = installed" -ForegroundColor DarkGray
@@ -2339,7 +2498,7 @@ function Show-InstallMenu {
         }
         Show-Header
         Show-PageTitle "INSTALLING $($res.Items.Count) APPLICATION(S)"
-        foreach ($app in $res.Items) { Install-App -App $app }
+        Invoke-AppBatch -Verb Install -Apps $res.Items
         Wait-KeyPress
     }
 }
@@ -2377,7 +2536,7 @@ function Show-UninstallMenu {
         if ($confirm -eq "YES") {
             Show-Header
             Show-PageTitle "UNINSTALLING $($res.Items.Count) APPLICATION(S)"
-            foreach ($app in $res.Items) { Uninstall-App -App $app }
+            Invoke-AppBatch -Verb Uninstall -Apps $res.Items
             Wait-KeyPress
         }
     }
@@ -2413,7 +2572,7 @@ function Show-InstallCategoryMenu {
 
                 Show-Header
                 Show-PageTitle "INSTALLING CATEGORY: $cat  ($($appsToInstall.Count) apps)"
-                foreach ($app in $appsToInstall) { Install-App -App $app }
+                Invoke-AppBatch -Verb Install -Apps $appsToInstall
                 Wait-KeyPress
             }
         }
@@ -2463,7 +2622,7 @@ function Show-InstallFromPackMenu {
                 if ((Read-Host).Trim().ToUpper() -eq "I") {
                     Show-Header
                     Show-PageTitle "INSTALLING PACK: $($pack.Name)"
-                    foreach ($app in $pack.Apps) { Install-App -App $app }
+                    Invoke-AppBatch -Verb Install -Apps $pack.Apps
                     Wait-KeyPress
                 }
             }
@@ -2515,7 +2674,7 @@ function Show-UninstallFromPackMenu {
                     if ($confirm -eq "YES") {
                         Show-Header
                         Show-PageTitle "UNINSTALLING PACK: $($pack.Name)"
-                        foreach ($app in $pack.Apps) { Uninstall-App -App $app }
+                        Invoke-AppBatch -Verb Uninstall -Apps $pack.Apps
                         Wait-KeyPress
                     }
                 }
@@ -6205,7 +6364,14 @@ function Invoke-WolNetworkScan {
             try { $p = New-Object System.Net.NetworkInformation.Ping; $pings += $p; $tasks += $p.SendPingAsync((ConvertFrom-WolUInt $u), 700) } catch { }
         }
         $deadline = [datetime]::UtcNow.AddSeconds(8)
-        while ([datetime]::UtcNow -lt $deadline -and @($tasks | Where-Object { -not $_.IsCompleted }).Count -gt 0) { Start-Sleep -Milliseconds 150 }
+        $tot = [Math]::Max(1, $tasks.Count)
+        while ([datetime]::UtcNow -lt $deadline) {
+            $left = @($tasks | Where-Object { -not $_.IsCompleted }).Count
+            Show-Progress -Activity ("Scanning {0}" -f $n.Name) -Status ("{0}/{1} addresses answered or timed out" -f ($tot - $left), $tot) -Percent ([int](($tot - $left) * 100 / $tot)) -Id 4
+            if ($left -eq 0) { break }
+            Start-Sleep -Milliseconds 150
+        }
+        Complete-Progress -Id 4
         foreach ($p in $pings) { try { $p.Dispose() } catch { } }
         $nb = Get-WolNeighbors
         foreach ($ip in @($nb.ByIp.Keys)) {
@@ -6218,8 +6384,9 @@ function Invoke-WolNetworkScan {
         Write-Host " Resolving names for $($found.Count) device(s)..." -ForegroundColor DarkGray
         $dns = @{}
         foreach ($ip in @($found.Keys)) { try { $dns[$ip] = [System.Net.Dns]::GetHostEntryAsync($ip) } catch { } }
-        $deadline = [datetime]::UtcNow.AddSeconds(4)
-        while ([datetime]::UtcNow -lt $deadline -and @($dns.Values | Where-Object { -not $_.IsCompleted }).Count -gt 0) { Start-Sleep -Milliseconds 150 }
+        $deadline = [datetime]::UtcNow.AddSeconds(4); $t0 = [datetime]::UtcNow
+        while ([datetime]::UtcNow -lt $deadline -and @($dns.Values | Where-Object { -not $_.IsCompleted }).Count -gt 0) { Show-BusyTick 'Resolving device names' $t0; Start-Sleep -Milliseconds 150 }
+        Clear-BusyLine
         foreach ($ip in @($dns.Keys)) {
             $tk = $dns[$ip]
             try {
@@ -7350,15 +7517,19 @@ function NA-RunProc {
     $so = $p.StandardOutput.ReadToEndAsync()
     $se = $p.StandardError.ReadToEndAsync()
     $sw = [Diagnostics.Stopwatch]::StartNew()
+    $t0 = [datetime]::UtcNow
+    $bl = "Working: " + [IO.Path]::GetFileNameWithoutExtension($File)
     try {
         while (-not $p.HasExited) {
             Start-Sleep -Milliseconds 120
+            Show-BusyTick $bl $t0
             if ($sw.Elapsed.TotalSeconds -gt $TimeoutSec) { NA-KillTree $p; throw "Tiempo agotado ($TimeoutSec s)" }
             if (NA-CheckCancel) { NA-KillTree $p; throw 'Cancelado por el usuario' }
         }
         $p.WaitForExit()
         return [pscustomobject]@{ ExitCode = $p.ExitCode; StdOut = [string]$so.Result; StdErr = [string]$se.Result }
     } finally {
+        Clear-BusyLine
         if (-not $p.HasExited) { NA-KillTree $p }
         [void]$script:NA_Procs.Remove($p)
     }
@@ -7594,9 +7765,11 @@ function NA-PingNet($n, [int]$TimeoutMs) {
         $r = NA-PingMany $ips.ToArray() $TimeoutMs
         foreach ($k in $r.Keys) { $alive[$k] = $r[$k] }
         $done += $ips.Count
-        if ($big) { Write-Host ("`r  progreso: {0}/{1} direcciones, {2} activas   " -f $done, $total, $alive.Count) -NoNewline -ForegroundColor DarkGray }
+        Show-Progress -Activity ("Ping sweep {0}" -f $n.Cidr) -Status ("{0}/{1} addresses, {2} alive" -f $done, $total, $alive.Count) -Percent ([int]($done * 100 / [Math]::Max(1, $total))) -Id 4
+        if ($big -and (Test-ItbConsole)) { Write-Host ("`r  progreso: {0}/{1} direcciones, {2} activas   " -f $done, $total, $alive.Count) -NoNewline -ForegroundColor DarkGray }
     }
-    if ($big) { Write-Host '' }
+    Complete-Progress -Id 4
+    if ($big -and (Test-ItbConsole)) { Write-Host '' }
     return @{ Alive = $alive; Count = $total }
 }
 
@@ -8514,9 +8687,11 @@ function NA-Http {
 }
 
 function NA-WaitTask($task) {
+    $t0 = [datetime]::UtcNow
     try {
-        while (-not $task.Wait(150)) { if (NA-CheckCancel) { throw 'Cancelado por el usuario' } }
-    } catch { throw $_.Exception.GetBaseException() }
+        while (-not $task.Wait(150)) { Show-BusyTick 'Waiting for the AI model' $t0; if (NA-CheckCancel) { throw 'Cancelado por el usuario' } }
+    } catch { Clear-BusyLine; throw $_.Exception.GetBaseException() }
+    Clear-BusyLine
     if ($task.IsFaulted) { throw $task.Exception.GetBaseException() }
 }
 
@@ -10319,11 +10494,15 @@ function AI-CheckCancel {
 }
 
 function AI-WaitTask($task, $cts) {
+    $t0 = [datetime]::UtcNow
+    $lbl = if ($script:AI_WaitLabel) { $script:AI_WaitLabel } else { 'Waiting for the AI server (ESC cancels)' }
     try {
         while (-not $task.Wait(150)) {
+            Show-BusyTick $lbl $t0
             if (AI-CheckCancel) { $script:AI_UserCancel = $true; if ($cts) { $cts.Cancel() }; throw 'Cancelled by the user' }
         }
     } catch {
+        Clear-BusyLine
         $ex = $_.Exception.GetBaseException()
         if ($_.Exception.Message -like 'Cancelled*') { throw }
         if ($ex -is [System.OperationCanceledException]) {
@@ -10332,6 +10511,7 @@ function AI-WaitTask($task, $cts) {
         }
         throw $ex
     }
+    Clear-BusyLine
     if ($task.IsCanceled) { if ($script:AI_UserCancel) { throw 'Cancelled by the user' }; throw 'Timed out' }
     if ($task.IsFaulted) { throw $task.Exception.GetBaseException() }
 }
@@ -10521,11 +10701,13 @@ function AI-ProvPost($p, $payload) {
     if ($key -and $url -match '^http://' -and -not (AI-IsLocalUrl $url)) {
         throw "Refused to send the API key over unencrypted HTTP to $url. Use HTTPS."
     }
+    $script:AI_WaitLabel = "AI ($($payload.model)) is thinking - ESC cancels"
     try { $r = AI-Request 'POST' $url $payload $key 0 }
     catch {
         if ($_.Exception.Message -like 'Cancelled*' -or $_.Exception.Message -like 'Timed*') { throw }
         throw "No connection to $($p.Name) ($url): $($_.Exception.Message)"
     }
+    finally { $script:AI_WaitLabel = $null }
     if (-not $r.Ok) { $m = $r.Text; if ($m.Length -gt 400) { $m = $m.Substring(0, 400) }; throw "HTTP $($r.Status): $m" }
     return (AI-ParseAnswer $p $r.Text)
 }
@@ -12311,6 +12493,44 @@ Description : {0} ||| Descripcion : {0}
 [1-7] Edit field ||| [1-7] Editar campo
 DESCRIPTION (optional) ||| DESCRIPCION (opcional)
 One line: what the app does or what it is for. ||| Una linea: que hace la app o para que sirve.
+Waiting for the AI server (ESC cancels) ||| Esperando al servidor de IA (ESC cancela)
+AI ({0}) is thinking - ESC cancels ||| La IA ({0}) esta pensando - ESC cancela
+Waiting for the AI model ||| Esperando al modelo de IA
+Working: {0} ||| Trabajando: {0}
+Searching Winget ||| Buscando en Winget
+Verifying the ID with Winget ||| Verificando el ID con Winget
+Reading pending upgrades (winget) ||| Leyendo actualizaciones pendientes (winget)
+Reading installed apps (winget list) ||| Leyendo apps instaladas (winget list)
+Installing applications ||| Instalando aplicaciones
+Uninstalling applications ||| Desinstalando aplicaciones
+Updating apps ||| Actualizando apps
+Updating all apps ||| Actualizando todas las apps
+winget upgrade --all (see the output below) ||| winget upgrade --all (mira la salida debajo)
+This can take several minutes: winget shows the progress of each package below. ||| Puede tardar varios minutos: winget muestra debajo el progreso de cada paquete.
+Elapsed: {0} ||| Tiempo: {0}
+Force-installing ||| Instalacion forzada
+Checking installed apps ||| Comprobando apps instaladas
+Downloading ||| Descargando
+Connecting to {0}... ||| Conectando con {0}...
+Resolving device names ||| Resolviendo nombres de los equipos
+Scanning {0} ||| Escaneando {0}
+{0}/{1} addresses answered or timed out ||| {0}/{1} direcciones respondidas o caducadas
+Ping sweep {0} ||| Barrido ping {0}
+{0}/{1} addresses, {2} alive ||| {0}/{1} direcciones, {2} activas
+Starting ITToolBox v{0} ||| Iniciando ITToolBox v{0}
+Step {0}/6: {1} ||| Paso {0}/6: {1}
+Loading settings and language ||| Cargando ajustes e idioma
+Checking Winget ||| Comprobando Winget
+Loading the database ||| Cargando la base de datos
+Startup sync ||| Sincronizacion de inicio
+Background services ||| Servicios en segundo plano
+Opening the start mode ||| Abriendo el modo de inicio
+Ready in {0}. ||| Listo en {0}.
+Finished: {0} app(s) in {1}. ||| Terminado: {0} app(s) en {1}.
+Starting the web interface ||| Iniciando la interfaz web
+Preparing the actions ||| Preparando las acciones
+Building the page state ||| Construyendo el estado de la pagina
+Starting the local server ||| Iniciando el servidor local
 '@; 'en-US' = @'
 Usando el proveedor de IA activo '{0}': {1} ||| Using the active AI provider '{0}': {1}
 (sin salida) ||| (no output)
@@ -13399,8 +13619,9 @@ function AI-BuildActions {
         param($a, $ctx)
         $r = AI-ResolveApps $a.names
         if ($r.Problems.Count -gt 0) { return 'ERROR: ' + ($r.Problems -join ' ') }
-        $out = @()
+        $out = @(); $ci = 0; $cn = @($r.Apps).Count
         foreach ($x in $r.Apps) {
+            $ci++; Show-Progress -Activity 'Checking installed apps' -Status ("{0}/{1}: {2}" -f $ci, $cn, $x.Name) -Percent ([int](($ci - 1) * 100 / [Math]::Max(1, $cn))) -Id 3
             $inst = $false
             if (($x.Type -eq 'Winget' -or $x.Type -eq 'MSStore') -and (Get-Command winget -ErrorAction SilentlyContinue)) {
                 $o = (& winget list --id $x.ID --exact --accept-source-agreements --disable-interactivity 2>&1 | Out-String)
@@ -13408,6 +13629,7 @@ function AI-BuildActions {
             } else { $inst = AI-InstalledInRegistry $x.Name }
             $out += "$($x.Name): $(if ($inst) { 'INSTALLED' } else { 'not installed' })"
         }
+        Complete-Progress -Id 3
         AI-Show $out 'White'; return ($out -join "`n")
     }
 
@@ -13548,7 +13770,13 @@ function AI-BuildActions {
         if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { return 'ERROR: winget is not available.' }
         $out = @()
         $el = $false
-        foreach ($id in @($ctx.Ids)) { $r = AI-WingetUpgradeOne $id ([bool]$a.reinstall) ([string]$ctx.Names[$id]); $out += $r.Text; if ($r.Elev) { $el = $true } }
+        $ul = @($ctx.Ids); $ui = 0
+        try {
+            foreach ($id in $ul) {
+                $ui++; Show-Progress -Activity 'Updating apps' -Status ("{0}/{1}: {2}" -f $ui, $ul.Count, $id) -Percent ([int](($ui - 1) * 100 / [Math]::Max(1, $ul.Count))) -Id 2
+                $r = AI-WingetUpgradeOne $id ([bool]$a.reinstall) ([string]$ctx.Names[$id]); $out += $r.Text; if ($r.Elev) { $el = $true }
+            }
+        } finally { Complete-Progress -Id 2 }
         if ($el) { Start-UserScopeUpgrade; $out += 'Those marked as not compatible with Administrator were delegated to the non-admin pass (separate window): their result is shown there, do not claim they were updated.' }
         return "REAL result (quote the causes as they are, do not invent others):`n" + ($out -join "`n")
     } {
@@ -14673,8 +14901,15 @@ function AI-RunApp([string]$Verb, $App) {
 }
 
 function AI-RunApps([string]$Verb, $Apps) {
-    $res = @()
-    foreach ($x in @($Apps)) { $res += (AI-RunApp $Verb $x) }
+    $res = @(); $list = @($Apps); $n = $list.Count; $i = 0
+    $act = if ($Verb -eq 'install') { 'Installing applications' } else { 'Uninstalling applications' }
+    try {
+        foreach ($x in $list) {
+            $i++
+            Show-Progress -Activity $act -Status ("{0}/{1}: {2}" -f $i, $n, $x.Name) -Percent ([int](($i - 1) * 100 / [Math]::Max(1, $n))) -Id 2
+            $res += (AI-RunApp $Verb $x)
+        }
+    } finally { Complete-Progress -Id 2 }
     $fail = @($res | Where-Object { $_.Status -eq 'FALLO' }).Count
     $unk = @($res | Where-Object { $_.Status -eq 'SIN_CONFIRMAR' }).Count
     $head = "REAL result ($(@($res).Count) app(s)): " + $(if ($fail -eq 0 -and $unk -eq 0) { 'no errors (those marked WAS NOT INSTALLED need no action; do not invent causes such as permissions).' } else { "$fail with FAILURE, $unk unconfirmed. Do NOT say what failed was installed/uninstalled; explain the code and propose the next step (retry, prerequisite, arguments, run as Administrator)." })
@@ -14889,7 +15124,8 @@ function AI-WingetUpgradeOne([string]$Id, [bool]$Force, [string]$Name = '') {
 # user-scope/admin-refusing ones -> Start-UserScopeUpgrade; others -> force-install by ID.
 function AI-WingetUpgradeAll {
     $global:LASTEXITCODE = 0
-    $lines = AI-Capture { & winget upgrade --all --include-unknown --silent --accept-source-agreements --accept-package-agreements }
+    Show-Progress -Activity 'Updating all apps' -Status 'winget upgrade --all' -Id 2
+    try { $lines = AI-Capture { & winget upgrade --all --include-unknown --silent --accept-source-agreements --accept-package-agreements } } finally { Complete-Progress -Id 2 }
     $ec = [int64]$global:LASTEXITCODE
     $blocks = @{}; $order = @(); $cur = $null
     foreach ($l in @($lines)) {
@@ -16932,7 +17168,7 @@ function Show-MainMenu {
 # Pure ASCII, PS 5.1 and 7+. Internal prefix: functions UI-*, variables $script:UI_*.
 # ============================================================================
 
-$script:UI_Version    = '1.6.1'
+$script:UI_Version    = '1.6.2'
 $script:UI_Sync       = $null       # synchronized hashtable shared with the listener runspace
 $script:UI_Job        = $null       # task running on the main thread
 $script:UI_JobActive  = $false      # prompts / screen clears / output are bridged to the browser
@@ -16947,6 +17183,7 @@ $script:UI_Url        = ''
 $script:UI_Started    = ''
 $script:UI_AiReady    = $false
 $script:UI_LastProg   = [datetime]::MinValue
+$script:UI_ProgLast   = @{}
 $script:UI_CancelText = 'Cancelado por el usuario (cancelled by the user).'   # starts with 'Cancelado': NetAgent re-throws it
 $script:UI_Cli        = @{ UI = $false; Port = 0; Lan = $null; NoBrowser = $false; SelfTest = $false }
 
@@ -17319,7 +17556,10 @@ function UI-PromptContext {
     $parts = @()
     if ($Text) { $parts += $Text }
     $n = $Job.Log.Count
-    for ($i = [Math]::Max(0, $n - 14); $i -lt $n; $i++) { $parts += [string]$Job.Log[$i].t }
+    $lg = @()
+    for ($i = [Math]::Max(0, $n - 40); $i -lt $n; $i++) { if ($Job.Log[$i].k -ne 'prog') { $lg += [string]$Job.Log[$i].t } }
+    if ($lg.Count -gt 14) { $lg = @($lg[($lg.Count - 14)..($lg.Count - 1)]) }
+    $parts += $lg
     return ($parts -join "`n")
 }
 
@@ -17364,13 +17604,18 @@ function UI-OutHostImpl {
     $o | Microsoft.PowerShell.Core\Out-Host
 }
 function UI-ProgressImpl {
-    param([string]$Activity, [string]$Status, [int]$Percent, [bool]$Completed)
+    param([string]$Activity, [string]$Status, [int]$Percent, [bool]$Completed, [int]$Id = 0)
     if ($script:UI_JobActive -and $script:UI_Job) {
-        if ($Completed) { return }
-        $now = [datetime]::UtcNow
-        if (($now - $script:UI_LastProg).TotalMilliseconds -lt 1500) { return }
-        $script:UI_LastProg = $now
-        UI-JobAdd $script:UI_Job ("    ... $Activity $(if ($Status) { '- ' + $Status })") 'DarkGray'
+        # Structured progress for the task panel bar (log entry of kind 'prog', never shown as text).
+        # Throttled to ~3 updates/s per bar, except completion and percentage changes.
+        if ($null -eq $script:UI_ProgLast) { $script:UI_ProgLast = @{} }
+        $key = [string]$Id; $now = [datetime]::UtcNow
+        $prev = $script:UI_ProgLast[$key]
+        if (-not $Completed -and $prev -and ($now - $prev.T).TotalMilliseconds -lt 330 -and $prev.P -eq $Percent) { return }
+        $script:UI_ProgLast[$key] = @{ T = $now; P = $Percent }
+        if ($Completed) { [void]$script:UI_ProgLast.Remove($key) }
+        $o = [ordered]@{ id = $Id; a = [string]$Activity; s = [string]$Status; p = $Percent; e = [bool]$Completed }
+        UI-JobAdd $script:UI_Job (ConvertTo-Json -InputObject $o -Compress) '' $false 'prog'
         return
     }
     if ($script:UI_QuickOp) { return }
@@ -17419,7 +17664,7 @@ function UI-DefineGlobalProxies {
         [CmdletBinding()]
         param([Parameter(Position = 0)][string]$Activity, [Parameter(Position = 1)][string]$Status, [Parameter(Position = 2)][int]$Id, [int]$PercentComplete = -1,
               [int]$SecondsRemaining = -1, [string]$CurrentOperation, [int]$ParentId = -1, [switch]$Completed, [int]$SourceId)
-        if ($global:ITB_ProgressHook) { & $global:ITB_ProgressHook $Activity $Status $PercentComplete ([bool]$Completed); return }
+        if ($global:ITB_ProgressHook) { & $global:ITB_ProgressHook $Activity $Status $PercentComplete ([bool]$Completed) $Id; return }
         Microsoft.PowerShell.Utility\Write-Progress @PSBoundParameters
     }
 }
@@ -17438,7 +17683,7 @@ function UI-SetHooks {
         $global:ITB_ReadHostHook = { param($p, $s) UI-ReadHostImpl $p $s }
         $global:ITB_ClearHook    = { UI-ClearImpl }
         $global:ITB_OutHostHook  = { param($o) UI-OutHostImpl $o }
-        $global:ITB_ProgressHook = { param($a, $s, $pc, $c) UI-ProgressImpl $a $s $pc $c }
+        $global:ITB_ProgressHook = { param($a, $s, $pc, $c, $i) UI-ProgressImpl $a $s $pc $c ([int]$i) }
         UI-EnsureHooks
     } else {
         $global:ITB_ReadHostHook = $null; $global:ITB_ClearHook = $null; $global:ITB_OutHostHook = $null; $global:ITB_ProgressHook = $null
@@ -17486,14 +17731,14 @@ function UI-BuildOps {
         $list = @(foreach ($i in (UI-Arr $a.ids)) { $x = UI-FindApp $i; if ($x) { $x } })
         if ($list.Count -eq 0) { throw 'No app selected.' }
         Show-PageTitle "INSTALLING $($list.Count) APPLICATION(S)"
-        foreach ($app in $list) { UI-CheckCancel; Install-App -App $app }
+        Invoke-AppBatch -Verb Install -Apps $list -Before { UI-CheckCancel }
     }
     UI-Op 'app.uninstall' $true $true 'Uninstall' {
         param($a)
         $list = @(foreach ($i in (UI-Arr $a.ids)) { $x = UI-FindApp $i; if ($x) { $x } })
         if ($list.Count -eq 0) { throw 'No app selected.' }
         Show-PageTitle "UNINSTALLING $($list.Count) APPLICATION(S)"
-        foreach ($app in $list) { UI-CheckCancel; Uninstall-App -App $app }
+        Invoke-AppBatch -Verb Uninstall -Apps $list -Before { UI-CheckCancel }
     }
     UI-Op 'category.install' $true $true 'Install category' {
         param($a)
@@ -17501,19 +17746,19 @@ function UI-BuildOps {
         $list = @($script:AppsConfig | Where-Object { $_.Category -eq $c })
         if ($list.Count -eq 0) { throw "Category '$c' has no apps." }
         Show-PageTitle "INSTALLING CATEGORY: $c  ($($list.Count) apps)"
-        foreach ($app in $list) { UI-CheckCancel; Install-App -App $app }
+        Invoke-AppBatch -Verb Install -Apps $list -Before { UI-CheckCancel }
     }
     UI-Op 'pack.install' $true $true 'Install pack' {
         param($a)
         $p = UI-FindPack (UI-Str $a.name 100); if (-not $p) { throw 'Pack not found.' }
         Show-PageTitle "INSTALLING PACK: $($p.Name)"
-        foreach ($app in @($p.Apps)) { UI-CheckCancel; Install-App -App $app }
+        Invoke-AppBatch -Verb Install -Apps @($p.Apps) -Before { UI-CheckCancel }
     }
     UI-Op 'pack.uninstall' $true $true 'Uninstall pack' {
         param($a)
         $p = UI-FindPack (UI-Str $a.name 100); if (-not $p) { throw 'Pack not found.' }
         Show-PageTitle "UNINSTALLING PACK: $($p.Name)"
-        foreach ($app in @($p.Apps)) { UI-CheckCancel; Uninstall-App -App $app }
+        Invoke-AppBatch -Verb Uninstall -Apps @($p.Apps) -Before { UI-CheckCancel }
     }
     UI-Op 'app.status' $true $false 'Check installed' {
         param($a)
@@ -17524,7 +17769,7 @@ function UI-BuildOps {
             Write-Host ' Reading the list of installed packages (winget list)...' -ForegroundColor Cyan
             $prev = $null
             try { $prev = [Console]::OutputEncoding; [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
-            try { $wl = (& winget list --accept-source-agreements --disable-interactivity 2>&1 | Out-String -Width 500) }
+            try { $wl = (@(Invoke-Busy -Label "Reading installed apps (winget list)" -Script { & winget list --accept-source-agreements --disable-interactivity 2>&1 | Out-String -Width 500 }) -join "") }
             finally { if ($prev) { try { [Console]::OutputEncoding = $prev } catch { } } }
         }
         foreach ($x in $list) {
@@ -17548,20 +17793,24 @@ function UI-BuildOps {
         param($a)
         if (-not (UI-WingetOk)) { throw 'winget is not available.' }
         Write-Host ' Running: winget upgrade --all --include-unknown --silent' -ForegroundColor Cyan
-        & winget upgrade --all --include-unknown --silent --accept-source-agreements --accept-package-agreements
+        Show-Progress -Activity 'Updating all apps' -Status 'winget upgrade --all' -Id 2
+        try { & winget upgrade --all --include-unknown --silent --accept-source-agreements --accept-package-agreements } finally { Complete-Progress -Id 2 }
         $rc = $LASTEXITCODE
         Show-Message "Update pass finished (winget exit code $rc)." $(if ($rc -eq 0) { 'Success' } else { 'Warning' })
         Write-Host " User-scope apps that fail as Administrator: use 'Second pass without admin'." -ForegroundColor DarkGray
     }
     UI-Op 'upgrades.force' $true $true 'Force-install' {
         param($a)
-        foreach ($id in (UI-Arr $a.ids)) {
+        $fl = @(UI-Arr $a.ids); $fi = 0
+        foreach ($id in $fl) {
             UI-CheckCancel
+            $fi++; Show-Progress -Activity 'Force-installing' -Status ("{0}/{1}: {2}" -f $fi, $fl.Count, $id) -Percent ([int](($fi - 1) * 100 / [Math]::Max(1, $fl.Count))) -Id 2
             if ($id -notmatch '^[A-Za-z0-9][\w.+\-]*$') { Show-Message "Invalid winget ID: $id" 'Error'; continue }
             Write-Host " Force-installing $id..." -ForegroundColor Cyan
             & winget install --id $id --exact --force --silent --accept-source-agreements --accept-package-agreements
             Show-Message "${id}: winget exit code $LASTEXITCODE." $(if ($LASTEXITCODE -eq 0) { 'Success' } else { 'Warning' })
         }
+        Complete-Progress -Id 2
     }
     UI-Op 'upgrades.user' $true $false 'Second pass without admin' { param($a) Start-UserScopeUpgrade }
 
@@ -18664,11 +18913,12 @@ function Start-WebUI {
     $cfg = UI-GetServerCfg
     if ($Port -le 0) { $Port = [int]$cfg.Port }
     $useLan = $(if ($null -ne $Lan) { [bool]$Lan } else { [bool]$cfg.Lan })
+    Show-Progress -Activity 'Starting the web interface' -Status 'Preparing the actions' -Percent 10 -Id 1
     if ($null -eq $script:AI_State) { try { AI-LoadState } catch { } }
     try { if ($null -eq $script:AI_Actions) { AI-BuildActions } } catch { }
     $tries = 0
     while ((UI-PortInUse -Port $Port) -and $tries -lt 25) { $Port++; $tries++ }
-    if (UI-PortInUse -Port $Port) { Show-Message "No free TCP port found near $Port." 'Error'; Wait-KeyPress; return $false }
+    if (UI-PortInUse -Port $Port) { Complete-Progress -Id 1; Show-Message "No free TCP port found near $Port." 'Error'; Wait-KeyPress; return $false }
 
     $sync = [hashtable]::Synchronized(@{
         Queue = (New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]'); Html = $script:UI_Html; Token = (UI-NewToken); Port = $Port; Lan = $useLan
@@ -18679,8 +18929,10 @@ function Start-WebUI {
     $script:UI_Url = "http://127.0.0.1:$Port/?t=$($sync.Token)"
     $rs = $null; $ps = $null; $h = $null; $fw = $false
     try {
+        Show-Progress -Activity 'Starting the web interface' -Status 'Building the page state' -Percent 40 -Id 1
         UI-BuildOps
         UI-PublishState
+        Show-Progress -Activity 'Starting the web interface' -Status 'Starting the local server' -Percent 70 -Id 1
         $rs = [runspacefactory]::CreateRunspace()
         $rs.Open()
         $rs.SessionStateProxy.SetVariable('sync', $sync)
@@ -18690,6 +18942,7 @@ function Start-WebUI {
         $h = $ps.BeginInvoke()
         $t0 = [datetime]::UtcNow
         while (-not $sync.Ready -and -not $sync.Error -and ([datetime]::UtcNow - $t0).TotalSeconds -lt 8 -and -not $h.IsCompleted) { Start-Sleep -Milliseconds 60 }
+        Complete-Progress -Id 1
         if (-not $sync.Ready) {
             $why = $(if ($sync.Error) { $sync.Error } else { 'the listener did not start' })
             Show-Message "The web interface could not start on port ${Port}: $why" 'Error'
@@ -19066,6 +19319,7 @@ pre.code{margin:0;font:12.5px/1.55 var(--mono);background:var(--bg2);border:1px 
 .toast{background:var(--panel);border:1px solid var(--line2);border-left:3px solid var(--info);border-radius:10px;padding:10px 12px;box-shadow:var(--shadow);font-size:13px;animation:pop .18s;display:flex;gap:10px;align-items:flex-start}
 .toast.ok{border-left-color:var(--ok)}.toast.err{border-left-color:var(--err)}.toast.warn{border-left-color:var(--warn)}
 .toast .x{margin-left:auto;cursor:pointer;color:var(--fg3);border:0;background:none;padding:0 2px}
+.toast.busy{align-items:center;border-left-color:var(--acc)}
 /* job drawer */
 .job{position:fixed;right:18px;bottom:18px;width:min(760px,calc(100vw - 36px));height:min(560px,calc(100vh - 100px));background:var(--panel);border:1px solid var(--line2);border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.5);display:flex;flex-direction:column;z-index:70;animation:pop .18s}
 .job.min{height:auto}
@@ -19087,6 +19341,16 @@ html[data-theme=light] .term{background:#0b1016}
 .job.ui .term,.job.ui .prompt{display:none}
 .job .jstat{display:none;padding:12px 16px;overflow:auto;max-height:300px;font-size:13px;line-height:1.55}
 .job.ui .jstat{display:block}
+.jprog{padding:8px 14px 9px;border-bottom:1px solid var(--line);background:var(--panel)}
+.jprog .pg+.pg{margin-top:7px}
+.jprog .pt{display:flex;gap:8px;align-items:baseline;font-size:12.5px;min-width:0}
+.jprog .pt .trunc{flex:1;min-width:0}
+.jprog .pc{font-variant-numeric:tabular-nums;color:var(--fg2)}
+.jprog .pb{height:6px;border-radius:4px;background:var(--line2);overflow:hidden;margin-top:5px}
+.jprog .pb i{display:block;height:100%;background:var(--acc);border-radius:4px;transition:width .3s}
+.jprog .pb.ind i{width:32%;animation:jpind 1.25s ease-in-out infinite}
+@keyframes jpind{0%{margin-left:-32%}100%{margin-left:100%}}
+.job.min .jprog{display:none!important}
 .job.min .jstat{display:none}
 .ai{white-space:pre-wrap;overflow-wrap:anywhere}
 .ai svg,#pfStat svg{width:14px;height:14px;vertical-align:-2px}
@@ -19575,6 +19839,7 @@ var Job = {
       Job.all[id] = c;
       Job.build(c);
       if (!c.opts.silent) { Job.show(c); }
+      else { c.busyT = setTimeout(function () { Job.busyOn(c); }, 1200); }   /* silent task still running: small busy toast */
       Job.poll(c);
     });
   },
@@ -19585,7 +19850,7 @@ var Job = {
     el.innerHTML = '<div class="jh"><div class="spin" id="jSpin"></div><b id="jTitle"></b><span class="el" id="jEl">0s</span><span id="jBadge" class="badge info">' + esc(t('Running')) + '</span>' +
       '<button class="iconbtn" data-j="min" title="' + esc(t('Minimize')) + '">' + ico('min') + '</button><button class="iconbtn" data-j="max" title="' + esc(t('Maximize')) + '">' + ico('max') + '</button>' +
       '<button class="iconbtn" data-j="x" title="' + esc(t('Close')) + '">' + ico('x') + '</button></div>' +
-      '<div class="jstat" id="jStat"><div class="ai muted">' + esc(t('Working...')) + '</div></div><div class="term" id="jTerm" tabindex="0"></div><div class="prompt" id="jPrompt" style="display:none"></div>' +
+      '<div class="jprog" id="jProg" style="display:none"></div><div class="jstat" id="jStat"><div class="ai muted">' + esc(t('Working...')) + '</div></div><div class="term" id="jTerm" tabindex="0"></div><div class="prompt" id="jPrompt" style="display:none"></div>' +
       '<div class="jf"><span class="muted small" id="jInfo"></span><div class="sp"></div><button class="btn sm ghost" data-j="det">' + ico('term') + esc(t('Details')) + '</button><button class="btn sm danger" data-j="cancel">' + ico('stop') + esc(t('Cancel task')) + '</button><button class="btn sm" data-j="close" style="display:none">' + esc(t('Close')) + '</button></div>';
     el.querySelector('#jTitle').textContent = c.title;
     el.addEventListener('click', function (e) {
@@ -19617,6 +19882,7 @@ var Job = {
   },
   hide: function (c) { c = c || Job.cur; if (!c) { return; } c.el.style.display = 'none'; Job.topBtn(); },
   close: function (c, silent) {
+    Job.busyOff(c);
     if (c === true || c === false) { silent = c; c = null; }
     c = c || Job.cur; if (!c) { return; }
     clearInterval(c.tick); clearTimeout(c.timer); c.closed = true; if (Ask.c === c) { Ask.close(); }
@@ -19656,6 +19922,7 @@ var Job = {
     if (!ls.length) { return; }
     var term = c.term, nearBottom = term.scrollHeight - term.scrollTop - term.clientHeight < 60, frag = document.createDocumentFragment();
     ls.forEach(function (l) {
+      if (l.k === 'prog') { Job.prog(c, l.t); return; }
       if (l.k === 'clear') { c.scr = []; c.scrOpen = false; }
       if (l.k === 'clear') {
         if (S.cfg.termKeep || c.opts.keep) { var hr = document.createElement('span'); hr.className = 'hr'; frag.appendChild(hr); c.atStart = true; }
@@ -19680,6 +19947,38 @@ var Job = {
     term.appendChild(frag);
     var stEl = c.el.querySelector('#jStat'); if (stEl) { stEl.innerHTML = jobStatusHtml(c, false); }
     if (nearBottom || ls.length > 40) { term.scrollTop = term.scrollHeight; }
+  },
+  prog: function (c, raw) {
+    var p = null; try { p = JSON.parse(raw); } catch (e) { return; }
+    c.bars = c.bars || {};
+    var k = String(p.id || 0);
+    if (p.e) { delete c.bars[k]; } else { c.bars[k] = { a: p.a || '', s: p.s || '', p: (typeof p.p === 'number' ? p.p : -1) }; }
+    Job.drawProg(c);
+  },
+  busyOn: function (c) {
+    if (c.state !== 'running' || c.busyEl || !$('#toasts')) { return; }
+    var el = document.createElement('div'); el.className = 'toast busy';
+    el.innerHTML = '<div class="spin"></div><div style="min-width:0;flex:1"><b>' + esc(c.title) + '</b><div class="muted small trunc" id="bSt">' + esc(t('Working...')) + '</div></div><span class="muted small mono" id="bEl"></span>';
+    $('#toasts').appendChild(el); c.busyEl = el;
+    c.busyTick = setInterval(function () { var e = el.querySelector('#bEl'); if (e) { e.textContent = Math.round((Date.now() - c.start) / 1000) + 's'; } }, 1000);
+    Job.drawProg(c);
+  },
+  busyOff: function (c) {
+    clearTimeout(c.busyT); clearInterval(c.busyTick);
+    if (c.busyEl && c.busyEl.parentNode) { c.busyEl.parentNode.removeChild(c.busyEl); }
+    c.busyEl = null;
+  },
+  drawProg: function (c) {
+    if (c.busyEl) { var ks0 = Object.keys(c.bars || {}).sort(), b0 = ks0.length ? c.bars[ks0[ks0.length - 1]] : null, st = c.busyEl.querySelector('#bSt'); if (st && b0) { st.textContent = b0.a + (b0.s ? ' - ' + b0.s : '') + (b0.p >= 0 ? ' (' + b0.p + '%)' : ''); } }
+    var box = c.el.querySelector('#jProg'); if (!box) { return; }
+    var ks = Object.keys(c.bars || {}).sort();
+    if (!ks.length || c.state && c.state !== 'running') { box.style.display = 'none'; box.innerHTML = ''; return; }
+    box.style.display = '';
+    box.innerHTML = ks.map(function (k) {
+      var b = c.bars[k], det = b.p >= 0;
+      return '<div class="pg"><div class="pt"><b>' + esc(b.a) + '</b><span class="muted trunc">' + esc(b.s) + '</span>' + (det ? '<span class="pc">' + b.p + '%</span>' : '') + '</div>' +
+        '<div class="pb' + (det ? '' : ' ind') + '"><i style="' + (det ? 'width:' + b.p + '%' : '') + '"></i></div></div>';
+    }).join('');
   },
   prompt: function (c, p) {
     var box = c.el.querySelector('#jPrompt');
@@ -19717,6 +20016,7 @@ var Job = {
     c.state = j.state || 'done';
     clearInterval(c.tick);
     var el = c.el;
+    Job.busyOff(c); c.bars = {}; Job.drawProg(c);
     el.querySelector('#jSpin').style.display = 'none';
     if (Ask.c === c) { Ask.close(); }
     var stEl = el.querySelector('#jStat'); if (stEl) { stEl.innerHTML = jobStatusHtml(c, true); }
@@ -21078,9 +21378,21 @@ Show-Header
 Write-Host " Starting ITToolBox v$SCRIPT_VERSION..." -ForegroundColor Cyan
 Write-Host " PowerShell $($PSVersionTable.PSVersion)" -ForegroundColor DarkGray
 Write-Host ""
+$script:StartupT0 = [datetime]::UtcNow
+# Startup progress: one bar (Id 1) with the step being done, plus a " [n/6]" line per step.
+function Show-StartupStep {
+    param([int]$N, [string]$Text)
+    if ($script:AI_TrActive) { $Text = AI-Tr $Text }
+    Show-Progress -Activity "Starting ITToolBox v$SCRIPT_VERSION" -Status ("Step {0}/6: {1}" -f $N, $Text) -Percent ([int](($N - 1) * 100 / 6)) -Id 1
+    Write-Host (" [{0}/6] {1}..." -f $N, $Text) -ForegroundColor DarkGray
+}
+
+# -- Settings and language first, so every startup message is translated -------
+Show-StartupStep 1 "Loading settings and language"
+try { AI-LoadState; AI-ApplyLanguage } catch { }
 
 # -- Check / install Winget ----------------------------------------------------
-Write-Host " Checking Winget..." -ForegroundColor DarkGray
+Show-StartupStep 2 "Checking Winget"
 if (Ensure-Winget) {
     Write-Host " Winget OK." -ForegroundColor Green
 } else {
@@ -21088,7 +21400,7 @@ if (Ensure-Winget) {
 }
 
 # -- Load the database from the script's literals -------------------------------
-Write-Host " Loading database..." -ForegroundColor DarkGray
+Show-StartupStep 3 "Loading the database"
 Initialize-WolData
 Initialize-Data
 
@@ -21110,7 +21422,6 @@ if ([string]::IsNullOrEmpty($ScriptPath)) {
 }
 
 Write-Host ""
-Start-Sleep -Seconds 1
 
 # -- Command line: -UI / -Port / -Lan / -NoBrowser / -UISelfTest (Module 15b) ----
 $script:UI_Cli = UI-ParseCli $script:CliArgs
@@ -21121,8 +21432,13 @@ if ($script:UI_Cli.SelfTest) {
 }
 
 # -- Optional sync of Apps / Scripts / Wake on LAN (ITToolBox Settings) ---------
+Show-StartupStep 4 "Startup sync"
 Invoke-StartupSync
+Show-StartupStep 5 "Background services"
 Invoke-ServicesStartup
+Show-StartupStep 6 "Opening the start mode"
+Complete-Progress -Id 1
+Write-Host (" Ready in {0}." -f (Format-Elapsed ([datetime]::UtcNow - $script:StartupT0).TotalSeconds)) -ForegroundColor Green
 
 # -- Start mode: web interface (-UI), AI or classic (Modules 14e / 15b) ---------
 try {

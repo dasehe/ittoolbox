@@ -3,6 +3,25 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.14.13:
+  NEW   PROGRESS AND STATUS for long work (Module 5: Show-Progress, Show-BusyTick, Invoke-Busy,
+        Invoke-AppBatch, Format-Elapsed). Console: PowerShell progress bar plus a one-line
+        "[|] label  12s" spinner for waits without a percentage (hidden when output is
+        redirected); Web UI 1.6.2: the Write-Progress proxy now sends structured progress
+        (log kind 'prog', also from worker processes) drawn as one or more bars at the top of
+        the task panel (determinate % or indeterminate), never as console text.
+  NEW   Startup: 6 visible steps with a bar (settings and language, winget, database, startup
+        sync, services, start mode) and "Ready in Ns"; the fixed 1-second pause is gone; the
+        language now loads first so every startup message is translated. Starting the web
+        interface shows its own steps.
+  NEW   Install / uninstall (console menus, packs, Web UI, AI): "[i/N] app" line, overall bar
+        and "Finished: N app(s) in T". Update all / force-install / AI upgrade_apps and
+        check_installed show progress; update all prints the elapsed time.
+  NEW   Spinner with elapsed time while: the AI model answers (AI mode and NetAgent, "ESC
+        cancels"), winget search / show / list / pending upgrades (run in a background
+        runspace, cancellable from the Web UI), NetAgent external tools (nmap, ping, shell)
+        and name resolution. Ping sweeps (NetAgent, Wake on LAN scan) show a percentage bar.
+        Remote downloads (catalog sync, remote scripts) show connecting / KB / %.
 CHANGELOG v4.14.12:
   NEW   App DESCRIPTION field (what the app does / what it is for, one line, max 300 chars).
         Stored in the APPSCONFIG block, exported / imported / synced in the JSON (key

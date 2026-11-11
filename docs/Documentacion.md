@@ -1,6 +1,6 @@
-# ITToolBox v4.14.12 - Documentacion de producto y manual de usuario
+# ITToolBox v4.14.13 - Documentacion de producto y manual de usuario
 
-> Version documentada: **4.14.12** (script `claude/ITToolBox_v4.14.12.ps1`). Este documento se actualiza en cada version nueva.
+> Version documentada: **4.14.13** (script `claude/ITToolBox_v4.14.13.ps1`). Este documento se actualiza en cada version nueva.
 
 ---
 
@@ -12,6 +12,7 @@
 - **Un solo archivo autocontenido:** apps, packs, scripts y dispositivos Wake on LAN viven dentro del propio script; copiarlo es copiar toda la configuracion.
 - **Instalacion desatendida:** winget, MS Store, instaladores .exe / .msi / .msix y scripts remotos, con requisitos previos encadenados.
 - **Catalogo compartido:** un `AppsDB.json` publicado (URL, Nextcloud, Google Drive, OneDrive, Dropbox, GitHub, carpeta local o servidor HTTP propio) mantiene todos los equipos iguales, con vista previa antes de aplicar.
+- **Siempre sabes que esta haciendo (desde 4.14.13):** barra de progreso o indicador de espera con tiempo transcurrido en el arranque, instalaciones, actualizaciones, consultas a winget, descargas, escaneos de red y respuestas de la IA, en consola y en la interfaz web.
 - **Cada app explica que hace (desde 4.14.12):** descripcion de una linea visible en consola, interfaz web y Modo IA.
 - **Interfaz web integrada (desde 4.14.0):** `.\ITToolBox.ps1 -UI` abre en el navegador una interfaz moderna, responsiva y configurable (tema claro / oscuro, color de acento, densidad, ingles / espanol) con **todo el programa**. Va dentro del propio script y no necesita instalar nada (.NET HttpListener). Se genera sola a partir del estado del programa: apps, packs, scripts, acciones de IA y menus clasicos nuevos aparecen sin tocar la interfaz.
 - **Sin Python (desde 4.14.0):** el servidor HTTP local es nativo (PowerShell + HttpListener), asi que funciona en equipos recien instalados.
@@ -56,6 +57,14 @@ El script es ASCII puro.
 - **Catalogo** (`[4]`): alta de apps desde busqueda en winget, por ID exacto verificado (`winget show`) o manual (URL de instalador / script); editar, borrar, mover entre categorias, ver detalle. Las ediciones trabajan sobre una copia: "Cancelar" descarta de verdad.
 - **Categorias** (`[4]` > `C`): **crear una nueva vacia** (`[N]`; tambien en la interfaz web y con la accion de IA `add_category`), renombrar (se propaga a apps y packs), borrar (mover o eliminar sus apps; una vacia se borra directamente). Las vacias se guardan en el Modulo 2b y salen de el solas en cuanto una app las usa.
 - **Packs** (`[4]` > `L`): crear, editar, renombrar, borrar, anadir/quitar apps; instalar y desinstalar un pack entero.
+
+### 3.1b Progreso y estado (4.14.13)
+- **Arranque en 6 pasos visibles** con barra: ajustes e idioma, winget, base de datos, sync de inicio, servicios y modo de inicio; termina con "Listo en Ns". Se elimino la pausa fija de 1 s y el idioma se carga primero (todos los mensajes salen traducidos). Arrancar la interfaz web muestra sus propios pasos.
+- **Instalar / desinstalar** (menus, packs, web, IA): linea `[i/N] app`, barra global y "Terminado: N app(s) en T". *Actualizar todo*, instalacion forzada, `upgrade_apps` y `check_installed` de la IA muestran progreso; *Actualizar todo* indica el tiempo empleado.
+- **Esperas sin porcentaje** (indicador `[|] texto  12s` en consola): respuesta del modelo de IA (Modo IA y NetAgent, ESC cancela), `winget search / show / list` y lectura de actualizaciones pendientes (en un runspace aparte; cancelables desde la web), herramientas externas de NetAgent (nmap, ping, shell) y resolucion de nombres.
+- **Barridos ping** (NetAgent y escaneo de Wake on LAN) con porcentaje; **descargas** (sync de catalogo, scripts remotos) con conexion / KB / %.
+- **Interfaz web 1.6.2:** el progreso llega estructurado (tambien desde los procesos *worker*) y se dibuja como una o varias barras arriba del panel de tarea (con % o indeterminada), nunca como texto de consola. Las tareas silenciosas (p. ej. *Comprobar instaladas*) muestran tras 1,2 s un aviso con spinner, estado y segundos.
+- Si la salida esta redirigida no se dibuja nada (no ensucia logs).
 
 ### 3.2 Datos y sync (menu [8])
 - **Sincronizacion de catalogo remoto** (`[1]`): descarga el JSON, comprueba SHA-256 opcional, muestra vista previa (nuevo / cambiado / igual / solo local) y permite: *Anadir nuevos*, *Anadir + actualizar*, *Elegir uno a uno* o *Espejo* (hace el PC identico al catalogo; exige escribir MIRROR).
@@ -137,7 +146,7 @@ Un unico script monolitico organizado en modulos:
 | 2b | Categorias vacias (`CategoriesConfig`) |
 | 3 | Packs (`PredefinedLists`) |
 | 4 / 4b / 4c / 4d | Ajustes de sincronizacion, biblioteca de scripts, Wake on LAN, ajustes de IA |
-| 5 / 6 | Motor visual y motor de seleccion generico (`Invoke-SelectionMenu`, descripcion por elemento con `Write-SelectionDesc`) |
+| 5 / 6 | Motor visual (incl. progreso: `Show-Progress`, `Show-BusyTick`, `Invoke-Busy`, `Invoke-AppBatch`) y motor de seleccion generico (`Invoke-SelectionMenu`, descripcion por elemento con `Write-SelectionDesc`) |
 | 7 | Persistencia de datos (autoescritura segura) |
 | 8 | Utilidades: winget, descargas, certificados, dialogos, JSON, enlaces de nube |
 | 9 / 10 / 11 / 12 | Instalar/desinstalar, CRUD de apps, categorias, packs |
@@ -155,6 +164,7 @@ Cada app se guarda como `@{Name=...; ID=...; Type=...; Category=...; Params=...;
 
 ### 4.3 Interfaz web: API interna
 - `GET /?t=<clave>` -> cookie `itb<puerto>` HttpOnly SameSite=Strict y redireccion a `/`. Sin cookie: 401.
+- Progreso de tareas: entradas de log de tipo `prog` con `{id, a, s, p, e}` (actividad, estado, %, fin), generadas por el proxy de `Write-Progress`.
 - `GET /api/state` (instantanea JSON publicada por el hilo principal tras cada cambio; cada app incluye `Description`), `GET /api/ping` (ocupado, tarea, secuencia), `GET /api/job?id=&from=` (log incremental, pregunta pendiente, resultado).
 - `POST /api/run {op, args}`: operacion rapida (respuesta directa) o tarea (devuelve su id). `POST /api/job/answer {id, pid, value}` y `/api/job/cancel {id}`. Los POST exigen cabecera `X-ITB: 1` y Origin igual al Host. Con una tarea en marcha, `/api/run` responde 409.
 - Ajustes: `<datos>/services/webui.json` (puerto, LAN, abrir navegador) y `webui-prefs.json` (preferencias de la interfaz).
@@ -276,7 +286,8 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 
 | Version | Cambios principales |
 |---|---|
-| **4.14.12** | **Descripcion de cada app** (que hace / para que sirve): en el bloque APPSCONFIG y el JSON (`Description`), visible en modo Verbose (listas, detalle, editar `[7]`, alta), en la interfaz web 1.6.1 (mosaicos, tabla, tooltip, formulario, busqueda) y en el Modo IA (`list_apps`, `app_info`, `add_app`, `edit_app`, regla 15); el sync no borra descripciones locales |
+| **4.14.13** | **Progreso y estado** en todo lo largo: arranque en 6 pasos con barra (sin pausa fija, idioma primero), instalar / desinstalar con `[i/N]` y barra, actualizar, consultas winget, descargas, barridos ping, herramientas de NetAgent y espera de la IA con indicador y tiempo; interfaz web 1.6.2 con barras en el panel de tarea y aviso de tareas silenciosas |
+| 4.14.12 | **Descripcion de cada app** (que hace / para que sirve): en el bloque APPSCONFIG y el JSON (`Description`), visible en modo Verbose (listas, detalle, editar `[7]`, alta), en la interfaz web 1.6.1 (mosaicos, tabla, tooltip, formulario, busqueda) y en el Modo IA (`list_apps`, `app_info`, `add_app`, `edit_app`, regla 15); el sync no borra descripciones locales |
 | 4.14.11 | Interfaz web 1.6.0: **tareas en paralelo** en procesos aparte salvo conflicto de recursos; escritura del script protegida entre procesos y recarga de datos; varios paneles de tarea con lista y avisos |
 | 4.14.10 | Interfaz web: otra accion con una tarea en marcha ya no se mezcla con ella; aviso con Ver la tarea / Detenerla y continuar / Cerrar |
 | 4.14.9 | **Exportar / importar los ajustes de la app** (interfaz web, proveedores y ajustes de IA, NetAgent, sync, servidor HTTP, categorias vacias) en consola, web y acciones de IA; claves API opcionales; importacion con eleccion de grupos y confirmacion |
