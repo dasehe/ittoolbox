@@ -1,0 +1,147 @@
+<#
+.SYNOPSIS
+    Offline checks of ITToolBox.ps1 (no network, no changes to this PC except a temp folder).
+.DESCRIPTION
+    Loads every function of ITToolBox.ps1 (everything before MODULE 16: STARTUP) and checks
+    parsing, ASCII, clean data blocks, the data layer, catalogs, GitHub resolution (mocked),
+    winget export import, history, inventory, the AI self-test and, on Windows, the parts that
+    need Windows (registry, Task Scheduler, winget when present).
+    Prints one line per check ("[OK] name" / "[FAIL] name | detail") or JSON with -Json.
+    Exit code = number of failures. Works on Windows PowerShell 5.1 and PowerShell 7+.
+.EXAMPLE
+    pwsh tests/Invoke-Checks.ps1
+    powershell -File tests\Invoke-Checks.ps1 -Json
+#>
+param([string]$Script = (Join-Path $PSScriptRoot '..\ITToolBox.ps1'), [switch]$Json)
+$ErrorActionPreference = 'Continue'
+$ProgressPreference = 'SilentlyContinue'
+$script:Results = New-Object System.Collections.ArrayList
+function Check([string]$Name, [scriptblock]$Test) {
+    $ok = $false; $detail = ''
+    try { $r = & $Test; if ($r -is [array]) { $r = $r[-1] }; $ok = [bool]$r } catch { $detail = $_.Exception.Message }
+    [void]$script:Results.Add([pscustomobject]@{ Name = $Name; Ok = $ok; Detail = $detail })
+}
+$isWin = ($PSVersionTable.PSVersion.Major -lt 6) -or $IsWindows
+$path = (Resolve-Path $Script).Path
+$text = [System.IO.File]::ReadAllText($path)
+
+# ---- whole-file checks -------------------------------------------------------------------
+Check 'script parses without errors' { $t = $null; $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$t, [ref]$e); @($e).Count -eq 0 }
+Check 'script is pure ASCII' { -not [regex]::IsMatch($text, '[^\x00-\x7F]') }
+Check 'delivered clean (no apps / packs / scripts / WoL data)' {
+    $a = [regex]::Match($text, '(?s)# <<APPSCONFIG_START>>(.*?)# <<APPSCONFIG_END>>').Groups[1].Value
+    $l = [regex]::Match($text, '(?s)# <<LISTS_START>>(.*?)# <<LISTS_END>>').Groups[1].Value
+    ($a -notmatch '@\{Name=') -and ($l -notmatch '@\{Name=')
+}
+Check 'version in header matches $SCRIPT_VERSION' {
+    $v = [regex]::Match($text, '\$SCRIPT_VERSION\s*=\s*"([\d.]+)"').Groups[1].Value
+    $v -and $text.Contains("ITToolBox v$v") -and $text.Contains("CHANGELOG v${v}:")
+}
+Check 'src/ builds ITToolBox.ps1 exactly' {
+    $src = Join-Path (Split-Path $path) 'src'
+    if (-not (Test-Path $src)) { return $true }
+    $sb = New-Object System.Text.StringBuilder
+    foreach ($f in @(Get-ChildItem $src -Filter '*.ps1' | Sort-Object Name)) { [void]$sb.Append([System.IO.File]::ReadAllText($f.FullName)) }
+    $sb.ToString() -ceq $text
+}
+
+# ---- load the functions --------------------------------------------------------------------
+$cut = [regex]::Match($text, '(?m)^# =+\r?\n# MODULE 16: STARTUP')
+$tmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ('itb_checks_' + [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $tmpDir | Out-Null
+$lib = Join-Path $tmpDir 'ITToolBox_lib.ps1'
+[System.IO.File]::WriteAllText($lib, ($text.Substring(0, $cut.Index) -replace '(?m)^#Requires -RunAsAdministrator', ''), (New-Object System.Text.UTF8Encoding($false)))
+. $lib
+function Show-Header { }
+function Wait-KeyPress { }
+function Get-ItbRoot { return (Join-Path $tmpDir 'data') }
+Initialize-WolData
+Initialize-Data
+
+# ---- data layer ---------------------------------------------------------------------------------
+$good = 'a' * 64
+Check 'SHA-256 normalisation' { (ConvertTo-Sha256Text ('SHA256: ' + ('AB' * 32))) -eq ('ab' * 32) }
+Check 'invalid SHA-256 rejected' { (Test-AppEntry (ConvertTo-CanonicalApp ([pscustomobject]@{ Name = 'x'; ID = 'https://h/x.msi'; Type = 'Download'; Category = 'C'; Sha256 = 'zz' }))) -match 'SHA-256' }
+$app = ConvertTo-CanonicalApp ([pscustomobject]@{ Name = "It's"; ID = 'https://h/x.msi'; Type = 'Download'; Category = 'C'; Params = '/qn'; Sha256 = $good; UninstallMatch = "Foo's*"; Description = 'Desc with $var and `tick'; Prereq = [pscustomobject]@{ Type = 'Download'; ID = 'https://h/p.exe'; Params = '/S'; Sha256 = ('b' * 64) } })
+Check 'valid Download app with SHA-256 / uninstall match / prerequisite hash' { $null -eq (Test-AppEntry $app) }
+Check 'script literal round trip (all fields, quotes, $)' {
+    $b = ConvertTo-CanonicalApp (Invoke-Expression (ConvertTo-AppLiteral $app))
+    $b.Name -ceq $app.Name -and $b.Sha256 -eq $good -and $b.UninstallMatch -ceq "Foo's*" -and $b.Description -ceq $app.Description -and $b.Prereq.Sha256 -eq ('b' * 64)
+}
+Check 'JSON export / import round trip' {
+    $b = ConvertTo-CanonicalApp ((ConvertTo-Json (ConvertTo-ExportApp $app) -Depth 5) | ConvertFrom-Json)
+    $b.Sha256 -eq $good -and $b.Prereq.Sha256 -eq ('b' * 64) -and $b.Description -ceq $app.Description
+}
+Check 'legacy app (no new fields) loads' { $l = ConvertTo-CanonicalApp ([pscustomobject]@{ Nombre = 'X'; ID = 'A.B'; Tipo = 'Winget'; Categoria = 'C' }); $l.Name -eq 'X' -and $l.Description -eq '' -and $null -eq (Test-AppEntry $l) }
+Check 'sync: catalog without description / hash keeps local values' { $l = Copy-App $app; $r = Copy-App $app; $r.Description = ''; $r.Sha256 = ''; @(Get-AppDiff -Local $l -Remote $r).Count -eq 0 }
+Check 'sync: hash change detected' { $l = Copy-App $app; $r = Copy-App $app; $r.Sha256 = ('c' * 64); (Get-AppDiff -Local $l -Remote $r) -contains 'SHA-256' }
+Check 'GitHub source validation' { ($null -eq (Test-InstallTarget -Type GitHub -ID 'owner/repo|*x64.msi')) -and [bool](Test-InstallTarget -Type GitHub -ID 'no repo') }
+Check 'MSStore apps pinned to msstore source' { ((Get-WingetSourceArgs -Type MSStore) -join ' ') -eq '--source msstore' -and @(Get-WingetSourceArgs -Type Winget).Count -eq 0 }
+
+# ---- catalogs ---------------------------------------------------------------------------------------
+$catFile = Join-Path (Split-Path $path) 'catalog\ITToolBox_SysAdmin_Apps.json'
+if (Test-Path $catFile) {
+    Check 'bundled catalog: every app valid' { $c = ConvertFrom-CatalogObject -Json (Get-Content -Raw $catFile | ConvertFrom-Json); $c.Ok -and @($c.Invalid).Count -eq 0 -and @($c.Apps).Count -gt 50 }
+}
+Check 'winget export JSON imported as apps + pack' {
+    $we = '{"CreationDate":"2026-11-12T10:00:00","Sources":[{"Packages":[{"PackageIdentifier":"Git.Git"},{"PackageIdentifier":"9NBLGGH4NNS1"}],"SourceDetails":{"Name":"winget"}}]}' | ConvertFrom-Json
+    $c = ConvertFrom-CatalogObject -Json $we
+    $c.Ok -and @($c.Apps).Count -eq 2 -and $c.Lists[0].Name -eq 'winget export 2026-11-12' -and @($c.Apps | Where-Object { $_.Type -eq 'MSStore' }).Count -eq 1
+}
+Check 'GitHub latest release resolution (mocked API)' {
+    $mockJson = '{"tag_name":"1.0","assets":[{"name":"t-1.0-arm64.msi","browser_download_url":"https://x/a.msi"},{"name":"t-1.0-x64.msi","browser_download_url":"https://x/b.msi","digest":"sha256:' + ('A' * 64) + '"}]}'
+    function Get-RemoteBytes { param($Url, $MaxBytes, $TimeoutSec) return , ([System.Text.Encoding]::UTF8.GetBytes($mockJson)) }
+    $g = Resolve-GitHubAsset -Spec 'o/t'
+    $g.Name -eq 't-1.0-x64.msi' -and $g.Sha256 -eq ('a' * 64) -and $g.Tag -eq '1.0'
+}
+
+# ---- history / helpers ---------------------------------------------------------------------------
+Check 'history write / read / CSV' {
+    Write-ItbHistory -Action 'Install' -App @{ Name = 'T'; ID = 'T.T'; Type = 'Winget' } -Result 'OK' -Code 0
+    Write-ItbHistory -Action 'Uninstall' -App @{ Name = 'T'; ID = 'T.T'; Type = 'Winget' } -Result 'FAILED' -Code 1603
+    $h = @(Get-ItbHistory)
+    $csv = Export-ItbHistoryCsv
+    $h.Count -eq 2 -and $h[1].Code -eq '1603' -and @(Import-Csv $csv).Count -eq 2 -and @(Get-ItbHistory -Filter 'failed').Count -eq 1
+}
+Check 'exit code classification' { (Get-ExitResult 0) -eq 'OK' -and (Get-ExitResult 3010) -eq 'OK' -and (Get-ExitResult -1978335189) -eq 'NO CHANGE' -and (Get-ExitResult 1603) -eq 'FAILED' }
+Check 'computer list parsing' { ((@(ConvertTo-ComputerList 'pc1, pc2;pc3  pc1 bad/name')) -join ',') -eq 'pc1,pc2,pc3' }
+Check 'inventory report files (CSV + HTML)' {
+    $rows = @([pscustomobject]@{ Category = 'C'; Name = 'A&B <x>'; ID = 'A.B'; Type = 'Winget'; Installed = 'Yes'; Version = '1.0'; Update = 'Available' })
+    $r = Export-AppInventory -Rows $rows -Folder $tmpDir
+    (Test-Path $r.Csv) -and ((Get-Content -Raw $r.Html) -match 'A&amp;B &lt;x&gt;') -and $r.Updates -eq 1
+}
+Check 'Format-Elapsed' { (Format-Elapsed 8.4) -eq '8s' -and (Format-Elapsed 125) -eq '2m 05s' }
+
+# ---- AI ---------------------------------------------------------------------------------------------
+Check 'AI self-test' { $o = (AI-SelfTest *>&1 | Out-String); $o -notmatch '\[FAIL\]' }
+Check 'AI actions present (descriptions, history, deploy)' {
+    AI-BuildActions
+    @('list_apps', 'app_info', 'add_app', 'edit_app', 'show_history', 'inventory_report', 'schedule_task', 'deploy_apps') | ForEach-Object { $script:AI_Actions.Contains($_) } | Where-Object { -not $_ } | Measure-Object | ForEach-Object { $_.Count -eq 0 }
+}
+
+# ---- Windows only ------------------------------------------------------------------------------------
+if ($isWin) {
+    Check '[Windows] registry lookup works' { $r = Get-RegistryInstalled -Name 'zzzz-not-installed-zzzz'; -not $r.Installed }
+    Check '[Windows] Task Scheduler: register / list / remove a task' {
+        $ScriptPath = $lib
+        $n = Register-ItbTask -Kind Inventory -Every Daily -At '03:17'
+        $found = @(Get-ItbTasks | Where-Object { $_.Name -eq $n }).Count -eq 1
+        Unregister-ItbTask $n
+        $found -and @(Get-ItbTasks | Where-Object { $_.Name -eq $n }).Count -eq 0
+    }
+    if (Get-Command winget -ErrorAction SilentlyContinue) {
+        Check '[Windows] winget: exact ID verified (Git.Git)' { [bool](Test-WingetId -Id 'Git.Git') }
+        Check '[Windows] winget: description read from winget show' { [bool](Get-WingetDescription -Id 'Git.Git') }
+        Check '[Windows] winget: unknown ID rejected' { -not (Test-WingetId -Id 'Zz.NotAPackage.Zz') }
+    }
+}
+
+# ---- output ------------------------------------------------------------------------------------------
+Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
+$fails = @($script:Results | Where-Object { -not $_.Ok }).Count
+if ($Json) { ConvertTo-Json -InputObject @($script:Results) -Depth 3 -Compress }
+else {
+    foreach ($r in $script:Results) { if ($r.Ok) { Write-Host "[OK]   $($r.Name)" -ForegroundColor Green } else { Write-Host "[FAIL] $($r.Name) | $($r.Detail)" -ForegroundColor Red } }
+    Write-Host ("{0} check(s), {1} failure(s) - PowerShell {2}" -f $script:Results.Count, $fails, $PSVersionTable.PSVersion)
+}
+exit $fails

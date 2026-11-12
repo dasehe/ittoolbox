@@ -1,0 +1,1690 @@
+{
+  "Format": "ITToolBoxDB",
+  "SchemaVersion": 1,
+  "ExportVersion": "4.15.0",
+  "ExportDate": "2026-11-12 00:17:23",
+  "TotalApps": 129,
+  "AppsConfig": [
+    {
+      "Name": "balenaEtcher",
+      "ID": "Balena.Etcher",
+      "Type": "Winget",
+      "Category": "Boot Media & Imaging",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Flash OS images to SD cards and USB drives safely, with verification."
+    },
+    {
+      "Name": "Rufus",
+      "ID": "Rufus.Rufus",
+      "Type": "Winget",
+      "Category": "Boot Media & Imaging",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Create bootable USB drives from ISO images (Windows, Linux, firmware tools)."
+    },
+    {
+      "Name": "Ventoy",
+      "ID": "Ventoy.Ventoy",
+      "Type": "Winget",
+      "Category": "Boot Media & Imaging",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Multi-boot USB: copy many ISO/WIM/VHD files to the stick and pick one at boot."
+    },
+    {
+      "Name": "AWS CLI",
+      "ID": "Amazon.AWSCLI",
+      "Type": "Winget",
+      "Category": "DevOps, IaC & Cloud CLI",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "aws: unified command-line interface for Amazon Web Services."
+    },
+    {
+      "Name": "AzCopy",
+      "ID": "Microsoft.Azure.AZCopy.10",
+      "Type": "Winget",
+      "Category": "DevOps, IaC & Cloud CLI",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "High-speed copy of data to and from Azure Blob and File storage."
+    },
+    {
+      "Name": "Azure CLI",
+      "ID": "Microsoft.AzureCLI",
+      "Type": "Winget",
+      "Category": "DevOps, IaC & Cloud CLI",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "az: manage Azure resources from the command line."
+    },
+    {
+      "Name": "Azure Storage Explorer",
+      "ID": "Microsoft.Azure.StorageExplorer",
+      "Type": "Winget",
+      "Category": "DevOps, IaC & Cloud CLI",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "GUI to manage Azure blobs, files, queues, tables and Data Lake storage."
+    },
+    {
+      "Name": "Bicep CLI",
+      "ID": "Microsoft.Bicep",
+      "Type": "Winget",
+      "Category": "DevOps, IaC & Cloud CLI",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Declarative language and compiler for Azure Resource Manager deployments."
+    },
+    {
+      "Name": "Git",
+      "ID": "Git.Git",
+      "Type": "Winget",
+      "Category": "DevOps, IaC & Cloud CLI",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Distributed version control, with Git Bash and the credential manager."
+    },
+    {
+      "Name": "GitHub CLI",
+      "ID": "GitHub.cli",
+      "Type": "Winget",
+      "Category": "DevOps, IaC & Cloud CLI",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "gh: work with GitHub repos, pull requests, issues and Actions from the terminal."
+    },
+    {
+      "Name": "Google Cloud SDK",
+      "ID": "Google.CloudSDK",
+      "Type": "Winget",
+      "Category": "DevOps, IaC & Cloud CLI",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "gcloud, gsutil and bq: manage Google Cloud resources from the terminal."
+    },
+    {
+      "Name": "HashiCorp Vault",
+      "ID": "Hashicorp.Vault",
+      "Type": "Winget",
+      "Category": "DevOps, IaC & Cloud CLI",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Secrets management CLI/server: store, lease and rotate credentials, keys and certificates."
+    },
+    {
+      "Name": "Helm",
+      "ID": "Helm.Helm",
+      "Type": "Winget",
+      "Category": "DevOps, IaC & Cloud CLI",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Package manager for Kubernetes: install and upgrade apps with charts."
+    },
+    {
+      "Name": "jq",
+      "ID": "jqlang.jq",
+      "Type": "Winget",
+      "Category": "DevOps, IaC & Cloud CLI",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Command-line JSON processor: filter, transform and query API output."
+    },
+    {
+      "Name": "k9s",
+      "ID": "Derailed.k9s",
+      "Type": "Winget",
+      "Category": "DevOps, IaC & Cloud CLI",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Terminal UI to navigate, observe and manage Kubernetes clusters."
+    },
+    {
+      "Name": "kind",
+      "ID": "Kubernetes.kind",
+      "Type": "Winget",
+      "Category": "DevOps, IaC & Cloud CLI",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Kubernetes IN Docker: local clusters made of container nodes, ideal for CI."
+    },
+    {
+      "Name": "kubectl",
+      "ID": "Kubernetes.kubectl",
+      "Type": "Winget",
+      "Category": "DevOps, IaC & Cloud CLI",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Kubernetes command-line tool to deploy and manage cluster resources."
+    },
+    {
+      "Name": "minikube",
+      "ID": "Kubernetes.minikube",
+      "Type": "Winget",
+      "Category": "DevOps, IaC & Cloud CLI",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Run a local single-node Kubernetes cluster for development and tests."
+    },
+    {
+      "Name": "Node.js LTS",
+      "ID": "OpenJS.NodeJS.LTS",
+      "Type": "Winget",
+      "Category": "DevOps, IaC & Cloud CLI",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "JavaScript runtime (LTS) with npm, needed by many CLI tools."
+    },
+    {
+      "Name": "OpenTofu",
+      "ID": "OpenTofu.Tofu",
+      "Type": "Winget",
+      "Category": "DevOps, IaC & Cloud CLI",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Open-source (MPL) fork of Terraform, compatible with its configurations and providers."
+    },
+    {
+      "Name": "Packer",
+      "ID": "Hashicorp.Packer",
+      "Type": "Winget",
+      "Category": "DevOps, IaC & Cloud CLI",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Build identical machine images (VM templates, cloud images) from one configuration."
+    },
+    {
+      "Name": "Pulumi",
+      "ID": "Pulumi.Pulumi",
+      "Type": "Winget",
+      "Category": "DevOps, IaC & Cloud CLI",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Infrastructure as Code with real languages (TypeScript, Python, Go, C#)."
+    },
+    {
+      "Name": "Python 3.13",
+      "ID": "Python.Python.3.13",
+      "Type": "Winget",
+      "Category": "DevOps, IaC & Cloud CLI",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Python 3.13 runtime for automation scripts, Ansible control tools and network libraries (Netmiko, NAPALM)."
+    },
+    {
+      "Name": "Terraform",
+      "ID": "Hashicorp.Terraform",
+      "Type": "Winget",
+      "Category": "DevOps, IaC & Cloud CLI",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Infrastructure as Code: provision cloud and on-prem resources declaratively."
+    },
+    {
+      "Name": "yq",
+      "ID": "MikeFarah.yq",
+      "Type": "Winget",
+      "Category": "DevOps, IaC & Cloud CLI",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Command-line YAML/JSON/XML processor (jq-like) for configs and manifests."
+    },
+    {
+      "Name": "draw.io",
+      "ID": "JGraph.Draw",
+      "Type": "Winget",
+      "Category": "Documentation & Diagrams",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Diagram editor for network topologies, rack layouts, flowcharts and architecture (offline desktop app)."
+    },
+    {
+      "Name": "Graphviz",
+      "ID": "Graphviz.Graphviz",
+      "Type": "Winget",
+      "Category": "Documentation & Diagrams",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Graph visualization from DOT text: auto-generate network and dependency diagrams."
+    },
+    {
+      "Name": "Greenshot",
+      "ID": "Greenshot.Greenshot",
+      "Type": "Winget",
+      "Category": "Documentation & Diagrams",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Lightweight screenshot tool with quick annotation and export."
+    },
+    {
+      "Name": "LibreOffice",
+      "ID": "TheDocumentFoundation.LibreOffice",
+      "Type": "Winget",
+      "Category": "Documentation & Diagrams",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Free office suite: documents, spreadsheets and presentations (Microsoft Office formats)."
+    },
+    {
+      "Name": "Obsidian",
+      "ID": "Obsidian.Obsidian",
+      "Type": "Winget",
+      "Category": "Documentation & Diagrams",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Markdown knowledge base for runbooks, procedures and technical notes (local files)."
+    },
+    {
+      "Name": "ShareX",
+      "ID": "ShareX.ShareX",
+      "Type": "Winget",
+      "Category": "Documentation & Diagrams",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Screen capture and recording with annotations, OCR and upload; ideal for documentation."
+    },
+    {
+      "Name": "SumatraPDF",
+      "ID": "SumatraPDF.SumatraPDF",
+      "Type": "Winget",
+      "Category": "Documentation & Diagrams",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Fast, lightweight reader for PDF, EPUB, XPS and CHM."
+    },
+    {
+      "Name": "Bruno",
+      "ID": "Bruno.Bruno",
+      "Type": "Winget",
+      "Category": "Editors & Dev Tools",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Offline, open-source API client (Postman alternative) storing collections as plain files."
+    },
+    {
+      "Name": "DBeaver Community",
+      "ID": "DBeaver.DBeaver.Community",
+      "Type": "Winget",
+      "Category": "Editors & Dev Tools",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Universal database client: SQL Server, MySQL, PostgreSQL, Oracle, SQLite and more."
+    },
+    {
+      "Name": "GitHub Desktop",
+      "ID": "GitHub.GitHubDesktop",
+      "Type": "Winget",
+      "Category": "Editors & Dev Tools",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Graphical Git client for cloning, committing and syncing repositories."
+    },
+    {
+      "Name": "HeidiSQL",
+      "ID": "HeidiSQL.HeidiSQL",
+      "Type": "Winget",
+      "Category": "Editors & Dev Tools",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Lightweight client for MariaDB, MySQL, SQL Server, PostgreSQL and SQLite."
+    },
+    {
+      "Name": "Insomnia",
+      "ID": "Insomnia.Insomnia",
+      "Type": "Winget",
+      "Category": "Editors & Dev Tools",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Desktop API client for REST, GraphQL, gRPC and WebSockets."
+    },
+    {
+      "Name": "Notepad++",
+      "ID": "Notepad++.Notepad++",
+      "Type": "Winget",
+      "Category": "Editors & Dev Tools",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Lightweight text and source editor with syntax highlighting, macros and plugins."
+    },
+    {
+      "Name": "Oh My Posh",
+      "ID": "JanDeDobbeleer.OhMyPosh",
+      "Type": "Winget",
+      "Category": "Editors & Dev Tools",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Prompt theme engine for PowerShell and other shells (Git, Kubernetes, Azure context in the prompt)."
+    },
+    {
+      "Name": "Starship",
+      "ID": "Starship.Starship",
+      "Type": "Winget",
+      "Category": "Editors & Dev Tools",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Fast, minimal cross-shell prompt showing Git, cloud and runtime context."
+    },
+    {
+      "Name": "Visual Studio Code",
+      "ID": "Microsoft.VisualStudioCode",
+      "Type": "Winget",
+      "Category": "Editors & Dev Tools",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Code editor with extensions for PowerShell, YAML, Ansible, Terraform, Docker and remote SSH."
+    },
+    {
+      "Name": "VSCodium",
+      "ID": "VSCodium.VSCodium",
+      "Type": "Winget",
+      "Category": "Editors & Dev Tools",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Telemetry-free, MIT-licensed build of VS Code."
+    },
+    {
+      "Name": "7-Zip",
+      "ID": "7zip.7zip",
+      "Type": "Winget",
+      "Category": "Files, Sync & Backup",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "File archiver with high compression: 7z, ZIP, TAR, GZ, ISO, RAR extraction and more."
+    },
+    {
+      "Name": "Duplicati",
+      "ID": "Duplicati.Duplicati",
+      "Type": "Winget",
+      "Category": "Files, Sync & Backup",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Scheduled encrypted backups to cloud and network storage, managed from a web UI."
+    },
+    {
+      "Name": "Kopia",
+      "ID": "Kopia.KopiaUI",
+      "Type": "Winget",
+      "Category": "Files, Sync & Backup",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Encrypted, deduplicated snapshot backups with GUI, to local, NAS or cloud storage."
+    },
+    {
+      "Name": "Rclone",
+      "ID": "Rclone.Rclone",
+      "Type": "Winget",
+      "Category": "Files, Sync & Backup",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "rsync for cloud storage: sync, copy and mount 70+ providers (S3, OneDrive, Google Drive, SFTP)."
+    },
+    {
+      "Name": "restic",
+      "ID": "restic.restic",
+      "Type": "Winget",
+      "Category": "Files, Sync & Backup",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Fast, encrypted, deduplicated command-line backups to local disk, SFTP, S3 and more."
+    },
+    {
+      "Name": "Syncthing",
+      "ID": "BillStewart.SyncthingWindowsSetup",
+      "Type": "Winget",
+      "Category": "Files, Sync & Backup",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Continuous peer-to-peer folder synchronization between devices, no cloud (Windows setup with service)."
+    },
+    {
+      "Name": "CPU-Z",
+      "ID": "CPUID.CPU-Z",
+      "Type": "Winget",
+      "Category": "Monitoring & Hardware Diagnostics",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Details of CPU, mainboard, chipset, memory (SPD) and GPU, with a quick benchmark."
+    },
+    {
+      "Name": "CrystalDiskInfo",
+      "ID": "CrystalDewWorld.CrystalDiskInfo",
+      "Type": "Winget",
+      "Category": "Monitoring & Hardware Diagnostics",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "HDD/SSD/NVMe health from S.M.A.R.T. data with temperature and alerting."
+    },
+    {
+      "Name": "CrystalDiskMark",
+      "ID": "CrystalDewWorld.CrystalDiskMark",
+      "Type": "Winget",
+      "Category": "Monitoring & Hardware Diagnostics",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Disk benchmark: sequential and random read/write speed of drives, RAID and network shares."
+    },
+    {
+      "Name": "GPU-Z",
+      "ID": "TechPowerUp.GPU-Z",
+      "Type": "Winget",
+      "Category": "Monitoring & Hardware Diagnostics",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Graphics card information and sensors: GPU model, clocks, memory, temperature and load."
+    },
+    {
+      "Name": "HWiNFO",
+      "ID": "REALiX.HWiNFO",
+      "Type": "Winget",
+      "Category": "Monitoring & Hardware Diagnostics",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "In-depth hardware information, real-time sensor monitoring (temps, voltages, fans) and reporting."
+    },
+    {
+      "Name": "LibreHardwareMonitor",
+      "ID": "LibreHardwareMonitor.LibreHardwareMonitor",
+      "Type": "Winget",
+      "Category": "Monitoring & Hardware Diagnostics",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Open-source monitor of temperatures, fan speeds, voltages, load and clocks; optional web server."
+    },
+    {
+      "Name": "NirSoft FullEventLogView",
+      "ID": "NirSoft.FullEventLogView",
+      "Type": "Winget",
+      "Category": "Monitoring & Hardware Diagnostics",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Fast viewer of all Windows event logs (local or remote) in one table with filters and export."
+    },
+    {
+      "Name": "osquery",
+      "ID": "osquery.osquery",
+      "Type": "Winget",
+      "Category": "Monitoring & Hardware Diagnostics",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Query the operating system as a SQL database (processes, users, software, ports) for inventory and threat hunting."
+    },
+    {
+      "Name": "Process Explorer",
+      "ID": "Microsoft.Sysinternals.ProcessExplorer",
+      "Type": "Winget",
+      "Category": "Monitoring & Hardware Diagnostics",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Advanced Task Manager: process tree, handles, DLLs, CPU/GPU history and VirusTotal checks."
+    },
+    {
+      "Name": "Process Monitor",
+      "ID": "Microsoft.Sysinternals.ProcessMonitor",
+      "Type": "Winget",
+      "Category": "Monitoring & Hardware Diagnostics",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Real-time trace of file system, registry, network and process activity for troubleshooting."
+    },
+    {
+      "Name": "Wazuh Agent",
+      "ID": "Wazuh.WazuhAgent",
+      "Type": "Winget",
+      "Category": "Monitoring & Hardware Diagnostics",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Wazuh XDR/SIEM endpoint agent: log collection, FIM, vulnerability and configuration assessment. Register it with your Wazuh manager."
+    },
+    {
+      "Name": "WinDirStat",
+      "ID": "WinDirStat.WinDirStat",
+      "Type": "Winget",
+      "Category": "Monitoring & Hardware Diagnostics",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Disk usage analyzer with treemap: find what is filling a drive and clean it up."
+    },
+    {
+      "Name": "Zabbix Agent 2",
+      "ID": "https://cdn.zabbix.com/zabbix/binaries/stable/7.4/7.4.8/zabbix_agent2-7.4.8-windows-amd64-openssl.msi",
+      "Type": "Download",
+      "Category": "Monitoring & Hardware Diagnostics",
+      "Params": "SERVER=127.0.0.1 SERVERACTIVE=127.0.0.1 ENABLEPATH=1",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Zabbix Agent 2 (7.4.8, MSI) for monitoring this host. EDIT the parameters: set SERVER / SERVERACTIVE to your Zabbix server or proxy before installing.",
+      "UninstallMatch": "Zabbix Agent 2*",
+      "Sha256": "814ec78593d7803be529939552a4b0ae543e77eb96a0c760e6bf69202935ee41"
+    },
+    {
+      "Name": "Advanced IP Scanner",
+      "ID": "Famatech.AdvancedIPScanner",
+      "Type": "Winget",
+      "Category": "Network Analysis & Scanning",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Free LAN scanner: finds devices, shared folders, RDP/HTTP/FTP services and can wake or shut down PCs."
+    },
+    {
+      "Name": "Advanced Port Scanner",
+      "ID": "https://download.advanced-port-scanner.com/download/files/Advanced_Port_Scanner_2.5.3869.exe",
+      "Type": "Download",
+      "Category": "Network Analysis & Scanning",
+      "Params": "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Free fast port scanner that detects open ports and the programs/services running on them (not on winget).",
+      "UninstallMatch": "Advanced Port Scanner*"
+    },
+    {
+      "Name": "Angry IP Scanner",
+      "ID": "angryziber.AngryIPScanner",
+      "Type": "Winget",
+      "Category": "Network Analysis & Scanning",
+      "Params": "",
+      "Prereq": {
+        "Type": "Winget",
+        "ID": "EclipseAdoptium.Temurin.21.JRE",
+        "Params": ""
+      },
+      "Description": "Fast cross-platform IP range and port scanner with hostname, MAC and NetBIOS lookups. Installs the Temurin 21 Java runtime first."
+    },
+    {
+      "Name": "iPerf3",
+      "ID": "ar51an.iPerf3",
+      "Type": "Winget",
+      "Category": "Network Analysis & Scanning",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "TCP/UDP bandwidth and throughput testing tool (client and server) to measure network performance."
+    },
+    {
+      "Name": "MikroTik WinBox",
+      "ID": "Mikrotik.Winbox",
+      "Type": "Winget",
+      "Category": "Network Analysis & Scanning",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "MikroTik's official GUI to administer RouterOS routers and switches (MAC and IP connection)."
+    },
+    {
+      "Name": "NirSoft DNSLookupView",
+      "ID": "NirSoft.DNSLookupView",
+      "Type": "Winget",
+      "Category": "Network Analysis & Scanning",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Traces the DNS lookups made by your system in real time (host name, record type, response, process)."
+    },
+    {
+      "Name": "NirSoft IPNetInfo",
+      "ID": "NirSoft.IPNetInfo",
+      "Type": "Winget",
+      "Category": "Network Analysis & Scanning",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "WHOIS-style lookup of IP addresses: owner, country, network range and abuse contacts."
+    },
+    {
+      "Name": "NirSoft LANIPScanner",
+      "ID": "NirSoft.LANIPScanner",
+      "Type": "Winget",
+      "Category": "Network Analysis & Scanning",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Portable tool that scans the local network and lists IP, MAC, vendor and host name of each device."
+    },
+    {
+      "Name": "NirSoft NetworkInterfacesView",
+      "ID": "NirSoft.NetworkInterfacesView",
+      "Type": "Winget",
+      "Category": "Network Analysis & Scanning",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Shows all current and past network adapters with their IP, gateway, DNS and registry settings."
+    },
+    {
+      "Name": "NirSoft WifiInfoView",
+      "ID": "NirSoft.WifiInfoView",
+      "Type": "Winget",
+      "Category": "Network Analysis & Scanning",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Scans nearby Wi-Fi networks: SSID, signal, channel, security, router model and more."
+    },
+    {
+      "Name": "NirSoft Wireless Network Watcher",
+      "ID": "NirSoft.WirelessNetworkWatcher",
+      "Type": "Winget",
+      "Category": "Network Analysis & Scanning",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Lists every computer and device connected to your network with IP, MAC and adapter vendor."
+    },
+    {
+      "Name": "Nmap",
+      "ID": "Insecure.Nmap",
+      "Type": "Winget",
+      "Category": "Network Analysis & Scanning",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Network mapper: host discovery, port scanning, service/OS detection and NSE scripts (includes Zenmap). Winget package is 7.80."
+    },
+    {
+      "Name": "Sysinternals Whois",
+      "ID": "Microsoft.Sysinternals.Whois",
+      "Type": "Winget",
+      "Category": "Network Analysis & Scanning",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Command-line WHOIS for domain names and IP addresses."
+    },
+    {
+      "Name": "TCPView",
+      "ID": "Microsoft.Sysinternals.TCPView",
+      "Type": "Winget",
+      "Category": "Network Analysis & Scanning",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Sysinternals live view of every TCP/UDP endpoint with owning process; close connections on the fly."
+    },
+    {
+      "Name": "Tftpd64",
+      "ID": "PJO2.tftpd64",
+      "Type": "Winget",
+      "Category": "Network Analysis & Scanning",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Lightweight TFTP server/client plus DHCP, DNS, SNTP and Syslog servers; ideal for switch/router firmware and config."
+    },
+    {
+      "Name": "Wireshark",
+      "ID": "WiresharkFoundation.Wireshark",
+      "Type": "Winget",
+      "Category": "Network Analysis & Scanning",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Network protocol analyzer for packet capture and deep inspection. Live capture needs Npcap (install it from npcap.com)."
+    },
+    {
+      "Name": "Bitwarden",
+      "ID": "Bitwarden.Bitwarden",
+      "Type": "Winget",
+      "Category": "Passwords & Encryption",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Open-source password manager desktop client (cloud or self-hosted Vaultwarden/Bitwarden server)."
+    },
+    {
+      "Name": "Gpg4win",
+      "ID": "GnuPG.Gpg4win",
+      "Type": "Winget",
+      "Category": "Passwords & Encryption",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "GnuPG for Windows with Kleopatra: OpenPGP/S-MIME encryption, signing and key management."
+    },
+    {
+      "Name": "KeePassXC",
+      "ID": "KeePassXCTeam.KeePassXC",
+      "Type": "Winget",
+      "Category": "Passwords & Encryption",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Offline open-source password manager (KeePass KDBX format) with TOTP and SSH agent."
+    },
+    {
+      "Name": "VeraCrypt",
+      "ID": "IDRIX.VeraCrypt",
+      "Type": "Winget",
+      "Category": "Passwords & Encryption",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Disk and container encryption (successor of TrueCrypt) for drives, USB sticks and volumes."
+    },
+    {
+      "Name": "Bitvise SSH Client",
+      "ID": "Bitvise.SSH.Client",
+      "Type": "Winget",
+      "Category": "Remote Access & Terminals",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "SSH/SFTP client with graphical file transfer, port forwarding, SOCKS proxy and FTP-to-SFTP bridge."
+    },
+    {
+      "Name": "MobaXterm Home",
+      "ID": "Mobatek.MobaXterm",
+      "Type": "Winget",
+      "Category": "Remote Access & Terminals",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "All-in-one remote terminal: SSH, RDP, VNC, SFTP browser, X11 server and Unix tools in tabs (free Home edition)."
+    },
+    {
+      "Name": "mRemoteNG",
+      "ID": "mRemoteNG.mRemoteNG",
+      "Type": "Winget",
+      "Category": "Remote Access & Terminals",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Multi-protocol tabbed connection manager: RDP, VNC, SSH, Telnet, HTTP/S and more in one tree."
+    },
+    {
+      "Name": "OpenSSH (Win32-OpenSSH)",
+      "ID": "Microsoft.OpenSSH.Preview",
+      "Type": "Winget",
+      "Category": "Remote Access & Terminals",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Latest Microsoft build of OpenSSH client and server (ssh, scp, sftp, sshd) for Windows."
+    },
+    {
+      "Name": "PowerShell 7",
+      "ID": "Microsoft.PowerShell",
+      "Type": "Winget",
+      "Category": "Remote Access & Terminals",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Cross-platform PowerShell 7 (pwsh): the current shell and scripting engine, side by side with 5.1."
+    },
+    {
+      "Name": "PuTTY",
+      "ID": "PuTTY.PuTTY",
+      "Type": "Winget",
+      "Category": "Remote Access & Terminals",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Classic SSH, Telnet, serial and raw TCP client; includes PuTTYgen (key generator) and Pageant (SSH agent)."
+    },
+    {
+      "Name": "Remote Desktop Client (Windows App)",
+      "ID": "Microsoft.RemoteDesktopClient",
+      "Type": "Winget",
+      "Category": "Remote Access & Terminals",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Microsoft MSRDC client for Azure Virtual Desktop, Windows 365 and RDS published resources."
+    },
+    {
+      "Name": "Remote Desktop Connection Manager",
+      "ID": "Microsoft.Sysinternals.RDCMan",
+      "Type": "Winget",
+      "Category": "Remote Access & Terminals",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Sysinternals RDCMan: groups and manages many RDP sessions with shared credentials and settings."
+    },
+    {
+      "Name": "RustDesk",
+      "ID": "rustdesk/rustdesk|*x86_64.msi",
+      "Type": "GitHub",
+      "Category": "Remote Access & Terminals",
+      "Params": "CREATESTARTMENUSHORTCUTS=\"Y\" CREATEDESKTOPSHORTCUTS=\"N\" INSTALLPRINTER=\"N\"",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Open-source remote desktop (TeamViewer alternative) usable with a self-hosted relay server. Always the latest MSI from GitHub (not on winget).",
+      "UninstallMatch": "RustDesk*"
+    },
+    {
+      "Name": "SuperPuTTY",
+      "ID": "JimRadford.SuperPuTTY",
+      "Type": "Winget",
+      "Category": "Remote Access & Terminals",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Tabbed window manager for PuTTY sessions, with session tree, layouts and SCP transfers."
+    },
+    {
+      "Name": "Tabby Terminal",
+      "ID": "Eugeny.Tabby",
+      "Type": "Winget",
+      "Category": "Remote Access & Terminals",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Configurable terminal and SSH/serial client with tabs, split panes, SFTP and a vault for secrets."
+    },
+    {
+      "Name": "TigerVNC Viewer",
+      "ID": "TigerVNC.TigerVNC",
+      "Type": "Winget",
+      "Category": "Remote Access & Terminals",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Fast open-source VNC client and server for remote desktop access to Windows and Linux hosts."
+    },
+    {
+      "Name": "UltraVNC",
+      "ID": "uvncbvba.UltraVnc",
+      "Type": "Winget",
+      "Category": "Remote Access & Terminals",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "VNC server and viewer for Windows with file transfer, chat and encryption plugins."
+    },
+    {
+      "Name": "Windows Terminal",
+      "ID": "Microsoft.WindowsTerminal",
+      "Type": "Winget",
+      "Category": "Remote Access & Terminals",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Modern tabbed terminal for PowerShell, CMD, WSL and SSH with split panes and profiles."
+    },
+    {
+      "Name": "WinSCP",
+      "ID": "WinSCP.WinSCP",
+      "Type": "Winget",
+      "Category": "Remote Access & Terminals",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "SFTP, SCP, FTP, WebDAV and S3 file transfer client with scripting and folder synchronization."
+    },
+    {
+      "Name": "WSL",
+      "ID": "Microsoft.WSL",
+      "Type": "Winget",
+      "Category": "Remote Access & Terminals",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Windows Subsystem for Linux: run Linux distributions and tools natively on Windows."
+    },
+    {
+      "Name": "Burp Suite Community",
+      "ID": "PortSwigger.BurpSuite.Community",
+      "Type": "Winget",
+      "Category": "Security & Pentesting",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Web security testing proxy: intercept, inspect and replay HTTP(S) traffic (free Community edition)."
+    },
+    {
+      "Name": "HxD",
+      "ID": "MHNexus.HxD",
+      "Type": "Winget",
+      "Category": "Security & Pentesting",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Fast hex and disk editor: edit raw disks, RAM and very large files."
+    },
+    {
+      "Name": "ImHex",
+      "ID": "WerWolv.ImHex",
+      "Type": "Winget",
+      "Category": "Security & Pentesting",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Hex editor for reverse engineers with pattern language, disassembler and data inspector."
+    },
+    {
+      "Name": "OpenSSL Light",
+      "ID": "ShiningLight.OpenSSL.Light",
+      "Type": "Winget",
+      "Category": "Security & Pentesting",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "OpenSSL binaries for Windows: generate keys, CSRs and certificates, test TLS (openssl s_client)."
+    },
+    {
+      "Name": "Portmaster",
+      "ID": "Safing.Portmaster",
+      "Type": "Winget",
+      "Category": "Security & Pentesting",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Open-source application firewall with network monitor, DNS-over-TLS and per-app rules."
+    },
+    {
+      "Name": "simplewall",
+      "ID": "Henry++.simplewall",
+      "Type": "Winget",
+      "Category": "Security & Pentesting",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Lightweight Windows Filtering Platform firewall: block or allow network access per application."
+    },
+    {
+      "Name": "x64dbg",
+      "ID": "x64dbg.x64dbg",
+      "Type": "Winget",
+      "Category": "Security & Pentesting",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Open-source x64/x32 debugger for malware analysis and reverse engineering."
+    },
+    {
+      "Name": "ZAP",
+      "ID": "ZAP.ZAP",
+      "Type": "Winget",
+      "Category": "Security & Pentesting",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "OWASP/Checkmarx ZAP: open-source web application vulnerability scanner and proxy (needs Java)."
+    },
+    {
+      "Name": "cloudflared",
+      "ID": "Cloudflare.cloudflared",
+      "Type": "Winget",
+      "Category": "VPN & Secure Networking",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Cloudflare Tunnel client: publish internal services securely without opening inbound ports."
+    },
+    {
+      "Name": "OpenVPN Community",
+      "ID": "OpenVPNTechnologies.OpenVPN",
+      "Type": "Winget",
+      "Category": "VPN & Secure Networking",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "OpenVPN community client (OpenVPN GUI) for .ovpn site and remote-access VPNs."
+    },
+    {
+      "Name": "SSHFS-Win",
+      "ID": "SSHFS-Win.SSHFS-Win",
+      "Type": "Winget",
+      "Category": "VPN & Secure Networking",
+      "Params": "",
+      "Prereq": {
+        "Type": "Winget",
+        "ID": "WinFsp.WinFsp",
+        "Params": ""
+      },
+      "Description": "Mount remote Linux folders over SSH/SFTP as Windows drive letters. Installs WinFsp first."
+    },
+    {
+      "Name": "Tailscale",
+      "ID": "Tailscale.Tailscale",
+      "Type": "Winget",
+      "Category": "VPN & Secure Networking",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "WireGuard-based mesh VPN (zero-config) to reach your servers and devices from anywhere."
+    },
+    {
+      "Name": "WireGuard",
+      "ID": "WireGuard.WireGuard",
+      "Type": "Winget",
+      "Category": "VPN & Secure Networking",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Fast, modern VPN tunnel client (WireGuard protocol) with GUI tunnel manager."
+    },
+    {
+      "Name": "ZeroTier One",
+      "ID": "ZeroTier.ZeroTierOne",
+      "Type": "Winget",
+      "Category": "VPN & Secure Networking",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Virtual Ethernet switch: join software-defined networks across sites (self-hostable controller)."
+    },
+    {
+      "Name": "Multipass",
+      "ID": "Canonical.Multipass",
+      "Type": "Winget",
+      "Category": "Virtualization & Containers",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Launch Ubuntu VMs in seconds from the command line (cloud-init supported)."
+    },
+    {
+      "Name": "Podman",
+      "ID": "RedHat.Podman",
+      "Type": "Winget",
+      "Category": "Virtualization & Containers",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Daemonless, rootless container engine compatible with Docker CLI commands."
+    },
+    {
+      "Name": "Podman Desktop",
+      "ID": "RedHat.Podman-Desktop",
+      "Type": "Winget",
+      "Category": "Virtualization & Containers",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "GUI to manage containers, images, pods and local Kubernetes with Podman or other engines."
+    },
+    {
+      "Name": "Rancher Desktop",
+      "ID": "SUSE.RancherDesktop",
+      "Type": "Winget",
+      "Category": "Virtualization & Containers",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Open-source container management and local Kubernetes (k3s) on the desktop; needs WSL."
+    },
+    {
+      "Name": "Vagrant",
+      "ID": "Hashicorp.Vagrant",
+      "Type": "Winget",
+      "Category": "Virtualization & Containers",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Build and manage reproducible virtual machine environments from a Vagrantfile."
+    },
+    {
+      "Name": "VirtualBox",
+      "ID": "Oracle.VirtualBox",
+      "Type": "Winget",
+      "Category": "Virtualization & Containers",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Free x86/x64 virtualization: create and run VMs for labs and testing."
+    },
+    {
+      "Name": "Autoruns",
+      "ID": "Microsoft.Sysinternals.Autoruns",
+      "Type": "Winget",
+      "Category": "Windows Administration",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Shows everything that starts automatically (services, drivers, tasks, Run keys, shell extensions)."
+    },
+    {
+      "Name": "BGInfo",
+      "ID": "Microsoft.Sysinternals.BGInfo",
+      "Type": "Winget",
+      "Category": "Windows Administration",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Writes system information (host name, IP, OS, uptime...) on the desktop wallpaper of servers."
+    },
+    {
+      "Name": "Everything",
+      "ID": "voidtools.Everything",
+      "Type": "Winget",
+      "Category": "Windows Administration",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Instant file and folder search by name across NTFS volumes."
+    },
+    {
+      "Name": "gsudo",
+      "ID": "gerardog.gsudo",
+      "Type": "Winget",
+      "Category": "Windows Administration",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "sudo for Windows: run a command or shell elevated from a normal console."
+    },
+    {
+      "Name": "NirSoft USBDeview",
+      "ID": "NirSoft.USBDeview",
+      "Type": "Winget",
+      "Category": "Windows Administration",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Lists every USB device ever connected; uninstall, disable or audit them."
+    },
+    {
+      "Name": "PowerToys",
+      "ID": "Microsoft.PowerToys",
+      "Type": "Winget",
+      "Category": "Windows Administration",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Microsoft power-user utilities: FancyZones, PowerRename, Hosts File Editor, Text Extractor, Run, and more."
+    },
+    {
+      "Name": "PsTools",
+      "ID": "Microsoft.Sysinternals.PsTools",
+      "Type": "Winget",
+      "Category": "Windows Administration",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Command-line remote admin tools: PsExec, PsInfo, PsList, PsKill, PsLoggedOn, PsService..."
+    },
+    {
+      "Name": "Sysinternals Suite",
+      "ID": "Microsoft.Sysinternals.Suite",
+      "Type": "Winget",
+      "Category": "Windows Administration",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "The full Sysinternals bundle: PsTools, Autoruns, ProcMon, ProcExp, TCPView, BgInfo and many more."
+    },
+    {
+      "Name": "Sysmon",
+      "ID": "Microsoft.Sysinternals.Sysmon",
+      "Type": "Winget",
+      "Category": "Windows Administration",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "System Monitor service: logs process creation, network connections and file changes to the event log for security monitoring."
+    },
+    {
+      "Name": "UniGetUI",
+      "ID": "Devolutions.UniGetUI",
+      "Type": "Winget",
+      "Category": "Windows Administration",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Graphical front end for winget, Scoop, Chocolatey, pip and npm: install, update and manage packages."
+    },
+    {
+      "Name": "Windows Admin Center",
+      "ID": "Microsoft.WindowsAdminCenter",
+      "Type": "Winget",
+      "Category": "Windows Administration",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Microsoft's browser-based console to manage Windows Server, clusters, Hyper-V and PCs."
+    },
+    {
+      "Name": "WinMerge",
+      "ID": "WinMerge.WinMerge",
+      "Type": "Winget",
+      "Category": "Windows Administration",
+      "Params": "",
+      "Prereq": {
+        "Type": "None",
+        "ID": "",
+        "Params": ""
+      },
+      "Description": "Compare and merge files and folders (configs, scripts, exports) with a visual diff."
+    }
+  ]
+}

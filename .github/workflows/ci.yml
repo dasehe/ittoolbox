@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  checks:
+    name: Windows - ${{ matrix.shell }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      # verify every winget ID of the catalog once (pwsh leg only)
+      ITB_CATALOG_CHECK: ${{ matrix.shell == 'pwsh' && '1' || '0' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [pwsh, powershell]
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: src/ builds ITToolBox.ps1 exactly
+        run: ./tools/build.ps1 -Check
+
+      - name: Install Pester 5
+        run: |
+          Set-PSRepository PSGallery -InstallationPolicy Trusted
+          Install-Module Pester -MinimumVersion 5.5.0 -Force -SkipPublisherCheck -Scope CurrentUser
+          Import-Module Pester -MinimumVersion 5.5.0
+          (Get-Module Pester).Version
+
+      - name: Checks (Pester)
+        run: |
+          Import-Module Pester -MinimumVersion 5.5.0
+          $cfg = New-PesterConfiguration
+          $cfg.Run.Path = 'tests'
+          $cfg.Run.Exit = $true
+          $cfg.Output.Verbosity = 'Detailed'
+          $cfg.TestResult.Enabled = $true
+          $cfg.TestResult.OutputPath = "test-results-${{ matrix.shell }}.xml"
+          Invoke-Pester -Configuration $cfg
+
+      - name: Web UI self-test (listener, task bridge, native HTTP server)
+        run: |
+          $p = Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','ITToolBox.ps1','-UISelfTest' -Wait -PassThru -NoNewWindow
+          if ($p.ExitCode -ne 0) { throw "UISelfTest failed (exit $($p.ExitCode))" }
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-${{ matrix.shell }}
+          path: test-results-*.xml

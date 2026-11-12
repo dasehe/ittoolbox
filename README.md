@@ -1,5 +1,7 @@
 # ITToolBox
 
+[![CI](https://github.com/dasehe/ittoolbox/actions/workflows/ci.yml/badge.svg)](https://github.com/dasehe/ittoolbox/actions/workflows/ci.yml)
+
 Caja de herramientas para administradores de sistemas **Windows** en **un único archivo PowerShell** (`ITToolBox.ps1`), sin instalación ni dependencias. Gestiona el software de uno o varios PCs, lo sincroniza desde un catálogo compartido y se puede usar desde la consola, desde una **interfaz web integrada** o en **lenguaje natural** con una IA local.
 
 **Versión actual:** 4.15.0 · [Documentación completa](docs/Documentacion.md) · [Changelog](CHANGELOG.md)
@@ -44,3 +46,13 @@ Opciones de la interfaz web: `-Port <n>`, `-Lan` (accesible desde la red local),
 | `ITToolBox.ps1` | El programa completo (un solo archivo, ASCII puro) |
 | `docs/Documentacion.md` | Brochure, características, especificaciones técnicas, manual de usuario y solución de problemas |
 | `CHANGELOG.md` | Historial detallado de versiones |
+
+## Desarrollo
+
+- **`ITToolBox.ps1`** es el artefacto que se distribuye (un solo archivo que se reescribe a sí mismo).
+- **`src/`** es la misma fuente partida por módulos (`00-header.ps1`, `01-module-1-...`, ...), para revisar y comparar cambios con comodidad.
+  - Tras cambiar `ITToolBox.ps1`: `./tools/split.ps1` regenera `src/`.
+  - Tras cambiar `src/`: `./tools/build.ps1` regenera `ITToolBox.ps1` (comprueba que parsea); `./tools/build.ps1 -Check` verifica que coinciden byte a byte.
+- **`tests/`**: pruebas Pester 5 (`Invoke-Pester ./tests`): parseo, ASCII puro, entrega limpia, versiones coherentes, `src/` = script, ida y vuelta de datos / JSON / sync, ayudas de progreso, autotest de IA y, en Windows, winget (con `ITB_CATALOG_CHECK=1` verifica cada ID del catálogo).
+- **CI** (GitHub Actions, `windows-latest`, PowerShell 7 y Windows PowerShell 5.1): build `-Check`, Pester y `-UISelfTest` en cada push a `main`.
+- **`catalog/ITToolBox_SysAdmin_Apps.json`**: catálogo de ejemplo para administradores de sistemas y redes (importable / sincronizable).
