@@ -4,9 +4,10 @@ Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: 
 
 ```text
 CHANGELOG v4.15.1:
-  FIX   -UISelfTest on Windows PowerShell 5.1: the POST /api/run round trip timed out
-        because .NET Framework reports the request as completed before it is queued; the
-        test now waits until it has answered it (the Web UI itself was not affected).
+  FIX   -UISelfTest on Windows PowerShell 5.1: the POST /api/run round trip timed out (the
+        .NET Framework async request pattern does not complete while the test thread pumps
+        the queue); the request is now sent synchronously from a helper runspace. The Web UI
+        itself was not affected (browsers are not .NET clients).
   NEW   Repository: src/ (one file per module, rebuilt byte for byte by tools/build.ps1),
         Pester 5 tests (tests/) and GitHub Actions CI on windows-latest with PowerShell 7
         and 5.1: build check, Pester (incl. every winget ID of the sample catalog),

@@ -60,9 +60,10 @@
       are accepted as well.
 
     CHANGELOG v4.15.1:
-      FIX   -UISelfTest on Windows PowerShell 5.1: the POST /api/run round trip timed out
-            because .NET Framework reports the request as completed before it is queued; the
-            test now waits until it has answered it (the Web UI itself was not affected).
+      FIX   -UISelfTest on Windows PowerShell 5.1: the POST /api/run round trip timed out (the
+            .NET Framework async request pattern does not complete while the test thread pumps
+            the queue); the request is now sent synchronously from a helper runspace. The Web UI
+            itself was not affected (browsers are not .NET clients).
       NEW   Repository: src/ (one file per module, rebuilt byte for byte by tools/build.ps1),
             Pester 5 tests (tests/) and GitHub Actions CI on windows-latest with PowerShell 7
             and 5.1: build check, Pester (incl. every winget ID of the sample catalog),
@@ -20229,20 +20230,29 @@ function UI-SelfTest {
         T 'state endpoint' ($r4.Code -eq 200 -and $r4.Body.Contains('"meta"'))
         $r5 = & $get "$base/api/job?id=$($job.Id)&from=0" $ck
         T 'task endpoint' ($r5.Code -eq 200 -and $r5.Body.Contains('hello'))
-        # POST /api/run answered by this thread (queue pump)
-        $wr = [System.Net.HttpWebRequest][System.Net.WebRequest]::Create("$base/api/run"); $wr.Method = 'POST'; $wr.ContentType = 'application/json'; $wr.Timeout = 8000; $wr.KeepAlive = $false
-        $wr.Headers.Add('Cookie', $ck); $wr.Headers.Add('X-ITB', '1')
-        $pb = [System.Text.Encoding]::UTF8.GetBytes('{"op":"state","args":{}}'); $wr.ContentLength = $pb.Length
-        $rqs = $wr.GetRequestStream(); $rqs.Write($pb, 0, $pb.Length); $rqs.Close()
-        $ar = $wr.BeginGetResponse($null, $null)
+        # POST /api/run answered by this thread (queue pump). The request is sent from a helper
+        # runspace with a plain synchronous call: the APM pattern (BeginGetResponse) of .NET Framework
+        # (PS 5.1) does not report completion reliably while this thread is pumping the queue.
+        $cps = [powershell]::Create()
+        [void]$cps.AddScript({
+            param($u, $ck)
+            try {
+                $wr = [System.Net.HttpWebRequest][System.Net.WebRequest]::Create($u); $wr.Method = 'POST'; $wr.ContentType = 'application/json'
+                $wr.Timeout = 10000; $wr.KeepAlive = $false; $wr.ServicePoint.Expect100Continue = $false
+                $wr.Headers.Add('Cookie', $ck); $wr.Headers.Add('X-ITB', '1')
+                $pb = [System.Text.Encoding]::UTF8.GetBytes('{"op":"state","args":{}}'); $wr.ContentLength = $pb.Length
+                $rqs = $wr.GetRequestStream(); $rqs.Write($pb, 0, $pb.Length); $rqs.Close()
+                $resp = $wr.GetResponse(); $sr = New-Object System.IO.StreamReader($resp.GetResponseStream()); $b = $sr.ReadToEnd(); $sr.Dispose(); $resp.Close()
+                return $b
+            } catch { return "ERROR: $($_.Exception.Message)" }
+        }).AddArgument("$base/api/run").AddArgument($ck)
+        $ch = $cps.BeginInvoke()
         $t0 = [datetime]::UtcNow
-        # .NET Framework (PS 5.1) can report IsCompleted before the request is even queued: wait until
-        # this thread has answered it, then until the response is in.
-        $handled = $false
-        while ((-not $handled -or -not $ar.IsCompleted) -and ([datetime]::UtcNow - $t0).TotalSeconds -lt 10) { $it = $null; if ($sync.Queue.TryDequeue([ref]$it)) { UI-HandleItem $it; $handled = $true } else { Start-Sleep -Milliseconds 30 } }
-        $okRun = $false
-        try { $resp = $wr.EndGetResponse($ar); $sr = New-Object System.IO.StreamReader($resp.GetResponseStream()); $okRun = $sr.ReadToEnd().Contains('"ok":true'); $sr.Dispose(); $resp.Close() } catch { }
+        while (-not $ch.IsCompleted -and ([datetime]::UtcNow - $t0).TotalSeconds -lt 12) { $it = $null; if ($sync.Queue.TryDequeue([ref]$it)) { UI-HandleItem $it } else { Start-Sleep -Milliseconds 30 } }
+        $okRun = $false; $runBody = ''
+        try { $runBody = [string](@($cps.EndInvoke($ch)) -join ''); $okRun = ($runBody -match '"ok"\s*:\s*true') } catch { $runBody = "ERROR: $($_.Exception.Message)" } finally { $cps.Dispose() }
         T 'operation round trip (POST /api/run)' $okRun
+        if (-not $okRun) { Write-Host ("          " + $(if ($runBody.Length -gt 300) { $runBody.Substring(0, 300) } else { $runBody })) -ForegroundColor DarkGray }
     }
     $sync.Stop = $true
     $t0 = [datetime]::UtcNow; while (-not $lh.IsCompleted -and ([datetime]::UtcNow - $t0).TotalSeconds -lt 3) { Start-Sleep -Milliseconds 50 }
