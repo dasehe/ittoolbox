@@ -2040,13 +2040,16 @@ function UI-SelfTest {
         $r5 = & $get "$base/api/job?id=$($job.Id)&from=0" $ck
         T 'task endpoint' ($r5.Code -eq 200 -and $r5.Body.Contains('hello'))
         # POST /api/run answered by this thread (queue pump)
-        $wr = [System.Net.HttpWebRequest][System.Net.WebRequest]::Create("$base/api/run"); $wr.Method = 'POST'; $wr.ContentType = 'application/json'; $wr.Timeout = 8000
+        $wr = [System.Net.HttpWebRequest][System.Net.WebRequest]::Create("$base/api/run"); $wr.Method = 'POST'; $wr.ContentType = 'application/json'; $wr.Timeout = 8000; $wr.KeepAlive = $false
         $wr.Headers.Add('Cookie', $ck); $wr.Headers.Add('X-ITB', '1')
         $pb = [System.Text.Encoding]::UTF8.GetBytes('{"op":"state","args":{}}'); $wr.ContentLength = $pb.Length
         $rqs = $wr.GetRequestStream(); $rqs.Write($pb, 0, $pb.Length); $rqs.Close()
         $ar = $wr.BeginGetResponse($null, $null)
         $t0 = [datetime]::UtcNow
-        while (-not $ar.IsCompleted -and ([datetime]::UtcNow - $t0).TotalSeconds -lt 8) { $it = $null; if ($sync.Queue.TryDequeue([ref]$it)) { UI-HandleItem $it } else { Start-Sleep -Milliseconds 30 } }
+        # .NET Framework (PS 5.1) can report IsCompleted before the request is even queued: wait until
+        # this thread has answered it, then until the response is in.
+        $handled = $false
+        while ((-not $handled -or -not $ar.IsCompleted) -and ([datetime]::UtcNow - $t0).TotalSeconds -lt 10) { $it = $null; if ($sync.Queue.TryDequeue([ref]$it)) { UI-HandleItem $it; $handled = $true } else { Start-Sleep -Milliseconds 30 } }
         $okRun = $false
         try { $resp = $wr.EndGetResponse($ar); $sr = New-Object System.IO.StreamReader($resp.GetResponseStream()); $okRun = $sr.ReadToEnd().Contains('"ok":true'); $sr.Dispose(); $resp.Close() } catch { }
         T 'operation round trip (POST /api/run)' $okRun

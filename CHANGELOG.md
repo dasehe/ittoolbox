@@ -3,6 +3,16 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.15.1:
+  FIX   -UISelfTest on Windows PowerShell 5.1: the POST /api/run round trip timed out
+        because .NET Framework reports the request as completed before it is queued; the
+        test now waits until it has answered it (the Web UI itself was not affected).
+  NEW   Repository: src/ (one file per module, rebuilt byte for byte by tools/build.ps1),
+        Pester 5 tests (tests/) and GitHub Actions CI on windows-latest with PowerShell 7
+        and 5.1: build check, Pester (incl. every winget ID of the sample catalog),
+        tests/Invoke-Checks.ps1 and -UISelfTest on every push.
+  CHG   Sample catalog (catalog/ITToolBox_SysAdmin_Apps.json, 128 apps): UltraVNC removed
+        (not in the winget index; verified by CI).
 CHANGELOG v4.15.0:
   NEW   Install type "GitHub": ID = owner/repo or owner/repo|asset-pattern (* ?). The LATEST
         release is resolved at install time through the GitHub API and the matching .msi /

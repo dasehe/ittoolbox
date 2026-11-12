@@ -1,6 +1,6 @@
-# ITToolBox v4.15.0 - Documentacion de producto y manual de usuario
+# ITToolBox v4.15.1 - Documentacion de producto y manual de usuario
 
-> Version documentada: **4.15.0** (script `claude/ITToolBox_v4.15.0.ps1`). Este documento se actualiza en cada version nueva.
+> Version documentada: **4.15.1** (script `claude/ITToolBox_v4.15.1.ps1`). Este documento se actualiza en cada version nueva.
 
 ---
 
@@ -313,7 +313,8 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 
 | Version | Cambios principales |
 |---|---|
-| **4.15.0** | Tipo **GitHub** (ultima version, verificada con el digest); descripcion automatica desde winget; importar `winget export`; **historial**, **inventario** CSV/HTML, **tareas programadas** (`-RunTask`) y **despliegue remoto por WinRM**; interfaz web 1.7.0 con **HTTPS en LAN** |
+| **4.15.1** | Repositorio con `src/` por modulos, pruebas Pester y **CI en GitHub Actions** (Windows, PowerShell 7 y 5.1: build, Pester, verificacion de cada ID de winget del catalogo de ejemplo, `-UISelfTest`); corregido el autotest de la interfaz web en 5.1; catalogo de ejemplo sin UltraVNC |
+| 4.15.0 | Tipo **GitHub** (ultima version, verificada con el digest); descripcion automatica desde winget; importar `winget export`; **historial**, **inventario** CSV/HTML, **tareas programadas** (`-RunTask`) y **despliegue remoto por WinRM**; interfaz web 1.7.0 con **HTTPS en LAN** |
 | 4.14.14 | Winget con `--exact` (y `--source msstore` en apps Store); desinstalacion de apps Download sin adivinar (campo `UninstallMatch`, pregunta si hay varias); verificacion **SHA-256** de instaladores Download y sus requisitos |
 | 4.14.13 | **Progreso y estado** en todo lo largo: arranque en 6 pasos con barra (sin pausa fija, idioma primero), instalar / desinstalar con `[i/N]` y barra, actualizar, consultas winget, descargas, barridos ping, herramientas de NetAgent y espera de la IA con indicador y tiempo; interfaz web 1.6.2 con barras en el panel de tarea y aviso de tareas silenciosas |
 | 4.14.12 | **Descripcion de cada app** (que hace / para que sirve): en el bloque APPSCONFIG y el JSON (`Description`), visible en modo Verbose (listas, detalle, editar `[7]`, alta), en la interfaz web 1.6.1 (mosaicos, tabla, tooltip, formulario, busqueda) y en el Modo IA (`list_apps`, `app_info`, `add_app`, `edit_app`, regla 15); el sync no borra descripciones locales |

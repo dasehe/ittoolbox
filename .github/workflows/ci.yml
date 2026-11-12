@@ -29,8 +29,12 @@ jobs:
 
       - name: Install Pester 5
         run: |
-          Set-PSRepository PSGallery -InstallationPolicy Trusted
-          Install-Module Pester -RequiredVersion 5.7.1 -Force -SkipPublisherCheck -Scope CurrentUser
+          if (Get-Command Install-PSResource -ErrorAction SilentlyContinue) {
+            Install-PSResource -Name Pester -Version 5.7.1 -TrustRepository -Scope CurrentUser -Reinstall
+          } else {
+            Set-PSRepository PSGallery -InstallationPolicy Trusted
+            Install-Module Pester -RequiredVersion 5.7.1 -Force -SkipPublisherCheck -Scope CurrentUser
+          }
           Import-Module Pester -RequiredVersion 5.7.1
           (Get-Module Pester).Version
 

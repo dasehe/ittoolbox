@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.15.0
+    ITToolBox v4.15.1
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -59,6 +59,16 @@
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
 
+    CHANGELOG v4.15.1:
+      FIX   -UISelfTest on Windows PowerShell 5.1: the POST /api/run round trip timed out
+            because .NET Framework reports the request as completed before it is queued; the
+            test now waits until it has answered it (the Web UI itself was not affected).
+      NEW   Repository: src/ (one file per module, rebuilt byte for byte by tools/build.ps1),
+            Pester 5 tests (tests/) and GitHub Actions CI on windows-latest with PowerShell 7
+            and 5.1: build check, Pester (incl. every winget ID of the sample catalog),
+            tests/Invoke-Checks.ps1 and -UISelfTest on every push.
+      CHG   Sample catalog (catalog/ITToolBox_SysAdmin_Apps.json, 128 apps): UltraVNC removed
+            (not in the winget index; verified by CI).
     CHANGELOG v4.15.0:
       NEW   Install type "GitHub": ID = owner/repo or owner/repo|asset-pattern (* ?). The LATEST
             release is resolved at install time through the GitHub API and the matching .msi /
@@ -504,7 +514,7 @@ try {
 try { $Host.UI.RawUI.BackgroundColor = "Black" } catch {}
 Clear-Host
 
-$SCRIPT_VERSION    = "4.15.0"
+$SCRIPT_VERSION    = "4.15.1"
 $script:CliArgs    = @($args)                # command line (-UI -Port N -Lan -NoBrowser -UISelfTest), read by Module 16
 $ScriptPath        = $PSCommandPath          # Path to this script (for self-modification)
 $script:AppsConfig = @()                     # App database (in memory)
@@ -20220,13 +20230,16 @@ function UI-SelfTest {
         $r5 = & $get "$base/api/job?id=$($job.Id)&from=0" $ck
         T 'task endpoint' ($r5.Code -eq 200 -and $r5.Body.Contains('hello'))
         # POST /api/run answered by this thread (queue pump)
-        $wr = [System.Net.HttpWebRequest][System.Net.WebRequest]::Create("$base/api/run"); $wr.Method = 'POST'; $wr.ContentType = 'application/json'; $wr.Timeout = 8000
+        $wr = [System.Net.HttpWebRequest][System.Net.WebRequest]::Create("$base/api/run"); $wr.Method = 'POST'; $wr.ContentType = 'application/json'; $wr.Timeout = 8000; $wr.KeepAlive = $false
         $wr.Headers.Add('Cookie', $ck); $wr.Headers.Add('X-ITB', '1')
         $pb = [System.Text.Encoding]::UTF8.GetBytes('{"op":"state","args":{}}'); $wr.ContentLength = $pb.Length
         $rqs = $wr.GetRequestStream(); $rqs.Write($pb, 0, $pb.Length); $rqs.Close()
         $ar = $wr.BeginGetResponse($null, $null)
         $t0 = [datetime]::UtcNow
-        while (-not $ar.IsCompleted -and ([datetime]::UtcNow - $t0).TotalSeconds -lt 8) { $it = $null; if ($sync.Queue.TryDequeue([ref]$it)) { UI-HandleItem $it } else { Start-Sleep -Milliseconds 30 } }
+        # .NET Framework (PS 5.1) can report IsCompleted before the request is even queued: wait until
+        # this thread has answered it, then until the response is in.
+        $handled = $false
+        while ((-not $handled -or -not $ar.IsCompleted) -and ([datetime]::UtcNow - $t0).TotalSeconds -lt 10) { $it = $null; if ($sync.Queue.TryDequeue([ref]$it)) { UI-HandleItem $it; $handled = $true } else { Start-Sleep -Milliseconds 30 } }
         $okRun = $false
         try { $resp = $wr.EndGetResponse($ar); $sr = New-Object System.IO.StreamReader($resp.GetResponseStream()); $okRun = $sr.ReadToEnd().Contains('"ok":true'); $sr.Dispose(); $resp.Close() } catch { }
         T 'operation round trip (POST /api/run)' $okRun
