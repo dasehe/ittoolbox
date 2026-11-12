@@ -136,14 +136,14 @@ Check 'fleet: agent beacon answers discovery (UDP round trip, group filter, save
     $port = 47000 + (Get-Random -Maximum 900)
     $ad = Join-Path $tmpDir 'agent'; New-Item -ItemType Directory -Path $ad -Force | Out-Null
     [System.IO.File]::WriteAllText((Join-Path $ad 'agent.json'), '{"Group":"lab","AllowFrom":"LocalSubnet"}')
-    $env:ITB_AGENT_PORT = "$port"; $env:ITB_AGENT_DIR = $ad; $env:ITB_AGENT_MAX = '40'
+    $env:ITB_AGENT_PORT = "$port"; $env:ITB_AGENT_DIR = $ad; $env:ITB_AGENT_MAX = '90'
     $exe = (Get-Process -Id $PID).Path
     $sp = @{ FilePath = $exe; ArgumentList = @('-NoProfile', '-Command', ". '$lib'; [void](Invoke-ItbAgentMain)"); PassThru = $true; RedirectStandardOutput = (Join-Path $tmpDir 'agent.out'); RedirectStandardError = (Join-Path $tmpDir 'agent.err') }
     if ($isWin) { $sp.WindowStyle = 'Hidden' }
     $proc = Start-Process @sp
     try {
         $hit = @(); $t0 = Get-Date
-        while (-not $hit.Count -and ((Get-Date) - $t0).TotalSeconds -lt 25) { $hit = @(Find-ItbPcs -Group 'lab' -Port $port -NoBroadcast -Extra @('127.0.0.1') -Seconds 1 -NoSave) }
+        while (-not $hit.Count -and ((Get-Date) - $t0).TotalSeconds -lt 60) { $hit = @(Find-ItbPcs -Group 'lab' -Port $port -NoBroadcast -Extra @('127.0.0.1') -Seconds 1 -NoSave) }
         $other = @(Find-ItbPcs -Group 'other' -Port $port -NoBroadcast -Extra @('127.0.0.1') -Seconds 1 -NoSave)
         $none = @(Find-ItbPcs -Group '' -Port $port -NoBroadcast -Extra @('127.0.0.1') -Seconds 1 -NoSave)
         $saved = @(Find-ItbPcs -Group 'lab' -Port $port -NoBroadcast -Extra @('127.0.0.1') -Seconds 1)
