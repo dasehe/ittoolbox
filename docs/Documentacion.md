@@ -1,6 +1,6 @@
-# ITToolBox v4.14.13 - Documentacion de producto y manual de usuario
+# ITToolBox v4.14.14 - Documentacion de producto y manual de usuario
 
-> Version documentada: **4.14.13** (script `claude/ITToolBox_v4.14.13.ps1`). Este documento se actualiza en cada version nueva.
+> Version documentada: **4.14.14** (script `claude/ITToolBox_v4.14.14.ps1`). Este documento se actualiza en cada version nueva.
 
 ---
 
@@ -53,6 +53,9 @@ El script es ASCII puro.
 - **Tipos de instalacion:** `Winget`, `MSStore`, `Download` (.exe / .msi / .msix / .appx, detectado por la extension) y `Script` (.ps1 remoto, siempre por HTTPS).
 - **Plantillas de parametros silenciosos:** NSIS, Inno Setup, MSI/generico, InstallShield o personalizado. Codigos 3010 y 1641 cuentan como exito.
 - **Requisito previo estructurado** por app: paquete winget, otro instalador o script remoto.
+- **Winget exacto (4.14.14):** instalar, desinstalar y requisitos usan `--exact` (nunca un paquete "parecido"); las apps MSStore van fijadas a `--source msstore`.
+- **Integridad SHA-256 (4.14.14):** campo opcional `Sha256` en apps Download y en requisitos Download: el instalador solo se ejecuta si el hash coincide; sin hash se muestra el calculado. Se puede pegar el del fabricante o calcularlo (`C` en consola, boton *Calcular* en la web).
+- **Desinstalacion segura de apps Download (4.14.14):** campo opcional `UninstallMatch` = `{ProductCode}` MSI (msiexec /x, exacto) o nombre exacto de *Aplicaciones* (con `*` `?`). Sin el, si varios programas coinciden con el nombre se pregunta cual; nunca se elige el primero en silencio.
 - **Descripcion por app (4.14.12):** una linea (max. 300 caracteres) que dice que hace la app o para que sirve. En modo Verbose sale en gris detras del nombre en todas las listas de apps (instalar, desinstalar, packs, editar...), en *Ver detalle* y en *Editar* (`[7] Description`); se pide (opcional) al anadir una app. Se exporta, importa y sincroniza en el JSON (clave `Description`); un catalogo sin descripciones nunca borra las locales y un cambio solo de descripcion no marca un pack como distinto.
 - **Catalogo** (`[4]`): alta de apps desde busqueda en winget, por ID exacto verificado (`winget show`) o manual (URL de instalador / script); editar, borrar, mover entre categorias, ver detalle. Las ediciones trabajan sobre una copia: "Cancelar" descarta de verdad.
 - **Categorias** (`[4]` > `C`): **crear una nueva vacia** (`[N]`; tambien en la interfaz web y con la accion de IA `add_category`), renombrar (se propaga a apps y packs), borrar (mover o eliminar sus apps; una vacia se borra directamente). Las vacias se guardan en el Modulo 2b y salen de el solas en cuanto una app las usa.
@@ -176,7 +179,7 @@ Cada app se guarda como `@{Name=...; ID=...; Type=...; Category=...; Params=...;
   "Scripts": [ <script> ], "WolDevices": [ ... ], "WolPacks": [ ... ],
   "Settings": { "WebUI", "AI", "NetAgent", "Sync", "HttpServer", "Categories" } }
 ```
-- `<app>` = `{ Name, ID, Type (Winget|MSStore|Download|Script), Category, Params, Prereq:{Type,ID,Params}, Description }` (`Description` opcional, max. 300; los JSON sin ella se siguen aceptando)
+- `<app>` = `{ Name, ID, Type (Winget|MSStore|Download|Script), Category, Params, Prereq:{Type,ID,Params[,Sha256]}, Description, Sha256, UninstallMatch }` (todos los nuevos opcionales: `Description` max. 300; `Sha256` 64 hex y `UninstallMatch` solo para Download; los JSON sin ellos se siguen aceptando y nunca borran los valores locales al sincronizar)
 - `<pack>` = `{ Name, Apps:[<app>] }`
 - `<script>` = `{ Name, Category, Engine (Any|5.1|7), Source (Embedded|Url), Url, Params, Description, Code }`
 - Apps se comparan por ID (sin distinguir mayusculas), packs y scripts por nombre.
@@ -224,6 +227,7 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 **Anadir una app de winget:** `[4]` > `[2]` > escribe el nombre > elige > categoria > parametros / requisito / descripcion (opcionales). Para un ID exacto escribe `M`.
 **Crear una categoria:** `[4]` > `C` > `N` > nombre (en la web: Catalogo > Categorias > Nueva categoria).
 **Anadir un instalador propio:** `[4]` > `[3]` > URL directa (.exe / .msi) > categoria > parametros > descripcion (opcional).
+**Verificar un instalador propio:** `[4]` > editar > `[8]` SHA-256 (pega el del fabricante o `C` para calcularlo); `[9]` coincidencia para desinstalar.
 **Cambiar la descripcion de una app:** `[4]` > editar > `[7]` (`-` la vacia); en la web, Catalogo > editar > *Descripcion*; o pideselo a la IA.
 **Actualizar todo:** `[3]`; `R` reintenta, `U` sin Administrador, `A` fuerza pendientes, `F` fuerza una por ID.
 **Sincronizar con el catalogo compartido:** `[8]` > `[1]` > `1` > revisa la vista previa > `A`, `U`, `P` o `M` > confirma.
@@ -266,6 +270,8 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 | `Script path unavailable` | Ejecuta el archivo desde disco y en carpeta con escritura (no por tuberia/stdin) |
 | El sync dice que no es JSON | El enlace no es descargable: comparte el archivo como "Cualquiera con el enlace" |
 | El sync rechaza apps de tipo `Apt` | Catalogo creado con 4.13.x (Linux): quita esas apps del JSON |
+| "SHA-256 NO COINCIDE" al instalar | El fabricante publico otra version en la misma URL o el archivo fue alterado: verifica el nuevo hash y actualizalo (`[8]`) |
+| Al desinstalar una app Download pregunta entre varios programas | Rellena *Uninstall match* con el nombre exacto o el `{ProductCode}` MSI |
 | Tras sincronizar faltan descripciones | El catalogo remoto no las trae: las locales se conservan; las apps nuevas llegan sin ella |
 | Certificado HTTPS rechazado | Revisa la huella y fija ese certificado solo si la reconoces (`[8]` > `[1]` > `[5]`) |
 | El servidor HTTP no arranca | Puerto ocupado (usa otro o `K` para matar restos) o carpeta inexistente |
@@ -286,7 +292,8 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 
 | Version | Cambios principales |
 |---|---|
-| **4.14.13** | **Progreso y estado** en todo lo largo: arranque en 6 pasos con barra (sin pausa fija, idioma primero), instalar / desinstalar con `[i/N]` y barra, actualizar, consultas winget, descargas, barridos ping, herramientas de NetAgent y espera de la IA con indicador y tiempo; interfaz web 1.6.2 con barras en el panel de tarea y aviso de tareas silenciosas |
+| **4.14.14** | Winget con `--exact` (y `--source msstore` en apps Store); desinstalacion de apps Download sin adivinar (campo `UninstallMatch`, pregunta si hay varias); verificacion **SHA-256** de instaladores Download y sus requisitos |
+| 4.14.13 | **Progreso y estado** en todo lo largo: arranque en 6 pasos con barra (sin pausa fija, idioma primero), instalar / desinstalar con `[i/N]` y barra, actualizar, consultas winget, descargas, barridos ping, herramientas de NetAgent y espera de la IA con indicador y tiempo; interfaz web 1.6.2 con barras en el panel de tarea y aviso de tareas silenciosas |
 | 4.14.12 | **Descripcion de cada app** (que hace / para que sirve): en el bloque APPSCONFIG y el JSON (`Description`), visible en modo Verbose (listas, detalle, editar `[7]`, alta), en la interfaz web 1.6.1 (mosaicos, tabla, tooltip, formulario, busqueda) y en el Modo IA (`list_apps`, `app_info`, `add_app`, `edit_app`, regla 15); el sync no borra descripciones locales |
 | 4.14.11 | Interfaz web 1.6.0: **tareas en paralelo** en procesos aparte salvo conflicto de recursos; escritura del script protegida entre procesos y recarga de datos; varios paneles de tarea con lista y avisos |
 | 4.14.10 | Interfaz web: otra accion con una tarea en marcha ya no se mezcla con ella; aviso con Ver la tarea / Detenerla y continuar / Cerrar |

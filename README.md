@@ -2,11 +2,11 @@
 
 Caja de herramientas para administradores de sistemas **Windows** en **un único archivo PowerShell** (`ITToolBox.ps1`), sin instalación ni dependencias. Gestiona el software de uno o varios PCs, lo sincroniza desde un catálogo compartido y se puede usar desde la consola, desde una **interfaz web integrada** o en **lenguaje natural** con una IA local.
 
-**Versión actual:** 4.14.13 · [Documentación completa](docs/Documentacion.md) · [Changelog](CHANGELOG.md)
+**Versión actual:** 4.14.14 · [Documentación completa](docs/Documentacion.md) · [Changelog](CHANGELOG.md)
 
 ## Características
 
-- **Software:** instalar, desinstalar y actualizar apps (winget, MS Store, instaladores `.exe`/`.msi`/`.msix` y scripts remotos), por selección, categoría o pack; requisitos previos encadenados.
+- **Software:** instalar, desinstalar y actualizar apps (winget, MS Store, instaladores `.exe`/`.msi`/`.msix` y scripts remotos), por selección, categoría o pack; requisitos previos encadenados; verificacion SHA-256 de instaladores.
 - **Catálogo:** apps (con descripción de qué hace cada una), categorías (también vacías) y packs guardados dentro del propio script; búsqueda en winget, plantillas de instalación silenciosa.
 - **Sync:** catálogo `AppsDB.json` compartido (URL, Nextcloud, Google Drive, OneDrive, Dropbox, GitHub, carpeta o servidor HTTP propio) con vista previa antes de aplicar.
 - **Exportar / importar:** apps, packs, scripts, Wake on LAN y **ajustes de la app** (interfaz web, proveedores IA, NetAgent, sync, servidor HTTP).

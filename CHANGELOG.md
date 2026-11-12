@@ -3,6 +3,19 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.14.14:
+  FIX   winget install / uninstall / prerequisites now use --exact (an ID could match a
+        different package by "closest match"); MSStore apps are pinned to --source msstore.
+  FIX   Uninstall of Download apps no longer takes the FIRST registry entry whose name
+        contains the app name. New optional field UninstallMatch: MSI {ProductCode}
+        (msiexec /x, exact) or exact DisplayName (* ? allowed); without it, if several
+        programs match the user picks one (console / Web UI dialog), never silently.
+  NEW   SHA-256 integrity for Download installers (app field Sha256 and prerequisite
+        Prereq.Sha256): the file only runs if its hash matches; without a hash the computed
+        one is shown. Console: paste it or [C] download and compute (add / edit [8], [9]
+        uninstall match); Web UI: fields + "Compute"; AI: add_app / edit_app sha256,
+        uninstall_match, prereq_sha256. Synced and exported in the JSON; an older catalog
+        without them never blanks the local values.
 CHANGELOG v4.14.13:
   NEW   PROGRESS AND STATUS for long work (Module 5: Show-Progress, Show-BusyTick, Invoke-Busy,
         Invoke-AppBatch, Format-Elapsed). Console: PowerShell progress bar plus a one-line

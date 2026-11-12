@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.14.13
+    ITToolBox v4.14.14
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -47,13 +47,28 @@
         "ExportDate":"...", "AppsConfig":[ <app>, ... ], "Lists":[ <pack>, ... ],
         "Scripts":[ <script>, ... ] }
       <app>  = { Name, ID, Type (Winget|MSStore|Download|Script), Category, Params,
-                 Prereq:{Type,ID,Params}, Description }   (Description optional, max 300)
+                 Prereq:{Type,ID,Params[,Sha256]}, Description, Sha256, UninstallMatch }
+                 (Description max 300; Sha256 = 64 hex, Download only; UninstallMatch = exact
+                  DisplayName with * ? or MSI {ProductCode}, Download only; all optional)
       <pack> = { Name, Apps:[ <app>, ... ] }
       <script> = { Name, Category, Engine (Any|5.1|7), Source (Embedded|Url), Url, Params,
                    Description, Code }
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
 
+    CHANGELOG v4.14.14:
+      FIX   winget install / uninstall / prerequisites now use --exact (an ID could match a
+            different package by "closest match"); MSStore apps are pinned to --source msstore.
+      FIX   Uninstall of Download apps no longer takes the FIRST registry entry whose name
+            contains the app name. New optional field UninstallMatch: MSI {ProductCode}
+            (msiexec /x, exact) or exact DisplayName (* ? allowed); without it, if several
+            programs match the user picks one (console / Web UI dialog), never silently.
+      NEW   SHA-256 integrity for Download installers (app field Sha256 and prerequisite
+            Prereq.Sha256): the file only runs if its hash matches; without a hash the computed
+            one is shown. Console: paste it or [C] download and compute (add / edit [8], [9]
+            uninstall match); Web UI: fields + "Compute"; AI: add_app / edit_app sha256,
+            uninstall_match, prereq_sha256. Synced and exported in the JSON; an older catalog
+            without them never blanks the local values.
     CHANGELOG v4.14.13:
       NEW   PROGRESS AND STATUS for long work (Module 5: Show-Progress, Show-BusyTick, Invoke-Busy,
             Invoke-AppBatch, Format-Elapsed). Console: PowerShell progress bar plus a one-line
@@ -453,7 +468,7 @@ try {
 try { $Host.UI.RawUI.BackgroundColor = "Black" } catch {}
 Clear-Host
 
-$SCRIPT_VERSION    = "4.14.13"
+$SCRIPT_VERSION    = "4.14.14"
 $script:CliArgs    = @($args)                # command line (-UI -Port N -Lan -NoBrowser -UISelfTest), read by Module 16
 $ScriptPath        = $PSCommandPath          # Path to this script (for self-modification)
 $script:AppsConfig = @()                     # App database (in memory)
@@ -1042,13 +1057,28 @@ function ConvertTo-CanonicalPrereq {
     $t  = if ($p.Type) { ConvertTo-SafeText $p.Type 20 } else { "Winget" }
     $id = ConvertTo-SafeText $p.ID 1000
     $pr = ConvertTo-SafeText $p.Params 500
+    $sh = ConvertTo-Sha256Text $p.Sha256
 
     if ([string]::IsNullOrWhiteSpace($id) -or $t -eq "None") {
         return @{ Type = "None"; ID = ""; Params = "" }
     }
     $known = @("Winget", "Download", "Script") | Where-Object { $_ -eq $t } | Select-Object -First 1
     if ($known) { $t = $known }
-    return @{ Type = $t; ID = $id; Params = $pr }
+    $o = @{ Type = $t; ID = $id; Params = $pr }
+    if ($sh -and $t -eq "Download") { $o.Sha256 = $sh }
+    return $o
+}
+
+# Normalizes a SHA-256 written by hand or pasted from a vendor page ("SHA256: AB CD...",
+# "sha256:abcd..."): lowercase hex without spaces. Anything that is not 64 hex chars is
+# returned as typed (trimmed) so Test-AppEntry can reject it with a clear message.
+function ConvertTo-Sha256Text {
+    param([object]$Value)
+    $s = ConvertTo-SafeText $Value 200
+    if (-not $s) { return "" }
+    $h = ($s -replace '(?i)^\s*sha-?256\s*[:=]?\s*', '' -replace '[\s:]', '').ToLowerInvariant()
+    if ($h -match '^[0-9a-f]{64}$') { return $h }
+    return $s
 }
 
 # Normalizes an app entry (accepts English or legacy Spanish keys) -> canonical hashtable.
@@ -1078,6 +1108,8 @@ function ConvertTo-CanonicalApp {
         Params      = ConvertTo-SafeText $a.Params 500
         Prereq      = ConvertTo-CanonicalPrereq -p $a.Prereq
         Description = ConvertTo-SafeText $desc 300
+        Sha256      = ConvertTo-Sha256Text $a.Sha256
+        UninstallMatch = ConvertTo-SafeText $a.UninstallMatch 200
     }
 }
 
@@ -1102,12 +1134,14 @@ function Test-AppEntry {
     if ($VALID_APP_TYPES -notcontains $App.Type) { return "unknown install type '$($App.Type)'" }
     $err = Test-InstallTarget -Type $App.Type -ID $App.ID
     if ($err) { return $err }
+    if ("$($App.Sha256)" -and "$($App.Sha256)" -notmatch '^[0-9a-f]{64}$') { return "SHA-256 must be 64 hexadecimal characters" }
 
     $pt = "$($App.Prereq.Type)"
     if ($pt -ne "None") {
         if (@("Winget", "Download", "Script") -notcontains $pt) { return "prerequisite: unknown type '$pt'" }
         $err = Test-InstallTarget -Type $pt -ID $App.Prereq.ID
         if ($err) { return "prerequisite: $err" }
+        if ("$($App.Prereq.Sha256)" -and "$($App.Prereq.Sha256)" -notmatch '^[0-9a-f]{64}$') { return "prerequisite: SHA-256 must be 64 hexadecimal characters" }
     }
     return $null
 }
@@ -1142,6 +1176,15 @@ function Convert-RawAppList {
     return @{ Valid = $valid; Invalid = $invalid; Duplicates = $dups }
 }
 
+# Copy of a prerequisite hashtable (Sha256 only when set).
+function Copy-Prereq {
+    param([object]$p)
+    if (-not $p) { return @{ Type = "None"; ID = ""; Params = "" } }
+    $o = @{ Type = "$($p.Type)"; ID = "$($p.ID)"; Params = "$($p.Params)" }
+    if ("$($p.Sha256)") { $o.Sha256 = "$($p.Sha256)" }
+    return $o
+}
+
 # Deep copy of a canonical app (Prereq is a nested hashtable: hashtables are by-reference,
 # so a shallow copy would silently share it with the original).
 function Copy-App {
@@ -1153,8 +1196,10 @@ function Copy-App {
         Type     = "$($a.Type)"
         Category = "$($a.Category)"
         Params   = "$($a.Params)"
-        Prereq   = @{ Type = "$($pr.Type)"; ID = "$($pr.ID)"; Params = "$($pr.Params)" }
+        Prereq   = (Copy-Prereq $pr)
         Description = "$($a.Description)"
+        Sha256   = "$($a.Sha256)"
+        UninstallMatch = "$($a.UninstallMatch)"
     }
 }
 
@@ -1168,8 +1213,10 @@ function ConvertTo-ExportApp {
         Type     = $c.Type
         Category = $c.Category
         Params   = $c.Params
-        Prereq   = [ordered]@{ Type = $c.Prereq.Type; ID = $c.Prereq.ID; Params = $c.Prereq.Params }
+        Prereq   = $(if ($c.Prereq.Sha256) { [ordered]@{ Type = $c.Prereq.Type; ID = $c.Prereq.ID; Params = $c.Prereq.Params; Sha256 = $c.Prereq.Sha256 } } else { [ordered]@{ Type = $c.Prereq.Type; ID = $c.Prereq.ID; Params = $c.Prereq.Params } })
         Description = $c.Description
+        Sha256   = $c.Sha256
+        UninstallMatch = $c.UninstallMatch
     }
 }
 
@@ -1328,14 +1375,15 @@ function ConvertTo-PrereqLiteral {
     if (-not $p -or $p.Type -eq "None" -or [string]::IsNullOrWhiteSpace("$($p.ID)")) {
         return "@{Type='None'; ID=''; Params=''}"
     }
-    return "@{Type=$(ConvertTo-PsLiteral $p.Type); ID=$(ConvertTo-PsLiteral $p.ID); Params=$(ConvertTo-PsLiteral $p.Params)}"
+    $sh = if ("$($p.Sha256)") { "; Sha256=$(ConvertTo-PsLiteral $p.Sha256)" } else { "" }
+    return "@{Type=$(ConvertTo-PsLiteral $p.Type); ID=$(ConvertTo-PsLiteral $p.ID); Params=$(ConvertTo-PsLiteral $p.Params)$sh}"
 }
 
 # Serializes one canonical app as a one-line hashtable literal.
 function ConvertTo-AppLiteral {
     param([object]$a)
     $cat = if ($a.Category) { $a.Category } else { "General" }
-    return "@{Name=$(ConvertTo-PsLiteral $a.Name); ID=$(ConvertTo-PsLiteral $a.ID); Type=$(ConvertTo-PsLiteral $a.Type); Category=$(ConvertTo-PsLiteral $cat); Params=$(ConvertTo-PsLiteral $a.Params); Prereq=$(ConvertTo-PrereqLiteral -p $a.Prereq); Description=$(ConvertTo-PsLiteral $a.Description)}"
+    return "@{Name=$(ConvertTo-PsLiteral $a.Name); ID=$(ConvertTo-PsLiteral $a.ID); Type=$(ConvertTo-PsLiteral $a.Type); Category=$(ConvertTo-PsLiteral $cat); Params=$(ConvertTo-PsLiteral $a.Params); Prereq=$(ConvertTo-PrereqLiteral -p $a.Prereq); Description=$(ConvertTo-PsLiteral $a.Description)$(if ("$($a.Sha256)") { "; Sha256=" + (ConvertTo-PsLiteral $a.Sha256) })$(if ("$($a.UninstallMatch)") { "; UninstallMatch=" + (ConvertTo-PsLiteral $a.UninstallMatch) })}"
 }
 
 # Rewrites ONE marker-delimited data block of this very script.
@@ -2209,12 +2257,27 @@ function Get-InstallerKind {
 # For .msi: if Params has no /qn|/qb|/quiet|/passive, "/qn /norestart" is added in front,
 # so Params may hold only MSI properties (e.g. INSTALLDIR="C:\Apps\X").
 function Invoke-DownloadedInstaller {
-    param([string]$Url, [string]$Params = "")
+    param([string]$Url, [string]$Params = "", [string]$Sha256 = "")
     $kind = Get-InstallerKind $Url
     $ext  = if ($kind -eq "exe") { ".exe" } else { [System.IO.Path]::GetExtension(([Uri]$Url).AbsolutePath).ToLowerInvariant() }
     $tmp  = Join-Path $env:TEMP ("ittoolbox_inst_{0}{1}" -f ([System.IO.Path]::GetRandomFileName() -replace '\.', ''), $ext)
     if (-not (Download-File -Url $Url -Destination $tmp)) { return $false }
     try {
+        # Integrity: with a SHA-256 in the catalog the installer only runs if it matches.
+        $want = ("$Sha256" -replace '\s', '').ToLowerInvariant()
+        $got  = (Get-FileHash -LiteralPath $tmp -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($want) {
+            if ($got -ne $want) {
+                Show-Message "SHA-256 MISMATCH - verification failed, the installer was NOT run." "Error"
+                Write-Host "    expected: $want" -ForegroundColor Red
+                Write-Host "    got     : $got" -ForegroundColor Red
+                Write-Host "    The file changed (new version) or was tampered with. Verify it and update the hash in the catalog." -ForegroundColor Yellow
+                return $false
+            }
+            Write-Host "    SHA-256 verified." -ForegroundColor Green
+        } else {
+            Write-Host "    SHA-256 (not verified, no hash in the catalog): $got" -ForegroundColor DarkGray
+        }
         switch ($kind) {
             "msi" {
                 $a  = if ($Params -match '(?i)(^|\s)/(qn|qb|quiet|passive)') { $Params } else { "/qn /norestart $Params".Trim() }
@@ -2352,6 +2415,14 @@ function Invoke-WingetUpgradeAll {
     }
 }
 
+# Extra winget arguments for a catalog type: MSStore apps are pinned to the msstore source.
+# Winget apps keep the default sources (private / company winget sources keep working).
+function Get-WingetSourceArgs {
+    param([string]$Type)
+    if ($Type -eq 'MSStore') { return @('--source', 'msstore') }
+    return @()
+}
+
 # Installs a prerequisite, which may itself be a Winget package, a downloadable
 # installer, or a remote script. $Prereq is a canonical hashtable {Type, ID, Params}
 # as produced by ConvertTo-CanonicalPrereq. Does nothing if Type is "None".
@@ -2366,11 +2437,11 @@ function Install-Prerequisite {
 
     switch ($Prereq.Type) {
         "Winget" {
-            winget install --id $Prereq.ID --silent `
+            winget install --id $Prereq.ID --exact --silent `
                 --accept-source-agreements --accept-package-agreements 2>&1 | Out-Null
         }
         "Download" {
-            [void](Invoke-DownloadedInstaller -Url $Prereq.ID -Params $Prereq.Params)
+            [void](Invoke-DownloadedInstaller -Url $Prereq.ID -Params $Prereq.Params -Sha256 "$($Prereq.Sha256)")
         }
         "Script" {
             Invoke-RemoteScript -Url $Prereq.ID -Arguments $Prereq.Params | Out-Null
@@ -2393,7 +2464,7 @@ function Install-App {
     if ($App.Type -eq "Download") {
         # Direct download: .exe / .msi / .msix chosen by the URL extension
         Write-Host "    Running silent installer ($(Get-InstallerKind $App.ID))..." -ForegroundColor Cyan
-        if (Invoke-DownloadedInstaller -Url $App.ID -Params $App.Params) {
+        if (Invoke-DownloadedInstaller -Url $App.ID -Params $App.Params -Sha256 "$($App.Sha256)") {
             Show-Message "Installed successfully: $($App.Name)" "Success"
         }
     }
@@ -2405,8 +2476,10 @@ function Install-App {
         }
     }
     else {
-        # Installation via Winget (also covers MSStore)
-        winget install --id $App.ID --silent `
+        # Installation via Winget (also covers MSStore). --exact: never a "closest match" package;
+        # MSStore apps are pinned to the msstore source.
+        $srcArgs = @(Get-WingetSourceArgs -Type $App.Type)
+        winget install --id $App.ID --exact @srcArgs --silent `
             --accept-source-agreements --accept-package-agreements --include-unknown
 
         if ($LASTEXITCODE -eq 0) {
@@ -2430,15 +2503,39 @@ function Uninstall-App {
     Write-Host " >> Uninstalling: $($App.Name)" -ForegroundColor Red
 
     if ($App.Type -eq "Download") {
-        # Search the Windows registry (32/64-bit + current user)
+        # Find the uninstaller in the Windows registry (32/64-bit + current user). Order of trust:
+        #  1. UninstallMatch = MSI ProductCode {GUID}  -> msiexec /x {GUID} /qn (exact, safest)
+        #  2. UninstallMatch = exact DisplayName (wildcards * ? allowed)
+        #  3. no UninstallMatch -> DisplayName containing the app name; if several programs
+        #     match, the user picks one (never "the first one" silently).
+        $um = "$($App.UninstallMatch)".Trim()
+        if ($um -match '^\{[0-9A-Fa-f\-]{36}\}$') {
+            Write-Host "    Running: msiexec /x $um /qn /norestart" -ForegroundColor DarkGray
+            $rc = (Start-Process -FilePath msiexec.exe -ArgumentList "/x $um /qn /norestart" -Wait -PassThru).ExitCode
+            if (@(0, 3010, 1641) -contains $rc) { Show-Message "Uninstalled: $($App.Name)" "Success" }
+            elseif ($rc -eq 1605) { Show-Message "Not found in Windows registry (ProductCode $um): $($App.Name)" "Warning" }
+            else { Show-Message "Completed with exit code $rc : $($App.Name)" "Warning" }
+            return
+        }
         $regPaths = @(
             "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*",
             "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*",
             "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*"
         )
-        $entry = Get-ItemProperty $regPaths -ErrorAction SilentlyContinue |
-                 Where-Object { $_.DisplayName -like "*$($App.Name)*" } |
-                 Select-Object -First 1
+        $all = @(Get-ItemProperty $regPaths -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -and ($_.UninstallString -or $_.QuietUninstallString) })
+        $cands = if ($um) { @($all | Where-Object { $_.DisplayName -like $um }) }
+                 else     { @($all | Where-Object { $_.DisplayName -like "*$($App.Name)*" }) }
+        $cands = @($cands | Sort-Object DisplayName -Unique)
+        $entry = $null
+        if ($cands.Count -eq 1) { $entry = $cands[0] }
+        elseif ($cands.Count -gt 1) {
+            Write-Host "    Several installed programs match '$(if ($um) { $um } else { $App.Name })':" -ForegroundColor Yellow
+            for ($k = 0; $k -lt $cands.Count; $k++) { Write-Host ("      [{0}] {1}  {2}" -f ($k + 1), $cands[$k].DisplayName, $cands[$k].DisplayVersion) -ForegroundColor White }
+            Write-Host "    Tip: set 'Uninstall match' in the app (exact name or MSI ProductCode) to skip this question." -ForegroundColor DarkGray
+            $pick = (Read-Host "    Number to uninstall (ENTER = cancel)").Trim()
+            if ($pick -match '^\d+$' -and [int]$pick -ge 1 -and [int]$pick -le $cands.Count) { $entry = $cands[[int]$pick - 1] }
+            else { Show-Message "Uninstall cancelled: $($App.Name)" "Warning"; return }
+        }
 
         if ($entry) {
             # Prefer QuietUninstallString when available
@@ -2451,6 +2548,7 @@ function Uninstall-App {
                 $cmd = ($cmd -replace '(?i)/I\s*\{', '/X{') + ' /qn /norestart'
             }
             if ($cmd) {
+                Write-Host "    Uninstalling: $($entry.DisplayName)" -ForegroundColor Cyan
                 Write-Host "    Running: $cmd" -ForegroundColor DarkGray
                 cmd /c $cmd
                 Show-Message "Uninstalled: $($App.Name)" "Success"
@@ -2464,7 +2562,8 @@ function Uninstall-App {
         }
     }
     else {
-        winget uninstall --id $App.ID --silent --accept-source-agreements
+        $srcArgs = @(Get-WingetSourceArgs -Type $App.Type)
+        winget uninstall --id $App.ID --exact @srcArgs --silent --accept-source-agreements
 
         if ($LASTEXITCODE -eq 0) {
             Show-Message "Uninstalled: $($App.Name)" "Success"
@@ -2740,6 +2839,10 @@ function Show-ViewAppDetails {
                 Write-Host "  Type        : $($a.Type)"     -ForegroundColor White
                 Write-Host "  Parameters  : $(if($a.Params)  {$a.Params}  else{'(none)'})" -ForegroundColor Gray
                 Write-Host "  Prerequisite: $(if($a.Prereq -and $a.Prereq.Type -ne 'None'){"[$($a.Prereq.Type)] $($a.Prereq.ID)"} else {'(none)'})" -ForegroundColor Gray
+                if ($a.Type -eq 'Download') {
+                    Write-Host "  SHA-256     : $(if($a.Sha256) {$a.Sha256} else{'(not verified)'})" -ForegroundColor Gray
+                    Write-Host "  Uninstall   : $(if($a.UninstallMatch) {$a.UninstallMatch} else{'(by name)'})" -ForegroundColor Gray
+                }
                 Wait-KeyPress
             }
         }
@@ -2826,7 +2929,10 @@ function Read-PrereqDefinition {
                 return @{ Type = "None"; ID = ""; Params = "" }
             }
             $prm = Select-InstallerParamsTemplate
-            return @{ Type = "Download"; ID = $id; Params = $prm }
+            $o = @{ Type = "Download"; ID = $id; Params = $prm }
+            $sh = Read-Sha256 -Url $id
+            if ($sh) { $o.Sha256 = $sh }
+            return $o
         }
         "3" {
             $id = (Read-Host " Script URL (must start with https://)").Trim()
@@ -2846,6 +2952,41 @@ function Read-PrereqDefinition {
             return @{ Type = "Script"; ID = $id; Params = $sArgs }
         }
         default { return @{ Type = "None"; ID = ""; Params = "" } }
+    }
+}
+
+# -----------------------------------------------------------------------------
+# Asks for the optional SHA-256 of a downloaded installer. The user can paste it from
+# the vendor's page, type C to download the file now and compute it, or leave it empty.
+# Returns "" or 64 lowercase hex characters.
+# -----------------------------------------------------------------------------
+function Get-UrlSha256 {
+    param([string]$Url)
+    $tmp = Join-Path $env:TEMP ("ittoolbox_hash_{0}.bin" -f ([System.IO.Path]::GetRandomFileName() -replace '\.', ''))
+    try {
+        if (-not (Download-File -Url $Url -Destination $tmp)) { return "" }
+        return (Get-FileHash -LiteralPath $tmp -Algorithm SHA256).Hash.ToLowerInvariant()
+    } catch { return "" } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+}
+function Read-Sha256 {
+    param([string]$Url, [string]$Current = "")
+    Write-Host ""
+    Write-Host " SHA-256 OF THE INSTALLER (optional, recommended)" -ForegroundColor Yellow
+    Write-Host "   With a hash the installer only runs if the downloaded file matches it." -ForegroundColor Gray
+    Write-Host "   Paste the vendor's SHA-256, type C to download the file now and compute it," -ForegroundColor Gray
+    Write-Host "   '-' to clear it, or ENTER for none / no change." -ForegroundColor Gray
+    while ($true) {
+        $v = (Read-Host " SHA-256 [C = compute]").Trim()
+        if (-not $v) { return $Current }
+        if ($v -eq '-') { return "" }
+        if ($v.ToUpper() -eq 'C') {
+            $h = Get-UrlSha256 -Url $Url
+            if ($h) { Write-Host "   Computed: $h" -ForegroundColor Green; Write-Host "   Check it against the vendor's published hash if there is one." -ForegroundColor DarkGray; return $h }
+            Show-Message "Could not download the file to compute its hash." "Error"; continue
+        }
+        $h = ConvertTo-Sha256Text $v
+        if ($h -match '^[0-9a-f]{64}$') { return $h }
+        Show-Message "A SHA-256 has 64 hexadecimal characters." "Error"
     }
 }
 
@@ -3079,11 +3220,13 @@ function Show-AddAppManual {
     if (-not $cat) { Show-Message "Operation cancelled." "Warning"; return }
 
     $prm = Select-InstallerParamsTemplate
+    $sha = Read-Sha256 -Url $id
     $pre = Read-PrereqDefinition
     $dsc = Read-AppDescription
 
     $script:AppsConfig += @{
         Description = $dsc
+        Sha256   = $sha
         Name     = $name
         ID       = $id
         Type     = "Download"
@@ -3134,7 +3277,9 @@ function Show-EditAppMenu {
         Write-Host "  [5] Parameters  : $(if($app.Params) {$app.Params} else{'(none)'})" -ForegroundColor Gray
         Write-Host "  [6] Prerequisite: $(if($app.Prereq -and $app.Prereq.Type -ne 'None'){"[$($app.Prereq.Type)] $($app.Prereq.ID)"} else {'(none)'})" -ForegroundColor Gray
         Write-Host "  [7] Description : $(if($app.Description) {$app.Description} else{'(none)'})" -ForegroundColor Gray
-        Show-PageFooter "[1-7] Edit field`n[G] Save changes`n[V] Cancel without saving"
+        Write-Host "  [8] SHA-256     : $(if($app.Sha256) {$app.Sha256} else{'(none - Download installers only)'})" -ForegroundColor Gray
+        Write-Host "  [9] Uninstall match: $(if($app.UninstallMatch) {$app.UninstallMatch} else{'(by name - exact name or MSI {ProductCode})'})" -ForegroundColor Gray
+        Show-PageFooter "[1-9] Edit field`n[G] Save changes`n[V] Cancel without saving"
 
         switch ((Read-Host).Trim().ToUpper()) {
             "1" {
@@ -3172,6 +3317,15 @@ function Show-EditAppMenu {
                 $v = (Read-Host " Description (use `"-`" to clear)").Trim()
                 if ($v -eq "-") { $app.Description = "" } elseif ($v) { $app.Description = ConvertTo-SafeText $v 300 }
             }
+            "8" {
+                if ($app.Type -ne 'Download') { Show-Message "The SHA-256 applies to Download installers only." "Info"; Wait-KeyPress }
+                else { $app.Sha256 = Read-Sha256 -Url $app.ID -Current $app.Sha256 }
+            }
+            "9" {
+                Write-Host "  Exact name as shown in Apps and Features (wildcards * ? allowed) or the MSI ProductCode {GUID}." -ForegroundColor DarkGray
+                $v = (Read-Host " Uninstall match (use `"-`" to clear)").Trim()
+                if ($v -eq "-") { $app.UninstallMatch = "" } elseif ($v) { $app.UninstallMatch = ConvertTo-SafeText $v 200 }
+            }
             "G" {
                 # -- validate before touching the database ---------------------------------
                 if ([string]::IsNullOrWhiteSpace($app.Name)) {
@@ -3203,8 +3357,10 @@ function Show-EditAppMenu {
                 $orig.ID       = $app.ID
                 $orig.Type     = $app.Type
                 $orig.Params   = $app.Params
-                $orig.Prereq   = @{ Type = $app.Prereq.Type; ID = $app.Prereq.ID; Params = $app.Prereq.Params }
+                $orig.Prereq   = (Copy-Prereq $app.Prereq)
                 $orig.Description = $app.Description
+                $orig.Sha256   = $app.Sha256
+                $orig.UninstallMatch = $app.UninstallMatch
 
                 if (Save-AppsToScript) {
                     Show-Message "App '$($orig.Name)' saved successfully." "Success"
@@ -4041,7 +4197,10 @@ function Get-AppDiff {
     if ("$($Remote.Description)" -and ("$($Local.Description)" -cne "$($Remote.Description)")) { $d += "description" }
     if (($Local.Prereq.Type   -cne $Remote.Prereq.Type) -or
         ($Local.Prereq.ID     -cne $Remote.Prereq.ID)   -or
-        ($Local.Prereq.Params -cne $Remote.Prereq.Params)) { $d += "prerequisite" }
+        ($Local.Prereq.Params -cne $Remote.Prereq.Params) -or
+        ("$($Local.Prereq.Sha256)" -cne "$($Remote.Prereq.Sha256)")) { $d += "prerequisite" }
+    if ("$($Remote.Sha256)" -and ("$($Local.Sha256)" -cne "$($Remote.Sha256)")) { $d += "SHA-256" }
+    if ("$($Remote.UninstallMatch)" -and ("$($Local.UninstallMatch)" -cne "$($Remote.UninstallMatch)")) { $d += "uninstall match" }
     return @($d)
 }
 
@@ -4196,8 +4355,10 @@ function Invoke-CatalogApply {
         $t = $u.Local            # reference to the entry inside $script:AppsConfig
         $r = $u.Remote
         $t.Name = $r.Name; $t.Category = $r.Category; $t.Type = $r.Type; $t.Params = $r.Params
-        $t.Prereq = @{ Type = $r.Prereq.Type; ID = $r.Prereq.ID; Params = $r.Prereq.Params }
+        $t.Prereq = (Copy-Prereq $r.Prereq)
         if ("$($r.Description)") { $t.Description = "$($r.Description)" }
+        if ("$($r.Sha256)") { $t.Sha256 = "$($r.Sha256)" }
+        if ("$($r.UninstallMatch)") { $t.UninstallMatch = "$($r.UninstallMatch)" }
     }
 
     if (@($Act.DeleteApps).Count -gt 0) {
@@ -5162,7 +5323,7 @@ function Invoke-LibraryScript {
     if (-not $exe -and $Engine -eq "7") {
         Show-Message "PowerShell 7 is not installed." "Warning"
         if ((Read-Host " Install it now with Winget? Type YES").Trim().ToUpper() -eq "YES") {
-            winget install --id Microsoft.PowerShell --silent --accept-source-agreements --accept-package-agreements
+            winget install --id Microsoft.PowerShell --exact --silent --accept-source-agreements --accept-package-agreements
             $exe = Resolve-PsExe "7"
         }
     }
@@ -12531,6 +12692,35 @@ Starting the web interface ||| Iniciando la interfaz web
 Preparing the actions ||| Preparando las acciones
 Building the page state ||| Construyendo el estado de la pagina
 Starting the local server ||| Iniciando el servidor local
+SHA-256 MISMATCH - verification failed, the installer was NOT run. ||| SHA-256 NO COINCIDE - verificacion fallida, el instalador NO se ha ejecutado.
+expected: {0} ||| esperado: {0}
+got     : {0} ||| obtenido: {0}
+The file changed (new version) or was tampered with. Verify it and update the hash in the catalog. ||| El archivo ha cambiado (version nueva) o ha sido manipulado. Verificalo y actualiza el hash en el catalogo.
+SHA-256 verified. ||| SHA-256 verificado.
+SHA-256 (not verified, no hash in the catalog): {0} ||| SHA-256 (sin verificar, no hay hash en el catalogo): {0}
+Several installed programs match '{0}': ||| Varios programas instalados coinciden con '{0}':
+Tip: set 'Uninstall match' in the app (exact name or MSI ProductCode) to skip this question. ||| Consejo: rellena 'Uninstall match' en la app (nombre exacto o ProductCode MSI) para no ver esta pregunta.
+Number to uninstall (ENTER = cancel) ||| Numero a desinstalar (ENTER = cancelar)
+Uninstall cancelled: {0} ||| Desinstalacion cancelada: {0}
+Uninstalling: {0} ||| Desinstalando: {0}
+Not found in Windows registry (ProductCode {0}): {1} ||| No encontrada en el registro de Windows (ProductCode {0}): {1}
+SHA-256 OF THE INSTALLER (optional, recommended) ||| SHA-256 DEL INSTALADOR (opcional, recomendado)
+With a hash the installer only runs if the downloaded file matches it. ||| Con hash, el instalador solo se ejecuta si el archivo descargado coincide.
+Paste the vendor's SHA-256, type C to download the file now and compute it, ||| Pega el SHA-256 del fabricante, escribe C para descargar el archivo y calcularlo,
+'-' to clear it, or ENTER for none / no change. ||| '-' para vaciarlo, o ENTER para ninguno / sin cambios.
+SHA-256 [C = compute] ||| SHA-256 [C = calcular]
+Computed: {0} ||| Calculado: {0}
+Check it against the vendor's published hash if there is one. ||| Comprueba que coincide con el hash publicado por el fabricante, si lo hay.
+Could not download the file to compute its hash. ||| No se pudo descargar el archivo para calcular su hash.
+A SHA-256 has 64 hexadecimal characters. ||| Un SHA-256 tiene 64 caracteres hexadecimales.
+SHA-256     : {0} ||| SHA-256     : {0}
+Uninstall   : {0} ||| Desinstalar : {0}
+[8] SHA-256     : {0} ||| [8] SHA-256     : {0}
+[9] Uninstall match: {0} ||| [9] Coincidencia desinstalar: {0}
+[1-9] Edit field ||| [1-9] Editar campo
+The SHA-256 applies to Download installers only. ||| El SHA-256 solo se aplica a instaladores Download.
+Exact name as shown in Apps and Features (wildcards * ? allowed) or the MSI ProductCode {GUID}. ||| Nombre exacto como aparece en Aplicaciones (comodines * ? permitidos) o el ProductCode MSI {GUID}.
+Uninstall match (use "-" to clear) ||| Coincidencia para desinstalar (usa "-" para vaciar)
 '@; 'en-US' = @'
 Usando el proveedor de IA activo '{0}': {1} ||| Using the active AI provider '{0}': {1}
 (sin salida) ||| (no output)
@@ -14233,6 +14423,7 @@ function AI-PrereqFrom($a, [bool]$ParamsDecided) {
         $x = $r.Apps[0]
         if (@('Winget', 'Download', 'Script') -notcontains $x.Type) { $res.Error = "prerequisite: an app of type $($x.Type) cannot be a prerequisite (only Winget, Download or Script)."; return $res }
         $res.Prereq = @{ Type = $x.Type; ID = $x.ID; Params = [string]$x.Params }; $res.Set = $true
+        if ($x.Type -eq 'Download' -and "$($x.Sha256)") { $res.Prereq.Sha256 = "$($x.Sha256)" }
         return $res
     }
     $t = ''
@@ -14251,6 +14442,10 @@ function AI-PrereqFrom($a, [bool]$ParamsDecided) {
         $res.Needs += "Prerequisite [Download]: silent installer arguments of the prerequisite (or 'none' = default). $($script:AI_ArgHints)"
     }
     $res.Prereq = @{ Type = $t; ID = $id; Params = $pp }
+    if ($t -eq 'Download' -and (AI-Has $a 'prereq_sha256')) {
+        $ps = ConvertTo-Sha256Text $a.prereq_sha256
+        if ($ps -and -not (AI-IsNone $ps)) { if ($ps -notmatch '^[0-9a-f]{64}$') { $res.Error = 'prerequisite: SHA-256 must be 64 hexadecimal characters.'; return $res }; $res.Prereq.Sha256 = $ps }
+    }
     return $res
 }
 
@@ -14258,7 +14453,11 @@ function AI-DescribeApp($x) {
     $l = @("Name: $($x.Name)")
     if ($x.Description) { $l += "Description: $($x.Description)" }
     $l += @("Type: $($x.Type)   ID/URL: $($x.ID)", "Category: $($x.Category)", "Arguments: $(if ($x.Params) { $x.Params } else { '(none / default)' })")
-    if ($x.Prereq.Type -ne 'None') { $l += "Prerequisite: [$($x.Prereq.Type)] $($x.Prereq.ID)$(if ($x.Prereq.Params) { '  args: ' + $x.Prereq.Params })" } else { $l += 'Prerequisite: (none)' }
+    if ($x.Prereq.Type -ne 'None') { $l += "Prerequisite: [$($x.Prereq.Type)] $($x.Prereq.ID)$(if ($x.Prereq.Params) { '  args: ' + $x.Prereq.Params })$(if ($x.Prereq.Sha256) { '  SHA-256: ' + $x.Prereq.Sha256 })" } else { $l += 'Prerequisite: (none)' }
+    if ($x.Type -eq 'Download') {
+        $l += "SHA-256: $(if ($x.Sha256) { $x.Sha256 } else { '(not verified)' })"
+        if ($x.UninstallMatch) { $l += "Uninstall match: $($x.UninstallMatch)" }
+    }
     return $l
 }
 
@@ -14306,6 +14505,9 @@ function AI-BuildActionsExtra {
         prereq_type = (AI-PE 'Prerequisite type' @('None', 'Winget', 'Download', 'Script')); prereq_id = (AI-PS 'Prerequisite winget ID / URL'); prereq_params = (AI-PS 'Prerequisite arguments')
         destination = (AI-PE 'catalog = save in the catalog (script); install = only install now without saving; both = both' @('catalog', 'install', 'both'))
         description = (AI-PS 'Optional one-line description: what the app does / what it is for (English unless the user says otherwise)')
+        sha256 = (AI-PS 'Optional SHA-256 of the Download installer (the installer only runs if it matches)')
+        uninstall_match = (AI-PS 'Optional for Download apps: exact name in Apps and Features or MSI {ProductCode}, used to uninstall')
+        prereq_sha256 = (AI-PS 'Optional SHA-256 of a Download prerequisite')
     }) @() {
         param($a, $ctx)
         $app = $ctx.App; $out = @()
@@ -14370,7 +14572,11 @@ function AI-BuildActionsExtra {
         if (@('catalog', 'install', 'both') -notcontains $dest) { return @{ Error = "invalid destination '$dest'." } }
         $dsc = if (AI-Has $a 'description') { ConvertTo-SafeText $a.description 300 } else { '' }
         if (AI-IsNone $dsc) { $dsc = '' }
-        $app = @{ Name = $name; ID = $id; Type = $type; Category = $cat; Params = $params; Prereq = $pr.Prereq; Description = $dsc }
+        $sha = if ($type -eq 'Download' -and (AI-Has $a 'sha256')) { ConvertTo-Sha256Text $a.sha256 } else { '' }
+        if (AI-IsNone $sha) { $sha = '' }
+        $umt = if ($type -eq 'Download' -and (AI-Has $a 'uninstall_match')) { ConvertTo-SafeText $a.uninstall_match 200 } else { '' }
+        if (AI-IsNone $umt) { $umt = '' }
+        $app = @{ Name = $name; ID = $id; Type = $type; Category = $cat; Params = $params; Prereq = $pr.Prereq; Description = $dsc; Sha256 = $sha; UninstallMatch = $umt }
         $e = Test-AppEntry -App $app; if ($e) { return @{ Error = $e } }
         if (($dest -ne 'install') -and (@($script:AppsConfig | Where-Object { $_.ID -ieq $id }).Count -gt 0)) { return @{ Error = "An app with that ID/URL already exists in the catalog. To change it use edit_app." } }
         $isNew = (@(Get-Categories) -notcontains $cat)
@@ -14384,6 +14590,8 @@ function AI-BuildActionsExtra {
     # ---------------- edit app (guided, any field) ----------------
     AI-Def 'edit_app' 'catalog' 'confirm' 'Edits ANY field of a catalog app: name, description, category, type, ID/URL, arguments and prerequisite.' ([ordered]@{
         description = (AI-PS 'New description: what the app does (use "-" to clear it)')
+        sha256 = (AI-PS 'New SHA-256 of the Download installer ("-" clears it)'); uninstall_match = (AI-PS 'New uninstall match: exact name or MSI {ProductCode} ("-" clears it)')
+        prereq_sha256 = (AI-PS 'SHA-256 of a Download prerequisite')
         name = (AI-PS 'App to edit'); new_name = (AI-PS 'New name'); category = (AI-PS 'New category')
         type = (AI-PE 'New type' @('Winget', 'MSStore', 'Download', 'Script')); id_or_url = (AI-PS 'New ID / URL')
         params = (AI-PS 'New arguments (use "-" to clear them)')
@@ -14395,6 +14603,7 @@ function AI-BuildActionsExtra {
         if ($c.Type -eq 'Script' -and ($c.ID -ne $x.ID) -and -not (Confirm-RemoteScriptTrust -Url $c.ID)) { return 'CANCELLED: the remote script was not approved.' }
         if ($c.Prereq.Type -eq 'Script' -and ($c.Prereq.ID -ne $x.Prereq.ID) -and -not (Confirm-RemoteScriptTrust -Url $c.Prereq.ID)) { return 'CANCELLED: the prerequisite script was not approved.' }
         $x.Name = $c.Name; $x.ID = $c.ID; $x.Type = $c.Type; $x.Category = $c.Category; $x.Params = $c.Params; $x.Prereq = $c.Prereq; $x.Description = $c.Description
+        $x.Sha256 = $c.Sha256; $x.UninstallMatch = $c.UninstallMatch
         if (Save-AppsToScript) { return "App updated: $($x.Name)" }
         return 'Changed in memory, but saving failed.'
     } {
@@ -14402,13 +14611,15 @@ function AI-BuildActionsExtra {
         $r = AI-ResolveApps @($a.name)
         if ($r.Problems.Count -gt 0) { return @{ Error = ($r.Problems -join ' ') } }
         $x = $r.Apps[0]
-        $changeKeys = @('new_name', 'description', 'category', 'type', 'id_or_url', 'params', 'prereq_app', 'prereq_type', 'prereq_id', 'prereq_params')
+        $changeKeys = @('new_name', 'description', 'sha256', 'uninstall_match', 'category', 'type', 'id_or_url', 'params', 'prereq_app', 'prereq_type', 'prereq_id', 'prereq_params', 'prereq_sha256')
         if (-not (@($changeKeys | Where-Object { AI-Has $a $_ }).Count)) {
             return @{ Needs = @("What do you want to change in '$($x.Name)'? Fields: name, description, category, type, ID/URL, arguments, prerequisite.") + @(AI-DescribeApp $x | ForEach-Object { 'Current - ' + $_ }) }
         }
         $c = Copy-App $x
         if (AI-Has $a 'new_name') { $c.Name = ConvertTo-SafeText $a.new_name 120 }
         if (AI-Has $a 'description') { $dv = ConvertTo-SafeText $a.description 300; $c.Description = $(if ($dv -eq '-') { '' } else { $dv }) }
+        if (AI-Has $a 'sha256') { $dv = ConvertTo-Sha256Text $a.sha256; $c.Sha256 = $(if ($dv -eq '-') { '' } else { $dv }) }
+        if (AI-Has $a 'uninstall_match') { $dv = ConvertTo-SafeText $a.uninstall_match 200; $c.UninstallMatch = $(if ($dv -eq '-') { '' } else { $dv }) }
         if (AI-Has $a 'category') { $c.Category = ConvertTo-SafeText $a.category 60 }
         if (AI-Has $a 'type') { $c.Type = [string]$a.type }
         if (AI-Has $a 'id_or_url') { $c.ID = ([string]$a.id_or_url).Trim(); if (-not (AI-Has $a 'type')) { $it = AI-InferType $c.ID; if ($it -and $it -ne $c.Type -and ($c.Type -ne 'MSStore' -or $it -ne 'Winget')) { $c.Type = $it } } }
@@ -14424,8 +14635,8 @@ function AI-BuildActionsExtra {
         if ($c.ID -ine $x.ID -and (@($script:AppsConfig | Where-Object { $_.ID -ieq $c.ID }).Count -gt 0)) { return @{ Error = 'Another app with that ID/URL already exists.' } }
         if ($c.Type -eq 'Winget' -and $c.ID -ne $x.ID) { $f = AI-VerifyWingetId $c.ID; if ($null -eq $f -or $f -eq '') { return @{ Error = "winget does not find the exact ID '$($c.ID)'." } } }
         $diff = @()
-        foreach ($k in 'Name', 'Type', 'ID', 'Category', 'Params', 'Description') { if ([string]$x[$k] -cne [string]$c[$k]) { $diff += "   $k : '$($x[$k])' -> '$($c[$k])'" } }
-        if (($x.Prereq.Type + '|' + $x.Prereq.ID + '|' + $x.Prereq.Params) -cne ($c.Prereq.Type + '|' + $c.Prereq.ID + '|' + $c.Prereq.Params)) {
+        foreach ($k in 'Name', 'Type', 'ID', 'Category', 'Params', 'Description', 'Sha256', 'UninstallMatch') { if ([string]$x[$k] -cne [string]$c[$k]) { $diff += "   $k : '$($x[$k])' -> '$($c[$k])'" } }
+        if (($x.Prereq.Type + '|' + $x.Prereq.ID + '|' + $x.Prereq.Params + '|' + $x.Prereq.Sha256) -cne ($c.Prereq.Type + '|' + $c.Prereq.ID + '|' + $c.Prereq.Params + '|' + $c.Prereq.Sha256)) {
             $diff += "   Prerequisite: [$($x.Prereq.Type)] $($x.Prereq.ID) $($x.Prereq.Params) -> [$($c.Prereq.Type)] $($c.Prereq.ID) $($c.Prereq.Params)"
         }
         if ($diff.Count -eq 0) { return @{ Error = 'Those values are already the current ones: no changes.' } }
@@ -14865,7 +15076,7 @@ function AI-RegNames([string]$Name) {
 function AI-RunApp([string]$Verb, $App) {
     $global:LASTEXITCODE = 0
     $orig = $App
-    if ($Verb -eq 'uninstall' -and $App.Type -eq 'Download') {
+    if ($Verb -eq 'uninstall' -and $App.Type -eq 'Download' -and -not "$($App.UninstallMatch)") {
         $rn = AI-RegNames ([string]$App.Name)
         if (-not $rn.Exact -and $rn.Names.Count -gt 0) {
             $pick = $null
@@ -17310,8 +17521,9 @@ function UI-AppOut {
     $risk = ''; try { $risk = [string](Get-AppRiskTag $a) } catch { }
     return [ordered]@{
         Name = "$($a.Name)"; ID = "$($a.ID)"; Type = "$($a.Type)"; Category = "$($a.Category)"; Params = "$($a.Params)"
-        Prereq = [ordered]@{ Type = "$($pr.Type)"; ID = "$($pr.ID)"; Params = "$($pr.Params)" }
+        Prereq = [ordered]@{ Type = "$($pr.Type)"; ID = "$($pr.ID)"; Params = "$($pr.Params)"; Sha256 = "$($pr.Sha256)" }
         Description = "$($a.Description)"
+        Sha256 = "$($a.Sha256)"; UninstallMatch = "$($a.UninstallMatch)"
         Risk = $risk
     }
 }
@@ -17821,6 +18033,14 @@ function UI-BuildOps {
         if (-not $q) { throw 'Type a search term.' }
         UI-Result @(Search-Winget -SearchTerm $q | ForEach-Object { @{ Name = [string]$_.Name; ID = [string]$_.ID; Source = [string]$_.Source; Desc = [string]$_.Desc } })
     }
+    UI-Op 'download.sha256' $true $false 'Compute SHA-256' {
+        param($a)
+        $u = UI-Str $a.url 1000
+        if ($u -notmatch '^https?://\S+$') { throw 'The URL must start with http:// or https://' }
+        $h = Get-UrlSha256 -Url $u
+        if (-not $h) { throw 'Could not download the file to compute its hash.' }
+        UI-Result $h
+    }
     UI-Op 'winget.verify' $true $false 'Verify ID' {
         param($a)
         $id = UI-Str $a.id 200
@@ -17846,8 +18066,9 @@ function UI-BuildOps {
         }
         if ($orig) {
             $orig.Name = $new.Name; $orig.Category = $new.Category; $orig.ID = $new.ID; $orig.Type = $new.Type; $orig.Params = $new.Params
-            $orig.Prereq = @{ Type = $new.Prereq.Type; ID = $new.Prereq.ID; Params = $new.Prereq.Params }
+            $orig.Prereq = (Copy-Prereq $new.Prereq)
             $orig.Description = $new.Description
+            $orig.Sha256 = $new.Sha256; $orig.UninstallMatch = $new.UninstallMatch
         } else { $script:AppsConfig += $new }
         UI-Saved (Save-AppsToScript) 'the apps'
         Show-Message "App '$($new.Name)' saved." 'Success'
@@ -19514,7 +19735,7 @@ var ES = {
   'Nothing pending.': 'Nada pendiente.', 'Name': 'Nombre', 'A task is already running': 'Ya hay una tarea en marcha', 'This action uses the same thing as that task (e.g. two installs or updates), so it cannot run at the same time. It was not started and nothing was sent to the running task.': 'Esta acci\u00f3n usa lo mismo que esa tarea (p. ej. dos instalaciones o actualizaciones), as\u00ed que no pueden ir a la vez. No se ha iniciado y no se ha enviado nada a la tarea en marcha.', 'Tasks': 'Tareas', 'Only one task can run at a time. The action you chose was not started and nothing was sent to the running task.': 'Solo puede ejecutarse una tarea a la vez. La acci\u00f3n elegida no se ha iniciado y no se ha enviado nada a la tarea en marcha.', 'Show the task': 'Ver la tarea', 'Stop it and continue': 'Detenerla y continuar', 'Stopping': 'Deteniendo', 'The task did not stop. Try again or use Cancel task.': 'La tarea no se detuvo. Int\u00e9ntalo de nuevo o usa Cancelar tarea.', 'App settings': 'Ajustes de la app', 'Web UI look, AI providers, NetAgent, sync, HTTP server, categories': 'Aspecto de la interfaz, proveedores IA, NetAgent, sync, servidor HTTP, categor\u00edas', 'Include the AI API keys in clear text (keep the file private)': 'Incluir las claves API de IA en texto claro (guarda el archivo en privado)', 'AI providers and models': 'Proveedores y modelos de IA', 'Active provider': 'Proveedor activo', 'Model': 'Modelo', 'not selected': 'sin elegir', 'No provider configured.': 'No hay ning\u00fan proveedor configurado.', 'Ollama, LM Studio or any OpenAI-compatible server, local or on the LAN.': 'Ollama, LM Studio o cualquier servidor compatible con OpenAI, local o en la LAN.', 'Manage providers': 'Gestionar proveedores', 'Type': 'Tipo', 'active': 'activo', 'Activate': 'Activar', 'Edit': 'Editar', 'Add provider': 'A\u00f1adir proveedor', 'Remove provider': 'Quitar proveedor', 'Edit provider': 'Editar proveedor', 'Ollama on the LAN': 'Ollama en la LAN', 'automatic': 'autom\u00e1tico', 'API key (optional)': 'Clave API (opcional)', 'saved - leave empty to keep it': 'guardada - d\u00e9jalo vac\u00edo para conservarla', '(load the list)': '(carga la lista)', 'Load models': 'Cargar modelos', 'Use as the active provider': 'Usar como proveedor activo', 'Connecting...': 'Conectando...', 'No connection': 'Sin conexi\u00f3n', 'Connected, but the server has no models (e.g. ollama pull gemma3).': 'Conectado, pero el servidor no tiene modelos (p. ej. ollama pull gemma3).', 'Connected': 'Conectado', 'models': 'modelos', 'Invalid URL: it must start with http:// or https://': 'URL no v\u00e1lida: debe empezar por http:// o https://', 'NetAgent model': 'Modelo de NetAgent', 'NetAgent needs an Ollama server (Ollama API). If its URL does not answer it uses the active AI provider.': 'NetAgent necesita un servidor Ollama (API de Ollama). Si su URL no responde usa el proveedor de IA activo.', 'Use the server of': 'Usar el servidor de', 'This server does not answer the Ollama API': 'Este servidor no responde a la API de Ollama', 'Choose a provider and a model first.': 'Elige primero un proveedor y un modelo.', 'Number or option': 'N\u00famero u opci\u00f3n', 'Type your answer': 'Escribe tu respuesta', 'Confirm': 'Confirmar', 'Yes': 'S\u00ed', 'No': 'No', 'Skip / back': 'Omitir / volver', 'Show the console output of tasks (classic view)': 'Mostrar la salida de consola de las tareas (vista cl\u00e1sica)', 'New category': 'Nueva categor\u00eda', 'The category is empty.': 'La categor\u00eda est\u00e1 vac\u00eda.', 'Always ask (UI / Verbose / AI)': 'Preguntar siempre (UI / Verbose / IA)', 'UI Mode (web interface)': 'Modo UI (interfaz web)', 'Verbose Mode (console menus)': 'Modo Verbose (men\u00fas de consola)', 'ID': 'ID', 'Category': 'Categor\u00eda', 'Type': 'Tipo', 'Parameters': 'Par\u00e1metros', 'Prerequisite': 'Prerrequisito', 'none': 'ninguno',
   'Add app': 'A\u00f1adir app', 'Search winget': 'Buscar en winget', 'Manual (URL / script)': 'Manual (URL / script)', 'Edit app': 'Editar app', 'New app': 'Nueva app',
   'Move to category': 'Mover a categor\u00eda', 'Delete selected': 'Eliminar seleccionadas', 'ID / URL': 'ID / URL', 'Installer template': 'Plantilla del instalador', 'Verify ID': 'Verificar ID',
-  'Prerequisite type': 'Tipo de prerrequisito', 'Prerequisite ID / URL': 'ID / URL del prerrequisito', 'Prerequisite parameters': 'Par\u00e1metros del prerrequisito', 'What the app does or what it is for': 'Qu\u00e9 hace la app o para qu\u00e9 sirve',
+  'Prerequisite type': 'Tipo de prerrequisito', 'Prerequisite ID / URL': 'ID / URL del prerrequisito', 'Prerequisite parameters': 'Par\u00e1metros del prerrequisito', 'What the app does or what it is for': 'Qu\u00e9 hace la app o para qu\u00e9 sirve', 'Prerequisite SHA-256': 'SHA-256 del prerrequisito', 'optional - Download prerequisite only': 'opcional - solo prerrequisito Download', 'Installer SHA-256': 'SHA-256 del instalador', 'optional - the installer only runs if it matches': 'opcional - el instalador solo se ejecuta si coincide', 'Compute': 'Calcular', 'Uninstall match': 'Coincidencia para desinstalar', 'exact name in Apps and Features (* ? allowed) or MSI {ProductCode}': 'nombre exacto en Aplicaciones (* ? permitidos) o {ProductCode} MSI', 'Check it against the vendor published hash if there is one.': 'Comprueba que coincide con el hash publicado por el fabricante, si lo hay.',
   'Results': 'Resultados', 'Type a search term': 'Escribe un t\u00e9rmino de b\u00fasqueda', 'Pick': 'Elegir', 'Source': 'Origen',
   'New name': 'Nuevo nombre', 'Delete category': 'Eliminar categor\u00eda', 'Move its apps to': 'Mover sus apps a', 'Delete its apps too': 'Eliminar tambi\u00e9n sus apps',
   'New pack': 'Nuevo pack', 'Pack name': 'Nombre del pack', 'Edit apps': 'Editar apps', 'Export': 'Exportar', 'Import': 'Importar', 'In the pack': 'En el pack', 'Catalog apps': 'Apps del cat\u00e1logo',
@@ -20543,6 +20764,9 @@ function appForm(a, title) {
     '<label class="f">' + esc(t('Prerequisite type')) + '<select class="in" name="PType">' + opt([['None', t('none')], 'Winget', 'Download', 'Script'], pr.Type || 'None') + '</select></label>' +
     '<label class="f">' + esc(t('Prerequisite ID / URL')) + '<input class="in mono" name="PID" value="' + esc(pr.ID) + '"></label>' +
     '<label class="f full">' + esc(t('Prerequisite parameters')) + '<input class="in mono" name="PParams" value="' + esc(pr.Params) + '"></label>' +
+    '<label class="f full" id="afPShaRow">' + esc(t('Prerequisite SHA-256')) + '<input class="in mono" name="PSha" maxlength="80" value="' + esc(pr.Sha256 || '') + '" placeholder="' + esc(t('optional - Download prerequisite only')) + '"></label>' +
+    '<label class="f full dlonly">' + esc(t('Installer SHA-256')) + '<div class="row nw"><input class="in mono" name="Sha256" id="afSha" maxlength="80" value="' + esc(a.Sha256 || '') + '" placeholder="' + esc(t('optional - the installer only runs if it matches')) + '"><button type="button" class="btn sm" id="afShaGo">' + esc(t('Compute')) + '</button></div></label>' +
+    '<label class="f full dlonly">' + esc(t('Uninstall match')) + '<input class="in mono" name="UninstallMatch" maxlength="200" value="' + esc(a.UninstallMatch || '') + '" placeholder="' + esc(t('exact name in Apps and Features (* ? allowed) or MSI {ProductCode}')) + '"></label>' +
     '<label class="f full">' + esc(t('Description')) + '<textarea class="in" name="Description" maxlength="300" rows="2" style="min-height:58px" placeholder="' + esc(t('What the app does or what it is for')) + '">' + esc(a.Description || '') + '</textarea></label>' +
     '<div class="note full">' + esc(t('Remote scripts are previewed in the task panel and need YES before they are saved.')) + '</div></div>';
   return formBox({ title: title, wide: true, body: body,
@@ -20552,7 +20776,19 @@ function appForm(a, title) {
         var v = tp.value, hints = { Winget: 'Publisher.App', MSStore: '9NBLGGH4NNS1', Download: 'https://.../setup.exe | .msi', Script: 'https://.../install.ps1' };
         hint.textContent = hints[v] || ''; el.querySelector('#afVerify').style.display = (v === 'Winget' || v === 'MSStore') ? '' : 'none';
         el.querySelector('#afTpl').style.display = v === 'Download' ? '' : 'none';
+        $$('.dlonly', el).forEach(function (x) { x.style.display = v === 'Download' ? '' : 'none'; });
       };
+      var pt = el.querySelector('[name=PType]'), pupd = function () { el.querySelector('#afPShaRow').style.display = pt.value === 'Download' ? '' : 'none'; };
+      pt.addEventListener('change', pupd); pupd();
+      el.querySelector('#afShaGo').addEventListener('click', function () {
+        var u = id.value.trim(); if (!/^https?:\/\/\S+$/i.test(u)) { toast('http(s)://', 'warn'); return; }
+        var b = el.querySelector('#afShaGo'); b.disabled = true; b.textContent = t('Checking...');
+        job('download.sha256', { url: u }, t('Compute') + ': SHA-256', { silent: true }).then(function (r) {
+          b.disabled = false; b.textContent = t('Compute');
+          if (r.state === 'done' && r.result) { el.querySelector('#afSha').value = r.result; toast(t('Check it against the vendor published hash if there is one.'), 'ok'); }
+          else { toast(r.error || t('Task failed.'), 'err'); }
+        });
+      });
       tp.addEventListener('change', upd); upd();
       el.querySelector('#afTpl').addEventListener('change', function (e) { if (e.target.value) { el.querySelector('#afParams').value = e.target.value; } });
       el.querySelector('#afVerify').addEventListener('click', function () {
@@ -20569,10 +20805,14 @@ function appForm(a, title) {
       if (!v.ID.trim()) { return t('ID / URL') + ': ' + t('Required'); }
       if ((v.Type === 'Download') && !/^https?:\/\/\S+$/i.test(v.ID.trim())) { return 'http(s)://'; }
       if ((v.Type === 'Script') && !/^https:\/\/\S+$/i.test(v.ID.trim())) { return t('Only https links.'); }
+      var sh = function (x) { return String(x || '').replace(/^\s*sha-?256\s*[:=]?\s*/i, '').replace(/[\s:]/g, '').toLowerCase(); };
+      if (v.Type === 'Download' && v.Sha256.trim() && !/^[0-9a-f]{64}$/.test(sh(v.Sha256))) { return 'SHA-256: 64 hex'; }
+      if (v.PType === 'Download' && v.PSha.trim() && !/^[0-9a-f]{64}$/.test(sh(v.PSha))) { return t('Prerequisite SHA-256') + ': 64 hex'; }
       return '';
     } }).then(function (v) {
     if (!v) { return null; }
-    return { Name: v.Name.trim(), ID: v.ID.trim(), Type: v.Type, Category: v.Category.trim() || 'General', Params: v.Params.trim(), Prereq: { Type: v.PType, ID: v.PType === 'None' ? '' : v.PID.trim(), Params: v.PType === 'None' ? '' : v.PParams.trim() }, Description: String(v.Description || '').replace(/\s+/g, ' ').trim() };
+    return { Name: v.Name.trim(), ID: v.ID.trim(), Type: v.Type, Category: v.Category.trim() || 'General', Params: v.Params.trim(), Prereq: { Type: v.PType, ID: v.PType === 'None' ? '' : v.PID.trim(), Params: v.PType === 'None' ? '' : v.PParams.trim(), Sha256: v.PType === 'Download' ? v.PSha.trim() : '' }, Description: String(v.Description || '').replace(/\s+/g, ' ').trim(),
+      Sha256: v.Type === 'Download' ? v.Sha256.trim() : '', UninstallMatch: v.Type === 'Download' ? v.UninstallMatch.trim() : '' };
   });
 }
 function saveApp(orig, a) { return job('app.save', { orig: orig || '', app: a }, t('Save') + ': ' + a.Name, { silent: true }).then(function (r) { if (r.state === 'done') { toast(t('Saved.'), 'ok'); } return r; }); }
