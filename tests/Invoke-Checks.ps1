@@ -138,7 +138,7 @@ Check 'fleet: agent beacon answers discovery (UDP round trip, group filter, save
     [System.IO.File]::WriteAllText((Join-Path $ad 'agent.json'), '{"Group":"lab","AllowFrom":"LocalSubnet"}')
     $env:ITB_AGENT_PORT = "$port"; $env:ITB_AGENT_DIR = $ad; $env:ITB_AGENT_MAX = '40'
     $exe = (Get-Process -Id $PID).Path
-    $sp = @{ FilePath = $exe; ArgumentList = @('-NoProfile', '-Command', "`$ErrorActionPreference='Stop'; . '$lib'; [void](Invoke-ItbAgentMain)"); PassThru = $true; RedirectStandardOutput = (Join-Path $tmpDir 'agent.out'); RedirectStandardError = (Join-Path $tmpDir 'agent.err') }
+    $sp = @{ FilePath = $exe; ArgumentList = @('-NoProfile', '-Command', ". '$lib'; [void](Invoke-ItbAgentMain)"); PassThru = $true; RedirectStandardOutput = (Join-Path $tmpDir 'agent.out'); RedirectStandardError = (Join-Path $tmpDir 'agent.err') }
     if ($isWin) { $sp.WindowStyle = 'Hidden' }
     $proc = Start-Process @sp
     try {
@@ -149,7 +149,13 @@ Check 'fleet: agent beacon answers discovery (UDP round trip, group filter, save
         $saved = @(Find-ItbPcs -Group 'lab' -Port $port -NoBroadcast -Extra @('127.0.0.1') -Seconds 1)
         $inFleet = @(Get-FleetPcs).Count
         Remove-FleetPc -Names @($saved | ForEach-Object { $_.Name })
-        $hit.Count -eq 1 -and $hit[0].Version -eq $SCRIPT_VERSION -and $hit[0].Group -eq 'lab' -and $hit[0].Name -eq [Environment]::MachineName -and $other.Count -eq 0 -and $none.Count -eq 0 -and $saved.Count -eq 1 -and $inFleet -eq 1
+        $ok = $hit.Count -eq 1 -and $hit[0].Version -eq $SCRIPT_VERSION -and $hit[0].Group -eq 'lab' -and $hit[0].Name -eq [Environment]::MachineName -and $other.Count -eq 0 -and $none.Count -eq 0 -and $saved.Count -eq 1 -and $inFleet -eq 1
+        if (-not $ok) {
+            $o = ''; foreach ($f in 'agent.out', 'agent.err') { $fp = Join-Path $tmpDir $f; if (Test-Path $fp) { $o += " $f=" + ((Get-Content -Raw $fp) -replace '\s+', ' ') } }
+            $lg = Join-Path $ad 'agent.log'; if (Test-Path $lg) { $o += ' log=' + ((Get-Content -Raw $lg) -replace '\s+', ' ') }
+            throw ("hit={0} other={1} none={2} saved={3} fleet={4} exited={5}{6}" -f $hit.Count, $other.Count, $none.Count, $saved.Count, $inFleet, $proc.HasExited, $o)
+        }
+        $ok
     } finally {
         try { if (-not $proc.HasExited) { $proc.Kill() } } catch { }
         Remove-Item Env:ITB_AGENT_PORT, Env:ITB_AGENT_DIR, Env:ITB_AGENT_MAX -ErrorAction SilentlyContinue
