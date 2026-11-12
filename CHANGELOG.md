@@ -3,6 +3,39 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.15.0:
+  NEW   Install type "GitHub": ID = owner/repo or owner/repo|asset-pattern (* ?). The LATEST
+        release is resolved at install time through the GitHub API and the matching .msi /
+        .exe is verified with the SHA-256 digest GitHub publishes. Uninstall like Download
+        (UninstallMatch). Console (add [3], edit type 5), Web UI, AI (type GitHub; github.com
+        links are recognised).
+  NEW   Descriptions from winget: adding a winget app (console search / exact ID, Web UI
+        "Verify ID", AI add_app) proposes the package description of 'winget show'.
+  NEW   Import a 'winget export -o file.json' of another PC (any import / sync source):
+        its packages become catalog apps (category "Imported (winget export)") plus a pack.
+  NEW   Module 9b. HISTORY: every install / uninstall / update / force-install / remote
+        action is appended to %LOCALAPPDATA%\ITToolBox\logs\history.jsonl (date, user, PC,
+        source, action, app, result, exit code); viewer with filter, CSV export and clear
+        (Data and sync [H], Web UI Data > History, AI show_history).
+  NEW   INVENTORY report: installed or not, installed version (winget export
+        --include-versions / registry) and pending update of every catalog app; CSV + HTML in
+        %LOCALAPPDATA%\ITToolBox\reports (Data and sync [I], Web UI Install > "Inventory
+        report" / Data > Inventory, AI inventory_report).
+  NEW   SCHEDULED TASKS: Task Scheduler jobs (\ITToolBox\) that run this script hidden with
+        -RunTask UpgradeAll | Sync | Inventory, daily or weekly, as the current user, elevated,
+        while logged on; transcript log per run (30 kept) and history entries (Services [T],
+        Web UI Services card, AI schedule_task / list / delete).
+  NEW   REMOTE DEPLOYMENT over WinRM: install or uninstall the selected apps on other PCs in
+        parallel (Invoke-Command -AsJob), WinRM check first, optional other credentials,
+        winget resolved from WindowsApps on the target, downloads verified with SHA-256 on
+        each PC, GitHub assets resolved locally; result per PC and app + history (Install /
+        Uninstall [R], Web UI "On other PCs", AI deploy_apps - danger).
+  NEW   Web UI 1.7.0 LAN mode over HTTPS: plain HTTP stays on 127.0.0.1 only; the network is
+        served on the next free port with a self-signed certificate (LocalMachine\My,
+        "ITToolBox Web UI", host name + IPs, 2 years) bound with netsh http sslcert while the
+        interface runs; the console shows its SHA-256; Secure cookie; falls back to HTTP with
+        a warning if the binding fails.
+  FIX   Web UI pages showed "UI 1.0.0" (stale constant); now the real Web UI version.
 CHANGELOG v4.14.14:
   FIX   winget install / uninstall / prerequisites now use --exact (an ID could match a
         different package by "closest match"); MSStore apps are pinned to --source msstore.

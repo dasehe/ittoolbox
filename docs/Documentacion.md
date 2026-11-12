@@ -1,6 +1,6 @@
-# ITToolBox v4.14.14 - Documentacion de producto y manual de usuario
+# ITToolBox v4.15.0 - Documentacion de producto y manual de usuario
 
-> Version documentada: **4.14.14** (script `claude/ITToolBox_v4.14.14.ps1`). Este documento se actualiza en cada version nueva.
+> Version documentada: **4.15.0** (script `claude/ITToolBox_v4.15.0.ps1`). Este documento se actualiza en cada version nueva.
 
 ---
 
@@ -12,6 +12,7 @@
 - **Un solo archivo autocontenido:** apps, packs, scripts y dispositivos Wake on LAN viven dentro del propio script; copiarlo es copiar toda la configuracion.
 - **Instalacion desatendida:** winget, MS Store, instaladores .exe / .msi / .msix y scripts remotos, con requisitos previos encadenados.
 - **Catalogo compartido:** un `AppsDB.json` publicado (URL, Nextcloud, Google Drive, OneDrive, Dropbox, GitHub, carpeta local o servidor HTTP propio) mantiene todos los equipos iguales, con vista previa antes de aplicar.
+- **Administracion de flota (desde 4.15.0):** historial auditable de cada instalacion, informe de inventario, tareas programadas y despliegue remoto por WinRM.
 - **Siempre sabes que esta haciendo (desde 4.14.13):** barra de progreso o indicador de espera con tiempo transcurrido en el arranque, instalaciones, actualizaciones, consultas a winget, descargas, escaneos de red y respuestas de la IA, en consola y en la interfaz web.
 - **Cada app explica que hace (desde 4.14.12):** descripcion de una linea visible en consola, interfaz web y Modo IA.
 - **Interfaz web integrada (desde 4.14.0):** `.\ITToolBox.ps1 -UI` abre en el navegador una interfaz moderna, responsiva y configurable (tema claro / oscuro, color de acento, densidad, ingles / espanol) con **todo el programa**. Va dentro del propio script y no necesita instalar nada (.NET HttpListener). Se genera sola a partir del estado del programa: apps, packs, scripts, acciones de IA y menus clasicos nuevos aparecen sin tocar la interfaz.
@@ -50,13 +51,14 @@ El script es ASCII puro.
 - **Instalar** (`[1]`): seleccion multiple con casillas, categoria completa, pack completo, o desde script/URL.
 - **Desinstalar** (`[2]`): seleccion o pack, con confirmacion escribiendo YES. Las apps Download se desinstalan buscando su desinstalador en el registro.
 - **Actualizar todo** (`[3]`): `winget upgrade` (reintentar, segunda pasada **sin Administrador**, forzar pendientes, forzar una app por ID).
-- **Tipos de instalacion:** `Winget`, `MSStore`, `Download` (.exe / .msi / .msix / .appx, detectado por la extension) y `Script` (.ps1 remoto, siempre por HTTPS).
+- **Tipos de instalacion:** `Winget`, `MSStore`, `Download` (.exe / .msi / .msix / .appx, detectado por la extension), `Script` (.ps1 remoto, siempre por HTTPS) y **`GitHub`** (4.15.0): `propietario/repo` o `propietario/repo|patron` (`*` `?`); al instalar se busca la **ultima version publicada** en la API de GitHub y el `.msi` / `.exe` se verifica con el SHA-256 (*digest*) que publica GitHub. Sin patron: el primer `.msi` (o `.exe`) x64.
 - **Plantillas de parametros silenciosos:** NSIS, Inno Setup, MSI/generico, InstallShield o personalizado. Codigos 3010 y 1641 cuentan como exito.
 - **Requisito previo estructurado** por app: paquete winget, otro instalador o script remoto.
 - **Winget exacto (4.14.14):** instalar, desinstalar y requisitos usan `--exact` (nunca un paquete "parecido"); las apps MSStore van fijadas a `--source msstore`.
 - **Integridad SHA-256 (4.14.14):** campo opcional `Sha256` en apps Download y en requisitos Download: el instalador solo se ejecuta si el hash coincide; sin hash se muestra el calculado. Se puede pegar el del fabricante o calcularlo (`C` en consola, boton *Calcular* en la web).
 - **Desinstalacion segura de apps Download (4.14.14):** campo opcional `UninstallMatch` = `{ProductCode}` MSI (msiexec /x, exacto) o nombre exacto de *Aplicaciones* (con `*` `?`). Sin el, si varios programas coinciden con el nombre se pregunta cual; nunca se elige el primero en silencio.
 - **Descripcion por app (4.14.12):** una linea (max. 300 caracteres) que dice que hace la app o para que sirve. En modo Verbose sale en gris detras del nombre en todas las listas de apps (instalar, desinstalar, packs, editar...), en *Ver detalle* y en *Editar* (`[7] Description`); se pide (opcional) al anadir una app. Se exporta, importa y sincroniza en el JSON (clave `Description`); un catalogo sin descripciones nunca borra las locales y un cambio solo de descripcion no marca un pack como distinto.
+- **Descripcion automatica (4.15.0):** al anadir una app de winget (consola, *Verificar ID* en la web, `add_app` de la IA) se propone la descripcion de `winget show`.
 - **Catalogo** (`[4]`): alta de apps desde busqueda en winget, por ID exacto verificado (`winget show`) o manual (URL de instalador / script); editar, borrar, mover entre categorias, ver detalle. Las ediciones trabajan sobre una copia: "Cancelar" descarta de verdad.
 - **Categorias** (`[4]` > `C`): **crear una nueva vacia** (`[N]`; tambien en la interfaz web y con la accion de IA `add_category`), renombrar (se propaga a apps y packs), borrar (mover o eliminar sus apps; una vacia se borra directamente). Las vacias se guardan en el Modulo 2b y salen de el solas en cuanto una app las usa.
 - **Packs** (`[4]` > `L`): crear, editar, renombrar, borrar, anadir/quitar apps; instalar y desinstalar un pack entero.
@@ -69,6 +71,12 @@ El script es ASCII puro.
 - **Interfaz web 1.6.2:** el progreso llega estructurado (tambien desde los procesos *worker*) y se dibuja como una o varias barras arriba del panel de tarea (con % o indeterminada), nunca como texto de consola. Las tareas silenciosas (p. ej. *Comprobar instaladas*) muestran tras 1,2 s un aviso con spinner, estado y segundos.
 - Si la salida esta redirigida no se dibuja nada (no ensucia logs).
 
+### 3.1c Historial, inventario, tareas programadas y despliegue remoto (4.15.0)
+- **Historial** (`[8]` > `H`, web Datos y sync > *Historial*, IA `show_history`): cada instalacion, desinstalacion, actualizacion, instalacion forzada y accion remota queda en `%LOCALAPPDATA%\ITToolBox\logs\history.jsonl` (fecha, usuario, PC, origen consola/web/IA/tarea, accion, app, resultado, codigo de salida). Filtro, exportar a CSV y borrar (YES). Rota a los 5 MB.
+- **Inventario** (`[8]` > `I`, web Instalar > *Informe de inventario* o Datos y sync > *Inventario*, IA `inventory_report`): instalada o no, version instalada (`winget export --include-versions` o registro) y si hay actualizacion, de cada app del catalogo. Informe CSV + HTML en `%LOCALAPPDATA%\ITToolBox\reports`.
+- **Tareas programadas** (`[9]` > `T`, web Servicios > *Tareas programadas*, IA `schedule_task` / `list_scheduled_tasks` / `delete_scheduled_task`): *UpgradeAll* (winget upgrade --all), *Sync* (catalogo desde el origen por defecto, solo cambios seguros, https) o *Inventory*, diaria o semanal a una hora. Se crean en el Programador de tareas (`\ITToolBox\`) y ejecutan el script oculto con `-RunTask`, como tu usuario, elevado y con la sesion iniciada (no se guarda contrasena). Cada ejecucion deja un log (se guardan 30) y entradas en el historial.
+- **Despliegue remoto por WinRM** (Instalar / Desinstalar > `R`, web *En otros PCs*, IA `deploy_apps` con riesgo *danger*): instala o desinstala las apps elegidas en otros equipos en paralelo. Comprueba WinRM primero, admite otras credenciales, localiza winget en el destino aunque no este en el PATH, descarga y verifica SHA-256 en cada PC y resuelve las apps GitHub localmente. Resultado por PC y app, y entradas en el historial. Las apps *Script* no se despliegan en remoto.
+
 ### 3.2 Datos y sync (menu [8])
 - **Sincronizacion de catalogo remoto** (`[1]`): descarga el JSON, comprueba SHA-256 opcional, muestra vista previa (nuevo / cambiado / igual / solo local) y permite: *Anadir nuevos*, *Anadir + actualizar*, *Elegir uno a uno* o *Espejo* (hace el PC identico al catalogo; exige escribir MIRROR).
 - **Origen por defecto:** dentro de Sync, `[3]` lo cambia y `[4]` lo **restablece**: si este PC tiene un catalogo servido por el servidor HTTP local usa `http://127.0.0.1:<puerto>/<catalogo>.json`; si no, el **enlace integrado** (Google Drive, `$BUILTIN_CATALOG_URL`).
@@ -80,6 +88,7 @@ El script es ASCII puro.
 - **Seguridad del catalogo:** limite de tamano (5 MB), maximo de apps/packs/scripts, validacion de cada entrada, texto saneado. Un catalogo vacio nunca puede vaciar tu base de datos.
 - **Reiniciar base de datos** (`[R]`) con confirmacion.
 - **RESTABLECER DE FABRICA** (`[X]`, tambien la accion de IA `factory_reset`): borra apps, packs, scripts, Wake on LAN, certificados, origenes recientes, historial y ajustes de sync, proveedores / claves / ajustes de IA, estado de NetAgent y ajustes del servidor HTTP. Exige escribir `RESET`.
+- **Importar un `winget export -o archivo.json`** de otro PC (4.15.0): sus paquetes pasan al catalogo (categoria *Imported (winget export)*) y a un pack listo para reinstalar.
 - Formatos antiguos de exportacion se aceptan (`AppManagerDB`, solo `AppsConfig`, un `List`, lista suelta de apps).
 
 ### 3.3 Scripts PowerShell (menu [5])
@@ -133,6 +142,7 @@ Agente de red en lenguaje natural sobre un Ollama local o de la LAN. `[1]` abre 
 - **Autogenerada:** la pagina se construye con `/api/state`. **Acciones** crea un formulario para cada accion del registro de IA a partir de su esquema, con vista previa del plan y confirmacion por riesgo (`danger` exige escribir YES).
 - **Tareas:** lo largo se ejecuta como tarea con panel de terminal (colores de la consola, salida de winget, progreso). Cada pregunta del codigo clasico (`Read-Host`) aparece en el panel con botones sugeridos (`[1]`, `[V]`, YES, Y/N, `q`, `/salir`...). Se puede minimizar, maximizar y **cancelar**: Cancelar termina cualquier tarea en segundos, aunque este esperando una respuesta o reintentando en bucle (solo responde lo que sale de la pantalla: `q`, `/salir`, `V`, ENTER=volver; cualquier otra pregunta aborta la tarea), y se puede lanzar otra enseguida.
 - **Configurable:** tema (sistema / claro / oscuro), 7 colores de acento, densidad, tamano de texto, barra lateral contraida, pagina de inicio, confirmar antes de instalar, cerrar tareas terminadas, refresco de WoL, terminal (historial, hora, tamano), idioma de la interfaz y del programa, puerto / LAN / abrir navegador. Paleta de comandos con `Ctrl+K`.
+- **LAN por HTTPS (1.7.0):** con `-Lan` el HTTP sin cifrar queda solo en `127.0.0.1`; la red se sirve por **HTTPS** en el siguiente puerto libre con un certificado autofirmado (`LocalMachine\My`, *ITToolBox Web UI*, nombre del equipo + IPs, 2 anos) enlazado con `netsh http sslcert` mientras la interfaz esta en marcha. La consola muestra su SHA-256 para comprobarlo cuando el navegador avise. Cookie `Secure`. Si el enlace falla, vuelve a HTTP con aviso.
 - **Autotest:** `.\ITToolBox.ps1 -UISelfTest` (pagina embebida, operaciones, puente de preguntas, cancelacion, ida y vuelta HTTP real, servidor de archivos nativo).
 
 ---
@@ -152,7 +162,7 @@ Un unico script monolitico organizado en modulos:
 | 5 / 6 | Motor visual (incl. progreso: `Show-Progress`, `Show-BusyTick`, `Invoke-Busy`, `Invoke-AppBatch`) y motor de seleccion generico (`Invoke-SelectionMenu`, descripcion por elemento con `Write-SelectionDesc`) |
 | 7 | Persistencia de datos (autoescritura segura) |
 | 8 | Utilidades: winget, descargas, certificados, dialogos, JSON, enlaces de nube |
-| 9 / 10 / 11 / 12 | Instalar/desinstalar, CRUD de apps, categorias, packs |
+| 9 / 9b / 10 / 11 / 12 | Instalar/desinstalar (incl. GitHub), historial, inventario, tareas programadas y despliegue remoto, CRUD de apps, categorias, packs |
 | 13 / 14 | Copia JSON y sincronizacion de catalogo remoto |
 | 14b / 14c / 14d | Biblioteca de scripts, Wake on LAN, NetAgent |
 | 14e | Asistente IA (secciones AI-1 a AI-9) |
@@ -179,7 +189,7 @@ Cada app se guarda como `@{Name=...; ID=...; Type=...; Category=...; Params=...;
   "Scripts": [ <script> ], "WolDevices": [ ... ], "WolPacks": [ ... ],
   "Settings": { "WebUI", "AI", "NetAgent", "Sync", "HttpServer", "Categories" } }
 ```
-- `<app>` = `{ Name, ID, Type (Winget|MSStore|Download|Script), Category, Params, Prereq:{Type,ID,Params[,Sha256]}, Description, Sha256, UninstallMatch }` (todos los nuevos opcionales: `Description` max. 300; `Sha256` 64 hex y `UninstallMatch` solo para Download; los JSON sin ellos se siguen aceptando y nunca borran los valores locales al sincronizar)
+- `<app>` = `{ Name, ID, Type (Winget|MSStore|Download|Script|GitHub), Category, Params, Prereq:{Type,ID,Params[,Sha256]}, Description, Sha256, UninstallMatch }` (todos los nuevos opcionales: `Description` max. 300; `Sha256` 64 hex y `UninstallMatch` solo para Download; los JSON sin ellos se siguen aceptando y nunca borran los valores locales al sincronizar)
 - `<pack>` = `{ Name, Apps:[<app>] }`
 - `<script>` = `{ Name, Category, Engine (Any|5.1|7), Source (Embedded|Url), Url, Params, Description, Code }`
 - Apps se comparan por ID (sin distinguir mayusculas), packs y scripts por nombre.
@@ -195,7 +205,9 @@ Catalogo max. 5 MB, 2000 apps, 200 packs, 500 scripts; script individual max. 26
 - Claves de API cifradas con DPAPI (solo tu usuario de Windows). La clave de Meraki solo en memoria.
 - IA: sin ejecucion libre, confirmacion por nivel de riesgo, nombres resueltos por codigo.
 - Las descripciones se sanean como el resto de textos (sin caracteres de control ni bidi) y se escapan siempre en la interfaz web.
-- Interfaz web: solo 127.0.0.1 por defecto; clave aleatoria de un solo uso en el enlace -> cookie HttpOnly SameSite=Strict; POST con cabecera propia y comprobacion de Origin; comprobacion de Host (DNS rebinding); Content-Security-Policy estricta, sin recursos externos; los textos se escapan siempre. El navegador solo puede pedir operaciones registradas; se conservan las confirmaciones del codigo clasico (YES, revision de scripts, MIRROR). Con `-Lan` cualquiera que tenga el enlace puede usarla: compartelo solo en redes de confianza.
+- Historial de auditoria local (`history.jsonl`) de todas las acciones de software, incluidas las remotas y las de tareas programadas.
+- Despliegue remoto: WinRM con Kerberos de tu cuenta o credenciales pedidas en el momento (nunca se guardan); confirmacion YES / *danger*.
+- Interfaz web: solo 127.0.0.1 por defecto; en LAN, HTTPS con certificado propio; clave aleatoria de un solo uso en el enlace -> cookie HttpOnly SameSite=Strict; POST con cabecera propia y comprobacion de Origin; comprobacion de Host (DNS rebinding); Content-Security-Policy estricta, sin recursos externos; los textos se escapan siempre. El navegador solo puede pedir operaciones registradas; se conservan las confirmaciones del codigo clasico (YES, revision de scripts, MIRROR). Con `-Lan` cualquiera que tenga el enlace puede usarla: compartelo solo en redes de confianza.
 
 ---
 
@@ -228,6 +240,10 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 **Crear una categoria:** `[4]` > `C` > `N` > nombre (en la web: Catalogo > Categorias > Nueva categoria).
 **Anadir un instalador propio:** `[4]` > `[3]` > URL directa (.exe / .msi) > categoria > parametros > descripcion (opcional).
 **Verificar un instalador propio:** `[4]` > editar > `[8]` SHA-256 (pega el del fabricante o `C` para calcularlo); `[9]` coincidencia para desinstalar.
+**Ver el historial / hacer inventario:** `[8]` > `H` / `I`.
+**Actualizar todo cada noche:** `[9]` > `T` > `N` > *UpgradeAll* > diaria > hora.
+**Instalar en otros PCs:** `[1]` > marca apps > `R` > equipos (`PC01, PC02` o `@C:\lista.txt`) > YES.
+**Anadir una app de GitHub:** `[4]` > `[3]` > `[3]` GitHub release > `propietario/repo|*x64.msi`.
 **Cambiar la descripcion de una app:** `[4]` > editar > `[7]` (`-` la vacia); en la web, Catalogo > editar > *Descripcion*; o pideselo a la IA.
 **Actualizar todo:** `[3]`; `R` reintenta, `U` sin Administrador, `A` fuerza pendientes, `F` fuerza una por ID.
 **Sincronizar con el catalogo compartido:** `[8]` > `[1]` > `1` > revisa la vista previa > `A`, `U`, `P` o `M` > confirma.
@@ -272,6 +288,11 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 | El sync rechaza apps de tipo `Apt` | Catalogo creado con 4.13.x (Linux): quita esas apps del JSON |
 | "SHA-256 NO COINCIDE" al instalar | El fabricante publico otra version en la misma URL o el archivo fue alterado: verifica el nuevo hash y actualizalo (`[8]`) |
 | Al desinstalar una app Download pregunta entre varios programas | Rellena *Uninstall match* con el nombre exacto o el `{ProductCode}` MSI |
+| Despliegue remoto: "WinRM not reachable" | Activa PowerShell remoting en el destino (`Enable-PSRemoting -Force` o GPO), firewall de WinRM (5985) y que el equipo resuelva por nombre; en workgroup anade el destino a `TrustedHosts` |
+| Despliegue remoto: "winget not found on this PC" | Instala App Installer en el destino (o usa apps Download / GitHub) |
+| Tarea programada no se ejecuta | Solo corre con tu sesion iniciada; revisa `[9]` > `T` > `L` (log) y que el script siga en la misma ruta |
+| App GitHub: "no file matches" | Ajusta el patron (`|*x64.msi`); el error lista los archivos de la ultima version |
+| LAN: el navegador avisa del certificado | Es autofirmado: compara el SHA-256 con el que muestra la consola y acepta |
 | Tras sincronizar faltan descripciones | El catalogo remoto no las trae: las locales se conservan; las apps nuevas llegan sin ella |
 | Certificado HTTPS rechazado | Revisa la huella y fija ese certificado solo si la reconoces (`[8]` > `[1]` > `[5]`) |
 | El servidor HTTP no arranca | Puerto ocupado (usa otro o `K` para matar restos) o carpeta inexistente |
@@ -292,7 +313,8 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 
 | Version | Cambios principales |
 |---|---|
-| **4.14.14** | Winget con `--exact` (y `--source msstore` en apps Store); desinstalacion de apps Download sin adivinar (campo `UninstallMatch`, pregunta si hay varias); verificacion **SHA-256** de instaladores Download y sus requisitos |
+| **4.15.0** | Tipo **GitHub** (ultima version, verificada con el digest); descripcion automatica desde winget; importar `winget export`; **historial**, **inventario** CSV/HTML, **tareas programadas** (`-RunTask`) y **despliegue remoto por WinRM**; interfaz web 1.7.0 con **HTTPS en LAN** |
+| 4.14.14 | Winget con `--exact` (y `--source msstore` en apps Store); desinstalacion de apps Download sin adivinar (campo `UninstallMatch`, pregunta si hay varias); verificacion **SHA-256** de instaladores Download y sus requisitos |
 | 4.14.13 | **Progreso y estado** en todo lo largo: arranque en 6 pasos con barra (sin pausa fija, idioma primero), instalar / desinstalar con `[i/N]` y barra, actualizar, consultas winget, descargas, barridos ping, herramientas de NetAgent y espera de la IA con indicador y tiempo; interfaz web 1.6.2 con barras en el panel de tarea y aviso de tareas silenciosas |
 | 4.14.12 | **Descripcion de cada app** (que hace / para que sirve): en el bloque APPSCONFIG y el JSON (`Description`), visible en modo Verbose (listas, detalle, editar `[7]`, alta), en la interfaz web 1.6.1 (mosaicos, tabla, tooltip, formulario, busqueda) y en el Modo IA (`list_apps`, `app_info`, `add_app`, `edit_app`, regla 15); el sync no borra descripciones locales |
 | 4.14.11 | Interfaz web 1.6.0: **tareas en paralelo** en procesos aparte salvo conflicto de recursos; escritura del script protegida entre procesos y recarga de datos; varios paneles de tarea con lista y avisos |

@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.14.14
+    ITToolBox v4.15.0
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -21,7 +21,10 @@
         progress bar or a "[|] ... 12s" spinner (console) and a bar in the Web UI task panel
       - App descriptions (v4.14.12): one line per app saying what it does / what it is for,
         shown in the console lists and details, the Web UI and the AI assistant
-      - Install methods: Winget, direct Download (.exe/.msi), or remote Script (.ps1)
+      - Install methods: Winget, direct Download (.exe/.msi), remote Script (.ps1) or GitHub
+        (latest release of owner/repo, verified with the published SHA-256 digest)
+      - History of every install / uninstall / update, inventory report (CSV + HTML),
+        scheduled tasks (Task Scheduler, -RunTask) and remote deployment over WinRM (v4.15.0)
       - Installer-type templates for one-shot silent-install parameters
         (NSIS / Inno Setup / MSI-Generic / InstallShield)
       - Structured prerequisites: a Winget package, another downloadable
@@ -46,7 +49,7 @@
       { "Format":"ITToolBoxDB", "SchemaVersion":1, "ExportVersion":"4.5.0",
         "ExportDate":"...", "AppsConfig":[ <app>, ... ], "Lists":[ <pack>, ... ],
         "Scripts":[ <script>, ... ] }
-      <app>  = { Name, ID, Type (Winget|MSStore|Download|Script), Category, Params,
+      <app>  = { Name, ID, Type (Winget|MSStore|Download|Script|GitHub), Category, Params,
                  Prereq:{Type,ID,Params[,Sha256]}, Description, Sha256, UninstallMatch }
                  (Description max 300; Sha256 = 64 hex, Download only; UninstallMatch = exact
                   DisplayName with * ? or MSI {ProductCode}, Download only; all optional)
@@ -56,6 +59,39 @@
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
 
+    CHANGELOG v4.15.0:
+      NEW   Install type "GitHub": ID = owner/repo or owner/repo|asset-pattern (* ?). The LATEST
+            release is resolved at install time through the GitHub API and the matching .msi /
+            .exe is verified with the SHA-256 digest GitHub publishes. Uninstall like Download
+            (UninstallMatch). Console (add [3], edit type 5), Web UI, AI (type GitHub; github.com
+            links are recognised).
+      NEW   Descriptions from winget: adding a winget app (console search / exact ID, Web UI
+            "Verify ID", AI add_app) proposes the package description of 'winget show'.
+      NEW   Import a 'winget export -o file.json' of another PC (any import / sync source):
+            its packages become catalog apps (category "Imported (winget export)") plus a pack.
+      NEW   Module 9b. HISTORY: every install / uninstall / update / force-install / remote
+            action is appended to %LOCALAPPDATA%\ITToolBox\logs\history.jsonl (date, user, PC,
+            source, action, app, result, exit code); viewer with filter, CSV export and clear
+            (Data and sync [H], Web UI Data > History, AI show_history).
+      NEW   INVENTORY report: installed or not, installed version (winget export
+            --include-versions / registry) and pending update of every catalog app; CSV + HTML in
+            %LOCALAPPDATA%\ITToolBox\reports (Data and sync [I], Web UI Install > "Inventory
+            report" / Data > Inventory, AI inventory_report).
+      NEW   SCHEDULED TASKS: Task Scheduler jobs (\ITToolBox\) that run this script hidden with
+            -RunTask UpgradeAll | Sync | Inventory, daily or weekly, as the current user, elevated,
+            while logged on; transcript log per run (30 kept) and history entries (Services [T],
+            Web UI Services card, AI schedule_task / list / delete).
+      NEW   REMOTE DEPLOYMENT over WinRM: install or uninstall the selected apps on other PCs in
+            parallel (Invoke-Command -AsJob), WinRM check first, optional other credentials,
+            winget resolved from WindowsApps on the target, downloads verified with SHA-256 on
+            each PC, GitHub assets resolved locally; result per PC and app + history (Install /
+            Uninstall [R], Web UI "On other PCs", AI deploy_apps - danger).
+      NEW   Web UI 1.7.0 LAN mode over HTTPS: plain HTTP stays on 127.0.0.1 only; the network is
+            served on the next free port with a self-signed certificate (LocalMachine\My,
+            "ITToolBox Web UI", host name + IPs, 2 years) bound with netsh http sslcert while the
+            interface runs; the console shows its SHA-256; Secure cookie; falls back to HTTP with
+            a warning if the binding fails.
+      FIX   Web UI pages showed "UI 1.0.0" (stale constant); now the real Web UI version.
     CHANGELOG v4.14.14:
       FIX   winget install / uninstall / prerequisites now use --exact (an ID could match a
             different package by "closest match"); MSStore apps are pinned to --source msstore.
@@ -468,7 +504,7 @@ try {
 try { $Host.UI.RawUI.BackgroundColor = "Black" } catch {}
 Clear-Host
 
-$SCRIPT_VERSION    = "4.14.14"
+$SCRIPT_VERSION    = "4.15.0"
 $script:CliArgs    = @($args)                # command line (-UI -Port N -Lan -NoBrowser -UISelfTest), read by Module 16
 $ScriptPath        = $PSCommandPath          # Path to this script (for self-modification)
 $script:AppsConfig = @()                     # App database (in memory)
@@ -484,7 +520,7 @@ $script:ScriptTrustCache = @{}               # remote-script URL -> trusted? (th
 $BUILTIN_CATALOG_URL = "https://drive.google.com/file/d/1Fq0cGvECuCEs7pEQYED1YyoUEIT7u9ry/view?usp=drive_link"
 $CATALOG_MAX_BYTES   = 5MB                   # a catalog larger than this is rejected
 $CATALOG_TIMEOUT_SEC = 20                    # network timeout for the catalog download
-$VALID_APP_TYPES     = @("Winget", "MSStore", "Download", "Script")
+$VALID_APP_TYPES     = @("Winget", "MSStore", "Download", "Script", "GitHub")
 $VALID_ENGINES       = @("Any", "5.1", "7")
 $SCRIPT_MAX_CHARS    = 262144                 # max size of one stored script (characters)
 $CATALOG_MAX_SCRIPTS = 500
@@ -1123,6 +1159,7 @@ function Test-InstallTarget {
         "MSStore"  { if ($ID -notmatch '^[A-Za-z0-9][\w.+\-]*$')  { return "invalid Store ID '$ID'" } }
         "Download" { if ($ID -notmatch '^https?://[^\s]+$')       { return "installer URL must start with http:// or https://" } }
         "Script"   { if ($ID -notmatch '^https://[^\s]+$')        { return "script URL must start with https://" } }
+        "GitHub"   { if ($ID -notmatch '^[A-Za-z0-9][\w.\-]*/[\w.\-]+(\|[^\s|]+)?$') { return "GitHub source must be owner/repo or owner/repo|asset-pattern (e.g. rustdesk/rustdesk|*x86_64.msi)" } }
         default    { return "unknown install type '$Type'" }
     }
     return $null
@@ -1675,7 +1712,23 @@ function Test-WingetId {
     $name = $raw.Substring($lineStart, $idx - $lineStart).Trim()
     $name = $name -replace '^\S+\s+', ''   # drop a leading locale word like "Found "/"Encontrado "
     if ([string]::IsNullOrWhiteSpace($name)) { $name = $Id }
+    # Description of the package (label translated by winget: English, Spanish, French, German,
+    # Italian, Portuguese). First line only, at most 300 chars. Kept for the "add app" flows.
+    $desc = ""
+    $m = [regex]::Match($raw, '(?im)^\s*(Description|Short Description|Descripci.n|Beschreibung|Descrizione|Descri..o)\s*:\s*(.+)$')
+    if ($m.Success) { $desc = ConvertTo-SafeText $m.Groups[2].Value 300 }
+    $script:WingetLastInfo = @{ Id = $Id; Name = $name; Description = $desc }
     return $name
+}
+
+# Description of a winget package (from 'winget show'), "" when unknown. Reuses the last lookup.
+function Get-WingetDescription {
+    param([string]$Id)
+    if ($script:WingetLastInfo -and $script:WingetLastInfo.Id -eq $Id) { return [string]$script:WingetLastInfo.Description }
+    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { return "" }
+    [void](Test-WingetId -Id $Id)
+    if ($script:WingetLastInfo -and $script:WingetLastInfo.Id -eq $Id) { return [string]$script:WingetLastInfo.Description }
+    return ""
 }
 
 # Downloads a file from a URL showing a console progress bar.
@@ -2374,6 +2427,7 @@ function Invoke-ForcePending {
         Write-Host ""
         Write-Host " Force-installing $($a.Name)..." -ForegroundColor Cyan
         & winget install --id $a.Id --exact --force --silent --accept-source-agreements --accept-package-agreements
+        $fRc = $LASTEXITCODE; Write-ItbHistory -Action 'Force install' -App @{ Name = $a.Name; ID = $a.Id; Type = 'Winget' } -Result (Get-ExitResult $fRc) -Code $fRc; $global:LASTEXITCODE = $fRc
         Show-Message "$($a.Id): winget exit code $LASTEXITCODE." $(if ($LASTEXITCODE -eq 0) { "Success" } else { "Warning" })
     }
     Complete-Progress -Id 2
@@ -2392,6 +2446,9 @@ function Invoke-WingetUpgradeAll {
         $upT0 = [datetime]::UtcNow
         Show-Progress -Activity 'Updating all apps' -Status 'winget upgrade --all (see the output below)' -Id 2
         try { & winget @wArgs } finally { Complete-Progress -Id 2 }
+        $upRc = $LASTEXITCODE
+        Write-ItbHistory -Action 'Update all' -Result (Get-ExitResult $upRc) -Code $upRc
+        $global:LASTEXITCODE = $upRc
         Write-Host ""
         Write-Host " Elapsed: $(Format-Elapsed ([datetime]::UtcNow - $upT0).TotalSeconds)" -ForegroundColor DarkGray
         Show-Message "Update pass finished (winget exit code $LASTEXITCODE)." "Info"
@@ -2413,6 +2470,35 @@ function Invoke-WingetUpgradeAll {
         if ($k -eq "U") { Start-UserScopeUpgrade; return }
         if ($k -ne "R") { return }
     }
+}
+
+# Type "GitHub": ID = "owner/repo" or "owner/repo|asset-pattern" (wildcards * ?). At install
+# time the LATEST release is read from the GitHub API and the matching asset is downloaded,
+# so the catalog never goes stale. Without a pattern: the first .msi, else .exe, preferring
+# x64 names. The SHA-256 is taken from the asset "digest" the API publishes (when present).
+# Returns @{ Url; Name; Tag; Sha256 } or throws.
+function Resolve-GitHubAsset {
+    param([string]$Spec)
+    $repo, $pat = @("$Spec" -split '\|', 2)
+    if ($repo -notmatch '^[A-Za-z0-9][\w.\-]*/[\w.\-]+$') { throw "invalid GitHub source '$Spec'" }
+    $bytes = Get-RemoteBytes -Url "https://api.github.com/repos/$repo/releases/latest" -MaxBytes 4194304 -TimeoutSec 30
+    $rel = (Convert-BytesToText $bytes) | ConvertFrom-Json
+    $assets = @($rel.assets | Where-Object { $_.browser_download_url })
+    if ($assets.Count -eq 0) { throw "the latest release of $repo ($($rel.tag_name)) has no downloadable files" }
+    $pick = $null
+    if ($pat) { $pick = @($assets | Where-Object { $_.name -like $pat }) | Select-Object -First 1 }
+    else {
+        foreach ($ext in '.msi', '.exe') {
+            $c = @($assets | Where-Object { $_.name -like "*$ext" -and $_.name -notmatch '(?i)arm64|aarch64|symbols|debug' })
+            $pref = @($c | Where-Object { $_.name -match '(?i)x64|amd64|win64|x86_64' })
+            $pick = @($pref + $c) | Select-Object -First 1
+            if ($pick) { break }
+        }
+    }
+    if (-not $pick) { throw "no file of $repo $($rel.tag_name) matches '$(if ($pat) { $pat } else { '*.msi / *.exe' })'. Files: $((@($assets | ForEach-Object { $_.name }) | Select-Object -First 12) -join ', ')" }
+    $sha = ""
+    if ("$($pick.digest)" -match '^sha256:([0-9a-fA-F]{64})$') { $sha = $Matches[1].ToLowerInvariant() }
+    return @{ Url = [string]$pick.browser_download_url; Name = [string]$pick.name; Tag = [string]$rel.tag_name; Sha256 = $sha }
 }
 
 # Extra winget arguments for a catalog type: MSStore apps are pinned to the msstore source.
@@ -2466,14 +2552,29 @@ function Install-App {
         Write-Host "    Running silent installer ($(Get-InstallerKind $App.ID))..." -ForegroundColor Cyan
         if (Invoke-DownloadedInstaller -Url $App.ID -Params $App.Params -Sha256 "$($App.Sha256)") {
             Show-Message "Installed successfully: $($App.Name)" "Success"
-        }
+            Write-ItbHistory -Action 'Install' -App $App -Result 'OK'
+        } else { Write-ItbHistory -Action 'Install' -App $App -Result 'FAILED' -Detail 'installer failed or SHA-256 mismatch' }
+    }
+    elseif ($App.Type -eq "GitHub") {
+        # Latest GitHub release asset (resolved now, verified with the published digest)
+        try {
+            Write-Host "    Looking up the latest release of $(($App.ID -split '\|')[0])..." -ForegroundColor Cyan
+            $gh = Resolve-GitHubAsset -Spec $App.ID
+            Write-Host "    Release $($gh.Tag): $($gh.Name)" -ForegroundColor Gray
+            if (-not $gh.Sha256) { Write-Host "    (GitHub publishes no digest for this file: integrity not verified)" -ForegroundColor DarkYellow }
+            if (Invoke-DownloadedInstaller -Url $gh.Url -Params $App.Params -Sha256 $gh.Sha256) {
+                Show-Message "Installed successfully: $($App.Name) $($gh.Tag)" "Success"
+                Write-ItbHistory -Action 'Install' -App $App -Result 'OK' -Detail "$($gh.Tag) $($gh.Name)"
+            } else { Write-ItbHistory -Action 'Install' -App $App -Result 'FAILED' -Detail "$($gh.Tag) $($gh.Name)" }
+        } catch { Show-Message "GitHub release lookup failed: $($_.Exception.Message)" "Error"; Write-ItbHistory -Action 'Install' -App $App -Result 'FAILED' -Detail $_.Exception.Message }
     }
     elseif ($App.Type -eq "Script") {
         # Remote install script (already vetted when it was added to the database)
         Write-Host "    Fetching and running remote script..." -ForegroundColor Cyan
         if (Invoke-RemoteScript -Url $App.ID -Arguments $App.Params) {
             Show-Message "Script executed: $($App.Name)" "Success"
-        }
+            Write-ItbHistory -Action 'Install' -App $App -Result 'OK'
+        } else { Write-ItbHistory -Action 'Install' -App $App -Result 'FAILED' }
     }
     else {
         # Installation via Winget (also covers MSStore). --exact: never a "closest match" package;
@@ -2481,6 +2582,9 @@ function Install-App {
         $srcArgs = @(Get-WingetSourceArgs -Type $App.Type)
         winget install --id $App.ID --exact @srcArgs --silent `
             --accept-source-agreements --accept-package-agreements --include-unknown
+        $wgRc = $LASTEXITCODE
+        Write-ItbHistory -Action 'Install' -App $App -Result (Get-ExitResult $wgRc) -Code $wgRc
+        $global:LASTEXITCODE = $wgRc
 
         if ($LASTEXITCODE -eq 0) {
             Show-Message "Installed successfully: $($App.Name)" "Success"
@@ -2502,7 +2606,7 @@ function Uninstall-App {
     Write-Host ""
     Write-Host " >> Uninstalling: $($App.Name)" -ForegroundColor Red
 
-    if ($App.Type -eq "Download") {
+    if ($App.Type -eq "Download" -or $App.Type -eq "GitHub") {
         # Find the uninstaller in the Windows registry (32/64-bit + current user). Order of trust:
         #  1. UninstallMatch = MSI ProductCode {GUID}  -> msiexec /x {GUID} /qn (exact, safest)
         #  2. UninstallMatch = exact DisplayName (wildcards * ? allowed)
@@ -2512,6 +2616,7 @@ function Uninstall-App {
         if ($um -match '^\{[0-9A-Fa-f\-]{36}\}$') {
             Write-Host "    Running: msiexec /x $um /qn /norestart" -ForegroundColor DarkGray
             $rc = (Start-Process -FilePath msiexec.exe -ArgumentList "/x $um /qn /norestart" -Wait -PassThru).ExitCode
+            Write-ItbHistory -Action 'Uninstall' -App $App -Result (Get-ExitResult $rc) -Code $rc -Detail "msiexec /x $um"
             if (@(0, 3010, 1641) -contains $rc) { Show-Message "Uninstalled: $($App.Name)" "Success" }
             elseif ($rc -eq 1605) { Show-Message "Not found in Windows registry (ProductCode $um): $($App.Name)" "Warning" }
             else { Show-Message "Completed with exit code $rc : $($App.Name)" "Warning" }
@@ -2551,6 +2656,8 @@ function Uninstall-App {
                 Write-Host "    Uninstalling: $($entry.DisplayName)" -ForegroundColor Cyan
                 Write-Host "    Running: $cmd" -ForegroundColor DarkGray
                 cmd /c $cmd
+                $unRc = $LASTEXITCODE
+                Write-ItbHistory -Action 'Uninstall' -App $App -Result (Get-ExitResult $unRc) -Code $unRc -Detail "$($entry.DisplayName)"
                 Show-Message "Uninstalled: $($App.Name)" "Success"
             }
             else {
@@ -2564,6 +2671,9 @@ function Uninstall-App {
     else {
         $srcArgs = @(Get-WingetSourceArgs -Type $App.Type)
         winget uninstall --id $App.ID --exact @srcArgs --silent --accept-source-agreements
+        $wgRc = $LASTEXITCODE
+        Write-ItbHistory -Action 'Uninstall' -App $App -Result (Get-ExitResult $wgRc) -Code $wgRc
+        $global:LASTEXITCODE = $wgRc
 
         if ($LASTEXITCODE -eq 0) {
             Show-Message "Uninstalled: $($App.Name)" "Success"
@@ -2587,9 +2697,14 @@ function Show-InstallMenu {
     $res = Invoke-SelectionMenu `
         -Title   "INSTALL APPLICATIONS" `
         -Items   $items `
-        -Actions @(@{ Key="I"; Text="Install selected" }) `
+        -Actions @(@{ Key="I"; Text="Install selected" }, @{ Key="R"; Text="Install selected on OTHER PCs (WinRM)" }) `
         -GroupByTag
 
+    if ($res -and $res.Action -eq "R") {
+        if ($res.Items.Count -eq 0) { Show-Message "You didn't select any app." "Warning"; Start-Sleep -Seconds 1; return }
+        Show-RemoteDeployMenu -Apps $res.Items -Verb Install
+        return
+    }
     if ($res -and $res.Action -eq "I") {
         if ($res.Items.Count -eq 0) {
             Show-Message "You didn't select any app." "Warning"
@@ -2615,9 +2730,14 @@ function Show-UninstallMenu {
     $res = Invoke-SelectionMenu `
         -Title   "UNINSTALL APPLICATIONS" `
         -Items   $items `
-        -Actions @(@{ Key="D"; Text="Uninstall selected" }) `
+        -Actions @(@{ Key="D"; Text="Uninstall selected" }, @{ Key="R"; Text="Uninstall selected on OTHER PCs (WinRM)" }) `
         -GroupByTag
 
+    if ($res -and $res.Action -eq "R") {
+        if ($res.Items.Count -eq 0) { Show-Message "You didn't select any app." "Warning"; Start-Sleep -Seconds 1; return }
+        Show-RemoteDeployMenu -Apps $res.Items -Verb Uninstall
+        return
+    }
     if ($res -and $res.Action -eq "D") {
         if ($res.Items.Count -eq 0) {
             Show-Message "You didn't select any app." "Warning"
@@ -2780,6 +2900,493 @@ function Show-UninstallFromPackMenu {
             }
         }
     } while ($true)
+}
+
+# ============================================================================
+# MODULE 9b: HISTORY, INVENTORY, SCHEDULED TASKS AND REMOTE DEPLOYMENT (v4.15.0)
+#
+# Write-ItbHistory / Get-ItbHistory   -> every install / uninstall / update is appended to
+#                                        %LOCALAPPDATA%\ITToolBox\logs\history.jsonl
+#                                        (date, user, computer, action, app, result, code)
+# Get-AppInventory / Export-AppInventory -> installed or not, installed and available version
+#                                        of every catalog app; CSV + HTML report
+# Register-ItbTask / Get-ItbTasks / Invoke-ItbRunTask -> Windows Task Scheduler jobs that
+#                                        start this script with -RunTask UpgradeAll | Sync |
+#                                        Inventory (headless, log + history)
+# Invoke-RemoteDeploy                 -> install / uninstall catalog apps on other PCs over
+#                                        WinRM (PowerShell remoting), one result per PC and app
+# ============================================================================
+
+function Get-ItbRoot { return (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'ITToolBox') }
+function Get-ItbSubDir {
+    param([string]$Name)
+    $d = Join-Path (Get-ItbRoot) $Name
+    if (-not (Test-Path -LiteralPath $d)) { try { New-Item -ItemType Directory -Path $d -Force | Out-Null } catch { } }
+    return $d
+}
+function Get-HistoryFile { return (Join-Path (Get-ItbSubDir 'logs') 'history.jsonl') }
+
+# Appends one entry. Never throws (history must not break an install). Rotates at 5 MB.
+function Write-ItbHistory {
+    param([string]$Action, [object]$App = $null, [string]$Result = '', [object]$Code = $null, [string]$Detail = '', [string]$Target = '')
+    try {
+        $f = Get-HistoryFile
+        if ((Test-Path -LiteralPath $f) -and (Get-Item -LiteralPath $f).Length -gt 5MB) {
+            Move-Item -LiteralPath $f -Destination ($f -replace '\.jsonl$', '.1.jsonl') -Force
+        }
+        $o = [ordered]@{
+            Date     = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss')
+            User     = "$env:USERDOMAIN\$env:USERNAME"
+            Computer = $(if ($Target) { $Target } else { "$env:COMPUTERNAME" })
+            Action   = $Action
+            Name     = $(if ($App) { "$($App.Name)" } else { '' })
+            ID       = $(if ($App) { "$($App.ID)" } else { '' })
+            Type     = $(if ($App) { "$($App.Type)" } else { '' })
+            Result   = $Result
+            Code     = $(if ($null -ne $Code) { "$Code" } else { '' })
+            Detail   = (ConvertTo-SafeText $Detail 300)
+            Source   = $(if ($script:ItbRunTask) { "task:$($script:ItbRunTask)" } elseif ($script:UI_JobActive -or $script:UI_IsWorker) { 'web' } elseif ($script:AI_InAction) { 'ai' } else { 'console' })
+        }
+        $line = ConvertTo-Json -InputObject $o -Compress
+        [System.IO.File]::AppendAllText($f, $line + "`n", (New-Object System.Text.UTF8Encoding($false)))
+    } catch { }
+}
+
+# Result word for a winget / installer exit code.
+function Get-ExitResult {
+    param([object]$Code)
+    if ($null -eq $Code) { return 'UNKNOWN' }
+    $c = [int64]$Code
+    if (@(0, 3010, 1641) -contains $c) { return 'OK' }
+    if ($c -eq -1978335189 -or $c -eq -1978335135) { return 'NO CHANGE' }
+    return 'FAILED'
+}
+
+function Get-ItbHistory {
+    param([int]$Last = 500, [string]$Filter = '')
+    $f = Get-HistoryFile
+    if (-not (Test-Path -LiteralPath $f)) { return @() }
+    $lines = @(Get-Content -LiteralPath $f -Tail ([Math]::Max($Last * 3, 300)) -Encoding UTF8 -ErrorAction SilentlyContinue)
+    $out = @()
+    foreach ($l in $lines) { if ($l.Trim()) { try { $out += ($l | ConvertFrom-Json) } catch { } } }
+    if ($Filter) { $q = $Filter.ToLowerInvariant(); $out = @($out | Where-Object { ("$($_.Action) $($_.Name) $($_.ID) $($_.Result) $($_.Computer) $($_.Date)").ToLowerInvariant().Contains($q) }) }
+    if ($out.Count -gt $Last) { $out = @($out[($out.Count - $Last)..($out.Count - 1)]) }
+    return $out
+}
+
+function Export-ItbHistoryCsv {
+    param([string]$Path = '')
+    if (-not $Path) { $Path = Join-Path (Get-ItbSubDir 'reports') ("ITToolBox_History_{0}.csv" -f (Get-Date -Format 'yyyyMMdd_HHmmss')) }
+    $rows = @(Get-ItbHistory -Last 100000)
+    $rows | Select-Object Date, Computer, User, Source, Action, Name, ID, Type, Result, Code, Detail |
+        Export-Csv -LiteralPath $Path -NoTypeInformation -Encoding UTF8
+    return $Path
+}
+
+function Show-HistoryMenu {
+    $filter = ''
+    do {
+        Show-Header
+        Show-PageTitle "HISTORY (installs, uninstalls, updates)"
+        $rows = @(Get-ItbHistory -Last 40 -Filter $filter)
+        Write-Host " File: $(Get-HistoryFile)" -ForegroundColor DarkGray
+        if ($filter) { Write-Host " Filter: $filter" -ForegroundColor Cyan }
+        Write-Host ""
+        if ($rows.Count -eq 0) { Write-Host " (no entries)" -ForegroundColor DarkGray }
+        foreach ($r in $rows) {
+            $col = switch ($r.Result) { 'OK' { 'Green' } 'NO CHANGE' { 'Gray' } 'FAILED' { 'Red' } default { 'Yellow' } }
+            Write-Host (" {0}  {1,-10} {2,-9} {3}{4}" -f $r.Date, $r.Action, $r.Result, $r.Name, $(if ($r.Computer -ne $env:COMPUTERNAME) { "  @" + $r.Computer } else { '' })) -ForegroundColor $col
+        }
+        Show-PageFooter "[F] Filter (text)`n[E] Export everything to CSV`n[C] Clear the history (YES)`n[V] Back"
+        switch ((Read-Host).Trim().ToUpper()) {
+            "F" { $filter = (Read-Host " Text to filter (ENTER = no filter)").Trim() }
+            "E" { $p = Export-ItbHistoryCsv; Show-Message "Exported: $p" "Success"; Wait-KeyPress }
+            "C" { if ((Read-Host " Type YES to delete the history").Trim().ToUpper() -eq 'YES') { Remove-Item -LiteralPath (Get-HistoryFile) -Force -ErrorAction SilentlyContinue; Show-Message "History cleared." "Success"; Wait-KeyPress } }
+            "V" { return }
+        }
+    } while ($true)
+}
+
+# ---- inventory --------------------------------------------------------------------------
+# Installed winget packages with versions: 'winget export --include-versions' is machine
+# readable (no table parsing); available versions come from the pending-upgrades list.
+function Get-WingetInstalledMap {
+    $map = @{}
+    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { return $map }
+    $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("ittoolbox_inv_{0}.json" -f ([System.IO.Path]::GetRandomFileName() -replace '\.', ''))
+    try {
+        [void](Invoke-Busy -Label 'Reading installed apps (winget export)' -Script { param($f) & winget export -o $f --include-versions --accept-source-agreements --disable-interactivity 2>&1 | Out-String } -ArgumentList @($tmp))
+        if (Test-Path -LiteralPath $tmp) {
+            $j = Get-Content -LiteralPath $tmp -Raw -Encoding UTF8 | ConvertFrom-Json
+            foreach ($s in @($j.Sources)) { foreach ($p in @($s.Packages)) { if ($p.PackageIdentifier) { $map["$($p.PackageIdentifier)".ToLowerInvariant()] = "$($p.Version)" } } }
+        }
+    } catch { } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+    return $map
+}
+
+function Get-RegistryInstalled {
+    param([string]$Name, [string]$Match = '')
+    $rp = @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*')
+    $all = @(Get-ItemProperty $rp -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName })
+    if ($Match -match '^\{[0-9A-Fa-f\-]{36}\}$') { $e = @($all | Where-Object { $_.PSChildName -eq $Match }) | Select-Object -First 1 }
+    elseif ($Match) { $e = @($all | Where-Object { $_.DisplayName -like $Match }) | Select-Object -First 1 }
+    else { $e = @($all | Where-Object { $_.DisplayName -like "*$Name*" }) | Select-Object -First 1 }
+    if ($e) { return @{ Installed = $true; Version = "$($e.DisplayVersion)" } }
+    return @{ Installed = $false; Version = '' }
+}
+
+function Get-AppInventory {
+    param([object[]]$Apps = $null)
+    if ($null -eq $Apps) { $Apps = @($script:AppsConfig) }
+    $list = @($Apps | Sort-Object Category, Name)
+    Show-Progress -Activity 'Inventory' -Status 'Reading installed apps' -Percent 5 -Id 3
+    $inst = Get-WingetInstalledMap
+    Show-Progress -Activity 'Inventory' -Status 'Reading available updates' -Percent 35 -Id 3
+    $upd = @{}
+    if (@($list | Where-Object { $_.Type -eq 'Winget' -or $_.Type -eq 'MSStore' }).Count -gt 0 -and (Get-Command winget -ErrorAction SilentlyContinue)) {
+        foreach ($u in @(Get-PendingWingetUpgrades)) { $upd["$($u.Id)".ToLowerInvariant()] = $true }
+    }
+    $rows = @(); $i = 0
+    foreach ($a in $list) {
+        $i++
+        Show-Progress -Activity 'Inventory' -Status ("{0}/{1}: {2}" -f $i, $list.Count, $a.Name) -Percent (40 + [int]($i * 60 / [Math]::Max(1, $list.Count))) -Id 3
+        $k = "$($a.ID)".ToLowerInvariant(); $ok = $false; $ver = ''
+        if ($a.Type -eq 'Winget' -or $a.Type -eq 'MSStore') {
+            if ($inst.ContainsKey($k)) { $ok = $true; $ver = $inst[$k] }
+        } else {
+            $r = Get-RegistryInstalled -Name $a.Name -Match "$($a.UninstallMatch)"
+            $ok = $r.Installed; $ver = $r.Version
+        }
+        $rows += [pscustomobject][ordered]@{
+            Category = "$($a.Category)"; Name = "$($a.Name)"; ID = "$($a.ID)"; Type = "$($a.Type)"
+            Installed = $(if ($ok) { 'Yes' } else { 'No' }); Version = $ver
+            Update = $(if ($ok -and $upd.ContainsKey($k)) { 'Available' } else { '' })
+        }
+    }
+    Complete-Progress -Id 3
+    return $rows
+}
+
+function ConvertTo-HtmlText { param([object]$s) return [System.Net.WebUtility]::HtmlEncode("$s") }
+
+# Writes CSV + HTML. Returns @{ Csv; Html; Total; Installed; Updates }.
+function Export-AppInventory {
+    param([object[]]$Rows, [string]$Folder = '')
+    if (-not $Folder) { $Folder = Get-ItbSubDir 'reports' }
+    $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
+    $base = Join-Path $Folder ("ITToolBox_Inventory_{0}_{1}" -f $env:COMPUTERNAME, $stamp)
+    $csv = "$base.csv"; $html = "$base.html"
+    $Rows | Export-Csv -LiteralPath $csv -NoTypeInformation -Encoding UTF8
+    $n = @($Rows).Count; $ni = @($Rows | Where-Object { $_.Installed -eq 'Yes' }).Count; $nu = @($Rows | Where-Object { $_.Update }).Count
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.Append('<!doctype html><html><head><meta charset="utf-8"><title>ITToolBox inventory ' + (ConvertTo-HtmlText $env:COMPUTERNAME) + '</title><style>body{font:14px Segoe UI,Arial,sans-serif;margin:24px;color:#1b2430}h1{font-size:20px;margin:0 0 4px}p{color:#5b6775;margin:0 0 16px}table{border-collapse:collapse;width:100%}th,td{padding:6px 10px;border-bottom:1px solid #e3e8ee;text-align:left}th{background:#f3f6f9;font-weight:600}tr.no td{color:#8a96a3}.up{color:#b45309;font-weight:600}.y{color:#15803d;font-weight:600}td.m{font-family:Consolas,monospace;font-size:12.5px}</style></head><body>')
+    [void]$sb.Append('<h1>ITToolBox inventory - ' + (ConvertTo-HtmlText $env:COMPUTERNAME) + '</h1><p>' + (Get-Date -Format 'yyyy-MM-dd HH:mm') + ' &middot; ' + $n + ' catalog apps &middot; ' + $ni + ' installed &middot; ' + $nu + ' with updates &middot; ITToolBox v' + $SCRIPT_VERSION + '</p>')
+    [void]$sb.Append('<table><thead><tr><th>Category</th><th>Name</th><th>ID</th><th>Type</th><th>Installed</th><th>Version</th><th>Update</th></tr></thead><tbody>')
+    foreach ($r in $Rows) {
+        [void]$sb.Append('<tr class="' + $(if ($r.Installed -eq 'Yes') { 'yes' } else { 'no' }) + '"><td>' + (ConvertTo-HtmlText $r.Category) + '</td><td>' + (ConvertTo-HtmlText $r.Name) + '</td><td class="m">' + (ConvertTo-HtmlText $r.ID) + '</td><td>' + (ConvertTo-HtmlText $r.Type) + '</td><td' + $(if ($r.Installed -eq 'Yes') { ' class="y"' } else { '' }) + '>' + (ConvertTo-HtmlText $r.Installed) + '</td><td class="m">' + (ConvertTo-HtmlText $r.Version) + '</td><td class="up">' + (ConvertTo-HtmlText $r.Update) + '</td></tr>')
+    }
+    [void]$sb.Append('</tbody></table></body></html>')
+    [System.IO.File]::WriteAllText($html, $sb.ToString(), (New-Object System.Text.UTF8Encoding($false)))
+    return @{ Csv = $csv; Html = $html; Total = $n; Installed = $ni; Updates = $nu }
+}
+
+function Show-InventoryReport {
+    Show-Header
+    Show-PageTitle "INVENTORY REPORT"
+    if (@($script:AppsConfig).Count -eq 0) { Show-Message "The catalog is empty." "Warning"; Wait-KeyPress; return }
+    $rows = @(Get-AppInventory)
+    $r = Export-AppInventory -Rows $rows
+    Write-Host ""
+    foreach ($x in @($rows | Where-Object { $_.Installed -eq 'Yes' } | Select-Object -First 40)) {
+        Write-Host (" {0,-34} {1,-18} {2}" -f $x.Name, $x.Version, $(if ($x.Update) { '-> update available' } else { '' })) -ForegroundColor $(if ($x.Update) { 'Yellow' } else { 'Green' })
+    }
+    Write-Host ""
+    Show-Message ("{0} catalog app(s): {1} installed, {2} with updates." -f $r.Total, $r.Installed, $r.Updates) "Info"
+    Write-Host " CSV : $($r.Csv)" -ForegroundColor Gray
+    Write-Host " HTML: $($r.Html)" -ForegroundColor Gray
+    Write-ItbHistory -Action 'Inventory' -Result 'OK' -Detail ("{0} apps, {1} installed, {2} updates" -f $r.Total, $r.Installed, $r.Updates)
+    if ((Read-Host " Open the HTML report? (Y/N)").Trim().ToUpper() -in @('Y', 'S')) { try { Start-Process -FilePath $r.Html } catch { } }
+}
+
+# ---- scheduled tasks -------------------------------------------------------------------
+$script:ItbTaskPath  = '\ITToolBox\'
+$script:ItbTaskKinds = [ordered]@{
+    UpgradeAll = 'Update all apps (winget upgrade --all)'
+    Sync       = 'Catalog sync from the default source (safe changes only, https)'
+    Inventory  = 'Inventory report (CSV + HTML)'
+}
+
+function Get-ItbTasks {
+    try { return @(Get-ScheduledTask -TaskPath $script:ItbTaskPath -ErrorAction Stop | ForEach-Object {
+        $i = $null; try { $i = $_ | Get-ScheduledTaskInfo -ErrorAction Stop } catch { }
+        [pscustomobject]@{ Name = $_.TaskName; State = "$($_.State)"; Next = $(if ($i -and $i.NextRunTime) { $i.NextRunTime.ToString('yyyy-MM-dd HH:mm') } else { '' }); Last = $(if ($i -and $i.LastRunTime -and $i.LastRunTime.Year -gt 2000) { $i.LastRunTime.ToString('yyyy-MM-dd HH:mm') } else { '' }); Result = $(if ($i) { "$($i.LastTaskResult)" } else { '' }); Args = "$(@($_.Actions)[0].Arguments)" }
+    }) } catch { return @() }
+}
+
+# Creates / replaces a task. Runs as the current user, elevated, only while logged on (no
+# password is stored). Schedule: Daily | Weekly (+ day) at HH:mm.
+function Register-ItbTask {
+    param([ValidateSet('UpgradeAll', 'Sync', 'Inventory')][string]$Kind, [ValidateSet('Daily', 'Weekly')][string]$Every = 'Daily', [string]$At = '03:00', [string]$Day = 'Sunday')
+    if ([string]::IsNullOrEmpty($ScriptPath)) { throw 'the script must run from a .ps1 file' }
+    if ($At -notmatch '^([01]?\d|2[0-3]):[0-5]\d$') { throw "invalid time '$At' (HH:mm)" }
+    $exe = (Get-Process -Id $PID).Path
+    $arg = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$ScriptPath`" -RunTask $Kind"
+    $act = New-ScheduledTaskAction -Execute $exe -Argument $arg
+    $t = [datetime]::ParseExact($At, 'H:mm', [Globalization.CultureInfo]::InvariantCulture)
+    $trg = if ($Every -eq 'Weekly') { New-ScheduledTaskTrigger -Weekly -DaysOfWeek $Day -At $t } else { New-ScheduledTaskTrigger -Daily -At $t }
+    $pr = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Highest
+    $set = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 4) -MultipleInstances IgnoreNew
+    $name = "ITToolBox - $Kind"
+    Register-ScheduledTask -TaskName $name -TaskPath $script:ItbTaskPath -Action $act -Trigger $trg -Principal $pr -Settings $set -Description "ITToolBox v${SCRIPT_VERSION}: $($script:ItbTaskKinds[$Kind])" -Force | Out-Null
+    return $name
+}
+
+function Unregister-ItbTask { param([string]$Name) Unregister-ScheduledTask -TaskName $Name -TaskPath $script:ItbTaskPath -Confirm:$false -ErrorAction Stop }
+function Start-ItbTask { param([string]$Name) Start-ScheduledTask -TaskName $Name -TaskPath $script:ItbTaskPath -ErrorAction Stop }
+function Get-ItbTaskLog {
+    param([string]$Kind)
+    $f = Get-ChildItem -LiteralPath (Get-ItbSubDir 'logs') -Filter "task-$Kind-*.log" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    return $f
+}
+
+function Show-ScheduledTasksMenu {
+    do {
+        Show-Header
+        Show-PageTitle "SCHEDULED TASKS (Windows Task Scheduler)"
+        $ts = @(Get-ItbTasks)
+        if ($ts.Count -eq 0) { Write-Host " No ITToolBox tasks yet." -ForegroundColor DarkGray }
+        for ($i = 0; $i -lt $ts.Count; $i++) {
+            Write-Host (" [{0}] {1,-26} {2,-9} next: {3,-16} last: {4} (result {5})" -f ($i + 1), $ts[$i].Name, $ts[$i].State, $ts[$i].Next, $ts[$i].Last, $ts[$i].Result) -ForegroundColor White
+        }
+        Write-Host ""
+        Write-Host " Tasks run this script hidden with -RunTask, as you, elevated, while you are logged on." -ForegroundColor DarkGray
+        Write-Host " Each run writes a log in $(Get-ItbSubDir 'logs') and entries in the history." -ForegroundColor DarkGray
+        Show-PageFooter "[N] New / replace a task`n[D] Delete a task`n[R] Run a task now`n[L] Show the last log of a task`n[V] Back"
+        $k = (Read-Host).Trim().ToUpper()
+        if ($k -eq 'V') { return }
+        if ($k -eq 'N') {
+            $kinds = @($script:ItbTaskKinds.Keys)
+            for ($i = 0; $i -lt $kinds.Count; $i++) { Write-Host ("   [{0}] {1}" -f ($i + 1), $script:ItbTaskKinds[$kinds[$i]]) -ForegroundColor White }
+            $c = (Read-Host " Task [1-3]").Trim()
+            if ($c -notmatch '^[1-3]$') { continue }
+            $kind = $kinds[[int]$c - 1]
+            $ev = if ((Read-Host " [1] Daily  [2] Weekly").Trim() -eq '2') { 'Weekly' } else { 'Daily' }
+            $day = 'Sunday'
+            if ($ev -eq 'Weekly') { $dd = (Read-Host " Day (Monday..Sunday, ENTER = Sunday)").Trim(); if ($dd -match '^(?i)(monday|tuesday|wednesday|thursday|friday|saturday|sunday)$') { $day = (Get-Culture).TextInfo.ToTitleCase($dd.ToLower()) } }
+            $at = (Read-Host " Time HH:mm (ENTER = 03:00)").Trim(); if (-not $at) { $at = '03:00' }
+            try { $n = Register-ItbTask -Kind $kind -Every $ev -At $at -Day $day; Show-Message "Task '$n' saved ($ev $(if ($ev -eq 'Weekly') { $day }) $at)." "Success" } catch { Show-Message "Could not create the task: $($_.Exception.Message)" "Error" }
+            Wait-KeyPress; continue
+        }
+        if (@('D', 'R', 'L') -contains $k) {
+            if ($ts.Count -eq 0) { continue }
+            $n = (Read-Host " Task number").Trim()
+            if ($n -notmatch '^\d+$' -or [int]$n -lt 1 -or [int]$n -gt $ts.Count) { continue }
+            $t = $ts[[int]$n - 1]
+            try {
+                if ($k -eq 'D') { if ((Read-Host " Type YES to delete '$($t.Name)'").Trim().ToUpper() -eq 'YES') { Unregister-ItbTask $t.Name; Show-Message "Deleted." "Success" } }
+                elseif ($k -eq 'R') { Start-ItbTask $t.Name; Show-Message "Started in the background: see the log with [L] when it ends." "Success" }
+                else {
+                    $kind = ($t.Name -replace '^ITToolBox - ', '')
+                    $f = Get-ItbTaskLog $kind
+                    if ($f) { Write-Host ""; Get-Content -LiteralPath $f.FullName -Tail 40 | ForEach-Object { Write-Host " $_" -ForegroundColor Gray } } else { Show-Message "No log yet." "Info" }
+                }
+            } catch { Show-Message $_.Exception.Message "Error" }
+            Wait-KeyPress
+        }
+    } while ($true)
+}
+
+# Headless run started by a scheduled task: .\ITToolBox.ps1 -RunTask UpgradeAll|Sync|Inventory
+# Returns the process exit code (0 = ok).
+function Invoke-ItbRunTask {
+    param([string]$Kind)
+    $script:ItbRunTask = $Kind
+    $log = Join-Path (Get-ItbSubDir 'logs') ("task-{0}-{1}.log" -f $Kind, (Get-Date -Format 'yyyyMMdd_HHmmss'))
+    try { Start-Transcript -LiteralPath $log -Force | Out-Null } catch { }
+    $rc = 0
+    try {
+        Write-Host "ITToolBox v$SCRIPT_VERSION - scheduled task $Kind - $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') - $env:COMPUTERNAME"
+        switch ($Kind) {
+            'UpgradeAll' {
+                if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { throw 'winget is not available' }
+                & winget upgrade --all --include-unknown --silent --accept-source-agreements --accept-package-agreements --disable-interactivity
+                $c = $LASTEXITCODE
+                Write-ItbHistory -Action 'Update all' -Result (Get-ExitResult $c) -Code $c
+                if ((Get-ExitResult $c) -eq 'FAILED') { $rc = 1 }
+            }
+            'Sync' {
+                $src = Resolve-CatalogSource $script:SyncSettings.DefaultUrl
+                if (-not $src) { throw 'the default catalog source is not valid' }
+                if (-not (Test-AutoSafeSource $src)) { throw 'automatic sync needs an https (or local file) source' }
+                $b = Get-CatalogBytes -Source $src -Quiet
+                if ($null -eq $b -or $b.Length -eq 0) { throw "could not download the catalog ($($script:LastCatalogError))" }
+                $e = @{ Json = ((Convert-BytesToText $b) | ConvertFrom-Json); Hash = (Get-Sha256Hex -Bytes $b) }
+                Invoke-StartupApps -Src $src -E $e -Auto $true
+                Write-ItbHistory -Action 'Sync' -Result 'OK' -Detail $script:SyncSettings.DefaultUrl
+            }
+            'Inventory' {
+                $r = Export-AppInventory -Rows @(Get-AppInventory)
+                Write-Host "CSV : $($r.Csv)"; Write-Host "HTML: $($r.Html)"
+                Write-ItbHistory -Action 'Inventory' -Result 'OK' -Detail ("{0} apps, {1} installed, {2} updates" -f $r.Total, $r.Installed, $r.Updates)
+            }
+            default { throw "unknown task '$Kind' (UpgradeAll, Sync, Inventory)" }
+        }
+    } catch {
+        Write-Host "ERROR: $($_.Exception.Message)"
+        Write-ItbHistory -Action $Kind -Result 'FAILED' -Detail $_.Exception.Message
+        $rc = 2
+    } finally {
+        try { Stop-Transcript | Out-Null } catch { }
+        # keep the 30 newest logs per task
+        try { Get-ChildItem -LiteralPath (Get-ItbSubDir 'logs') -Filter "task-$Kind-*.log" | Sort-Object LastWriteTime -Descending | Select-Object -Skip 30 | Remove-Item -Force } catch { }
+    }
+    return $rc
+}
+
+# ---- remote deployment (WinRM) ----------------------------------------------------------
+# Runs on each remote PC. winget is resolved from WindowsApps when it is not on the PATH of
+# the remote session; downloads are verified with SHA-256 when the catalog has one.
+$script:RemoteDeploySb = {
+    param($Items, [string]$Verb)
+    $ProgressPreference = 'SilentlyContinue'
+    $wg = (Get-Command winget.exe -ErrorAction SilentlyContinue).Source
+    if (-not $wg) {
+        $wg = Get-ChildItem "$env:ProgramFiles\WindowsApps\Microsoft.DesktopAppInstaller_*_x64__8wekyb3d8bbwe\winget.exe" -ErrorAction SilentlyContinue |
+              Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName
+    }
+    function RunDl($u, $p, $sh) {
+        $ext = [IO.Path]::GetExtension(([Uri]$u).AbsolutePath).ToLowerInvariant(); if ($ext -notin '.msi', '.exe') { $ext = '.exe' }
+        $f = Join-Path $env:TEMP ("itb_" + [Guid]::NewGuid().ToString('N') + $ext)
+        try {
+            [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072
+            (New-Object Net.WebClient).DownloadFile($u, $f)
+            if ($sh) { $h = (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLowerInvariant(); if ($h -ne $sh) { return @{ Code = $null; Detail = "SHA-256 mismatch ($h)" } } }
+            if ($ext -eq '.msi') { $a = if ($p -match '(?i)(^|\s)/(qn|quiet|passive)') { $p } else { "/qn /norestart $p".Trim() }; $c = (Start-Process msiexec.exe -ArgumentList "/i `"$f`" $a" -Wait -PassThru).ExitCode }
+            else { $a = if ($p) { $p } else { '/S /quiet /norestart' }; $c = (Start-Process $f -ArgumentList $a -Wait -PassThru).ExitCode }
+            return @{ Code = $c; Detail = '' }
+        } catch { return @{ Code = $null; Detail = $_.Exception.Message } } finally { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
+    }
+    foreach ($it in @($Items)) {
+        $r = @{ Code = $null; Detail = '' }
+        try {
+            if ($it.Prereq -and $Verb -eq 'Install') {
+                if ($it.Prereq.Type -eq 'Winget' -and $wg) { & $wg install --id $it.Prereq.ID --exact --silent --accept-source-agreements --accept-package-agreements --disable-interactivity | Out-Null }
+                elseif ($it.Prereq.Type -eq 'Download') { [void](RunDl $it.Prereq.ID $it.Prereq.Params $it.Prereq.Sha256) }
+            }
+            if ($it.Type -eq 'Winget' -or $it.Type -eq 'MSStore') {
+                if (-not $wg) { throw 'winget not found on this PC' }
+                $src = if ($it.Type -eq 'MSStore') { @('--source', 'msstore') } else { @() }
+                $wa2 = @($Verb.ToLower(), '--id', $it.ID, '--exact') + $src + @('--silent', '--accept-source-agreements', '--disable-interactivity')
+                if ($Verb -eq 'Install') { $wa2 += '--accept-package-agreements' }
+                $o = & $wg @wa2 2>&1 | Out-String
+                $r.Code = $LASTEXITCODE; $r.Detail = (($o -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 1) -join '').Trim()
+            } elseif ($it.Type -eq 'Download' -and $Verb -eq 'Install') { $r = RunDl $it.Url $it.Params $it.Sha256 }
+            elseif ($Verb -eq 'Uninstall' -and $it.Type -eq 'Download') {
+                $m = if ($it.UninstallMatch) { $it.UninstallMatch } else { "*$($it.Name)*" }
+                if ($m -match '^\{[0-9A-Fa-f\-]{36}\}$') { $r.Code = (Start-Process msiexec.exe -ArgumentList "/x $m /qn /norestart" -Wait -PassThru).ExitCode }
+                else {
+                    $e = @(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like $m })
+                    if ($e.Count -ne 1) { throw "$($e.Count) installed programs match '$m' (set an exact 'Uninstall match')" }
+                    $cmd = if ($e[0].QuietUninstallString) { $e[0].QuietUninstallString } else { $e[0].UninstallString }
+                    if ($cmd -match '(?i)msiexec' -and $cmd -notmatch '(?i)/(qn|quiet|passive)') { $cmd = ($cmd -replace '(?i)/I\s*\{', '/X{') + ' /qn /norestart' }
+                    cmd /c $cmd | Out-Null; $r.Code = $LASTEXITCODE
+                }
+            } else { throw "type $($it.Type) is not supported remotely" }
+        } catch { $r.Detail = $_.Exception.Message }
+        [pscustomobject]@{ Computer = $env:COMPUTERNAME; Name = $it.Name; ID = $it.ID; Code = $r.Code; Detail = $r.Detail }
+    }
+}
+
+# Parses "pc1, pc2 pc3" / one per line / @C:\list.txt into a unique list of names.
+function ConvertTo-ComputerList {
+    param([string]$Text)
+    $t = "$Text".Trim()
+    if ($t.StartsWith('@')) { $p = $t.Substring(1).Trim('"'); if (Test-Path -LiteralPath $p) { $t = (Get-Content -LiteralPath $p -Raw) } else { return @() } }
+    return @($t -split '[,;\s]+' | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^[A-Za-z0-9][A-Za-z0-9\.\-]{0,252}$' } | Select-Object -Unique)
+}
+
+# Deploys apps to remote PCs over WinRM. Asks for alternate credentials when -AskCredential
+# (Read-Host, so it also works from the Web UI). Returns the result rows.
+function Invoke-RemoteDeploy {
+    param([string[]]$Computers, [object[]]$Apps, [ValidateSet('Install', 'Uninstall')][string]$Verb = 'Install', [switch]$AskCredential)
+    $pcs = @($Computers | Where-Object { $_ }); $apps = @($Apps | Where-Object { $_ })
+    if ($pcs.Count -eq 0 -or $apps.Count -eq 0) { Show-Message "Nothing to deploy (no computers or no apps)." "Warning"; return @() }
+    $cred = $null
+    if ($AskCredential) {
+        $u = (Read-Host " User for the remote PCs (DOMAIN\user)").Trim()
+        if ($u) { $pw = Read-Host " Password" -AsSecureString; $cred = New-Object System.Management.Automation.PSCredential($u, $pw) }
+    }
+    # Items: GitHub assets are resolved here once; Script apps are skipped.
+    $items = @()
+    foreach ($a in $apps) {
+        $it = @{ Name = "$($a.Name)"; ID = "$($a.ID)"; Type = "$($a.Type)"; Params = "$($a.Params)"; Sha256 = "$($a.Sha256)"; UninstallMatch = "$($a.UninstallMatch)"; Url = ''; Prereq = $null }
+        if ($a.Type -eq 'Download') { $it.Url = "$($a.ID)" }
+        if ($a.Type -eq 'GitHub') {
+            if ($Verb -eq 'Install') { try { $g = Resolve-GitHubAsset -Spec $a.ID; $it.Type = 'Download'; $it.Url = $g.Url; $it.Sha256 = $g.Sha256 } catch { Show-Message "$($a.Name): $($_.Exception.Message)" "Error"; continue } }
+            else { $it.Type = 'Download' }
+        }
+        if ($a.Type -eq 'Script') { Show-Message "$($a.Name): remote install scripts are not deployed remotely (skipped)." "Warning"; continue }
+        if ($a.Prereq -and @('Winget', 'Download') -contains "$($a.Prereq.Type)") { $it.Prereq = @{ Type = "$($a.Prereq.Type)"; ID = "$($a.Prereq.ID)"; Params = "$($a.Prereq.Params)"; Sha256 = "$($a.Prereq.Sha256)" } }
+        $items += $it
+    }
+    if ($items.Count -eq 0) { return @() }
+    # 1) which PCs answer WinRM
+    $ok = @(); $rows = @(); $i = 0
+    foreach ($pc in $pcs) {
+        $i++; Show-Progress -Activity 'Remote deployment' -Status ("Checking WinRM {0}/{1}: {2}" -f $i, $pcs.Count, $pc) -Percent ([int]($i * 20 / $pcs.Count)) -Id 6
+        try { $wa = @{ ComputerName = $pc; ErrorAction = 'Stop' }; if ($cred) { $wa.Credential = $cred; $wa.Authentication = 'Default' }; [void](Test-WSMan @wa); $ok += $pc }
+        catch { Write-Host "  [X] $pc : WinRM not reachable ($($_.Exception.Message.Split("`n")[0]))" -ForegroundColor Red; foreach ($it in $items) { $rows += [pscustomobject]@{ Computer = $pc; Name = $it.Name; ID = $it.ID; Code = $null; Detail = 'WinRM not reachable' } } }
+    }
+    # 2) run on all reachable PCs in parallel (background job), with live progress
+    if ($ok.Count -gt 0) {
+        Write-Host (" {0} on {1} PC(s): {2}" -f $(if ($Verb -eq 'Install') { 'Installing' } else { 'Uninstalling' }), $ok.Count, (($items | ForEach-Object { $_.Name }) -join ', ')) -ForegroundColor Cyan
+        $ia = @{ ComputerName = $ok; ScriptBlock = $script:RemoteDeploySb; ArgumentList = @(, $items) + @($Verb); AsJob = $true; ThrottleLimit = 16 }
+        if ($cred) { $ia.Credential = $cred }
+        $job = Invoke-Command @ia
+        $t0 = [datetime]::UtcNow
+        try {
+            while ($job.State -eq 'Running' -or $job.State -eq 'NotStarted') {
+                $done = @($job.ChildJobs | Where-Object { $_.State -ne 'Running' -and $_.State -ne 'NotStarted' }).Count
+                Show-Progress -Activity 'Remote deployment' -Status ("{0}/{1} PC(s) finished - {2}" -f $done, $ok.Count, (Format-Elapsed ([datetime]::UtcNow - $t0).TotalSeconds)) -Percent (20 + [int]($done * 80 / $ok.Count)) -Id 6
+                if ($global:ITB_ProgressHook -and (Get-Command UI-CheckCancel -ErrorAction SilentlyContinue)) { try { UI-CheckCancel } catch { Stop-Job $job; throw } }
+                Start-Sleep -Milliseconds 500
+            }
+            $rows += @(Receive-Job $job -ErrorAction SilentlyContinue -ErrorVariable rerr | Select-Object Computer, Name, ID, Code, Detail)
+            foreach ($cj in @($job.ChildJobs | Where-Object { $_.State -eq 'Failed' })) {
+                $why = "$($cj.JobStateInfo.Reason.Message)".Split("`n")[0]
+                foreach ($it in $items) { $rows += [pscustomobject]@{ Computer = $cj.Location; Name = $it.Name; ID = $it.ID; Code = $null; Detail = $why } }
+            }
+        } finally { Remove-Job $job -Force -ErrorAction SilentlyContinue; Complete-Progress -Id 6 }
+    } else { Complete-Progress -Id 6 }
+    # 3) report + history
+    Write-Host ""
+    foreach ($r in $rows) {
+        $res = Get-ExitResult $r.Code
+        Write-ItbHistory -Action "Remote $($Verb.ToLower())" -App @{ Name = $r.Name; ID = $r.ID; Type = '' } -Result $res -Code $r.Code -Detail $r.Detail -Target $r.Computer
+        $col = switch ($res) { 'OK' { 'Green' } 'NO CHANGE' { 'Gray' } default { 'Red' } }
+        Write-Host ("  {0,-18} {1,-28} {2,-9} {3}" -f $r.Computer, $r.Name, $res, $(if ($null -ne $r.Code) { "code $($r.Code) " } else { '' }) + $r.Detail) -ForegroundColor $col
+    }
+    $nOk = @($rows | Where-Object { (Get-ExitResult $_.Code) -ne 'FAILED' -and (Get-ExitResult $_.Code) -ne 'UNKNOWN' }).Count
+    Show-Message ("Remote deployment finished: {0} of {1} result(s) OK." -f $nOk, $rows.Count) $(if ($nOk -eq $rows.Count) { 'Success' } else { 'Warning' })
+    return $rows
+}
+
+function Show-RemoteDeployMenu {
+    param([object[]]$Apps, [string]$Verb = 'Install')
+    Show-Header
+    Show-PageTitle "DEPLOY TO OTHER PCs (WinRM)"
+    Write-Host " Apps: $((@($Apps) | ForEach-Object { $_.Name }) -join ', ')" -ForegroundColor White
+    Write-Host ""
+    Write-Host " Needs PowerShell remoting on the targets (Enable-PSRemoting / GPO), an admin account on them" -ForegroundColor DarkGray
+    Write-Host " and winget installed there for Winget / Store apps. Downloads run on each PC (SHA-256 checked)." -ForegroundColor DarkGray
+    $t = (Read-Host " Computers (comma / space separated, or @C:\path\list.txt; ENTER = cancel)").Trim()
+    if (-not $t) { return }
+    $pcs = @(ConvertTo-ComputerList $t)
+    if ($pcs.Count -eq 0) { Show-Message "No valid computer names." "Error"; Wait-KeyPress; return }
+    $ac = ((Read-Host " Use other credentials? (Y/N, N = your current account)").Trim().ToUpper() -in @('Y', 'S'))
+    if ((Read-Host (" {0} {1} app(s) on {2} PC(s). Type YES to continue" -f $Verb, @($Apps).Count, $pcs.Count)).Trim().ToUpper() -ne 'YES') { return }
+    [void](Invoke-RemoteDeploy -Computers $pcs -Apps $Apps -Verb $Verb -AskCredential:$ac)
+    Wait-KeyPress
 }
 
 # ============================================================================
@@ -2962,7 +3569,7 @@ function Read-PrereqDefinition {
 # -----------------------------------------------------------------------------
 function Get-UrlSha256 {
     param([string]$Url)
-    $tmp = Join-Path $env:TEMP ("ittoolbox_hash_{0}.bin" -f ([System.IO.Path]::GetRandomFileName() -replace '\.', ''))
+    $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("ittoolbox_hash_{0}.bin" -f ([System.IO.Path]::GetRandomFileName() -replace '\.', ''))
     try {
         if (-not (Download-File -Url $Url -Destination $tmp)) { return "" }
         return (Get-FileHash -LiteralPath $tmp -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -2995,9 +3602,17 @@ function Read-Sha256 {
 # is for). Shown in the install lists, the Web UI and the AI assistant.
 # -----------------------------------------------------------------------------
 function Read-AppDescription {
+    param([string]$Suggested = "")
     Write-Host ""
     Write-Host " DESCRIPTION (optional)" -ForegroundColor Yellow
     Write-Host "   One line: what the app does or what it is for." -ForegroundColor Gray
+    if ($Suggested) {
+        Write-Host "   From winget: $Suggested" -ForegroundColor Cyan
+        $v = (Read-Host " Description (ENTER = use the winget one, - = none)").Trim()
+        if (-not $v) { return $Suggested }
+        if ($v -eq '-') { return "" }
+        return (ConvertTo-SafeText $v 300)
+    }
     return (ConvertTo-SafeText (Read-Host " Description (ENTER = none)") 300)
 }
 
@@ -3040,7 +3655,7 @@ function Show-AddAppByWinget {
 
             $prm = (Read-Host " Extra install parameters (ENTER = none)").Trim()
             $pre = Read-PrereqDefinition
-            $dsc = Read-AppDescription
+            $dsc = Read-AppDescription -Suggested (Get-WingetDescription -Id $manualId)
 
             $script:AppsConfig += @{
                 Name     = $foundName
@@ -3102,7 +3717,8 @@ function Show-AddAppByWinget {
 
             $prm = (Read-Host " Extra install parameters (ENTER = none)").Trim()
             $pre = Read-PrereqDefinition
-            $dsc = Read-AppDescription
+            $sug = if ($sel.Source -ne "MS Store") { Get-WingetDescription -Id $sel.ID } else { "" }
+            $dsc = Read-AppDescription -Suggested $sug
 
             $script:AppsConfig += @{
                 Description = $dsc
@@ -3136,13 +3752,39 @@ function Show-AddAppManual {
     Write-Host ""
     Write-Host "   [1] Direct download installer  (.exe / .msi)"           -ForegroundColor White
     Write-Host "   [2] Remote install script       (.ps1, e.g. on GitHub)" -ForegroundColor White
-    $methodChoice = (Read-Host " Install method [1/2]").Trim()
-    $type = if ($methodChoice -eq "2") { "Script" } else { "Download" }
+    Write-Host "   [3] GitHub release (always the latest version of owner/repo)" -ForegroundColor White
+    $methodChoice = (Read-Host " Install method [1/2/3]").Trim()
+    $type = switch ($methodChoice) { "2" { "Script" } "3" { "GitHub" } default { "Download" } }
 
     $name = (Read-Host " App name").Trim()
     if ([string]::IsNullOrWhiteSpace($name)) {
         Show-Message "Invalid name. Operation cancelled." "Error"
         Wait-KeyPress; return
+    }
+
+    if ($type -eq "GitHub") {
+        # --- Latest GitHub release ---------------------------------------------------
+        Write-Host ""
+        Write-Host " GITHUB SOURCE" -ForegroundColor Yellow
+        Write-Host "   owner/repo, optionally |pattern of the file to install (wildcards * ?)." -ForegroundColor Gray
+        Write-Host "   Examples: rustdesk/rustdesk|*x86_64.msi   or   PowerShell/Win32-OpenSSH|*Win64*.msi" -ForegroundColor DarkGray
+        $id = (Read-Host " GitHub source").Trim() -replace '^https?://(www\.)?github\.com/', '' -replace '/releases.*$', '' -replace '/$', ''
+        $e = Test-InstallTarget -Type "GitHub" -ID $id
+        if ($e) { Show-Message "Invalid: $e. Operation cancelled." "Error"; Wait-KeyPress; return }
+        if (@($script:AppsConfig | Where-Object { $_.ID -ieq $id }).Count -gt 0) { Show-Message "An app with that source already exists." "Warning"; Wait-KeyPress; return }
+        try {
+            $gh = Resolve-GitHubAsset -Spec $id
+            Write-Host "   Latest release $($gh.Tag): $($gh.Name)$(if ($gh.Sha256) { '  (SHA-256 published)' } else { '  (no digest published)' })" -ForegroundColor Green
+        } catch { Show-Message "Could not read the latest release: $($_.Exception.Message)" "Error"; Wait-KeyPress; return }
+        $cat = Read-CategoryChoice
+        if (-not $cat) { Show-Message "Operation cancelled." "Warning"; return }
+        $prm = Select-InstallerParamsTemplate
+        $pre = Read-PrereqDefinition
+        $dsc = Read-AppDescription
+        $script:AppsConfig += @{ Name = $name; ID = $id; Type = "GitHub"; Category = $cat; Params = $prm; Prereq = $pre; Description = $dsc }
+        if (Save-AppsToScript) { Show-Message "'$name' added successfully to '$cat'." "Success" }
+        Wait-KeyPress
+        return
     }
 
     if ($type -eq "Script") {
@@ -3273,7 +3915,7 @@ function Show-EditAppMenu {
         Write-Host "  [1] Name        : $($app.Name)"     -ForegroundColor White
         Write-Host "  [2] Category    : $($app.Category)" -ForegroundColor White
         Write-Host "  [3] ID / URL    : $($app.ID)"       -ForegroundColor White
-        Write-Host "  [4] Type        : $($app.Type)   (Winget / MSStore / Download / Script)" -ForegroundColor White
+        Write-Host "  [4] Type        : $($app.Type)   (Winget / MSStore / Download / Script / GitHub)" -ForegroundColor White
         Write-Host "  [5] Parameters  : $(if($app.Params) {$app.Params} else{'(none)'})" -ForegroundColor Gray
         Write-Host "  [6] Prerequisite: $(if($app.Prereq -and $app.Prereq.Type -ne 'None'){"[$($app.Prereq.Type)] $($app.Prereq.ID)"} else {'(none)'})" -ForegroundColor Gray
         Write-Host "  [7] Description : $(if($app.Description) {$app.Description} else{'(none)'})" -ForegroundColor Gray
@@ -3296,8 +3938,9 @@ function Show-EditAppMenu {
             }
             "4" {
                 Write-Host "  Current type: $($app.Type)" -ForegroundColor DarkGray
-                $v = (Read-Host " New type [1=Winget / 2=Download / 3=Script / 4=MSStore] (ENTER = no change)").Trim()
-                if     ($v -eq "1") { $app.Type = "Winget"   }
+                $v = (Read-Host " New type [1=Winget / 2=Download / 3=Script / 4=MSStore / 5=GitHub] (ENTER = no change)").Trim()
+                if     ($v -eq "5") { $app.Type = "GitHub"   }
+                elseif ($v -eq "1") { $app.Type = "Winget"   }
                 elseif ($v -eq "2") { $app.Type = "Download" }
                 elseif ($v -eq "3") { $app.Type = "Script"   }
                 elseif ($v -eq "4") { $app.Type = "MSStore"  }
@@ -4113,6 +4756,25 @@ function Import-PacksFromJson {
 $CATALOG_MAX_APPS  = 2000
 $CATALOG_MAX_LISTS = 200
 
+# Converts a 'winget export' JSON into raw catalog apps + a pack name.
+function ConvertFrom-WingetExport {
+    param([object]$Json)
+    $apps = @()
+    foreach ($src in @($Json.Sources)) {
+        $sn = "$($src.SourceDetails.Name)".ToLowerInvariant()
+        foreach ($pk in @($src.Packages)) {
+            $id = ConvertTo-SafeText $pk.PackageIdentifier 200
+            if (-not $id) { continue }
+            $tp = if ($sn -eq 'msstore' -or $id -match '^(9|XP)[A-Z0-9]{9,12}$') { 'MSStore' } else { 'Winget' }
+            $nm = if ($tp -eq 'Winget' -and $id.Contains('.')) { ($id -split '\.', 2)[1] -replace '\.', ' ' } else { $id }
+            $apps += [pscustomobject]@{ Name = $nm; ID = $id; Type = $tp; Category = 'Imported (winget export)'; Params = ''; Prereq = $null; Description = '' }
+        }
+    }
+    $d = if ($Json.CreationDate -is [datetime]) { $Json.CreationDate.ToString('yyyy-MM-dd') } else { ConvertTo-SafeText $Json.CreationDate 40 }
+    if ($d -match '^(\d{4}-\d{2}-\d{2})') { $d = $Matches[1] } elseif (-not $d) { $d = (Get-Date -Format 'yyyy-MM-dd') }
+    return @{ Apps = $apps; PackName = "winget export $d" }
+}
+
 # Parses a catalog object (result of ConvertFrom-Json) into a validated structure:
 #   @{ Ok; Error; Meta; HasApps; HasLists; Apps; Lists; Invalid; Duplicates }
 # Apps / pack apps are normalized and validated (type, ID/URL format); invalid ones are
@@ -4151,6 +4813,15 @@ function ConvertFrom-CatalogObject {
         if ($props -contains "AppsConfig") { $rawApps  = @($Json.AppsConfig); $res.HasApps  = $true }
         if     ($props -contains "Lists")  { $rawLists = @($Json.Lists);      $res.HasLists = $true }
         elseif ($props -contains "List")   { $rawLists = @($Json.List);       $res.HasLists = $true }
+
+        # 'winget export -o file.json' (v4.15.0): every package becomes a catalog app (category
+        # "Imported (winget export)") and the whole set also a pack, ready to reinstall elsewhere.
+        if (-not $res.HasApps -and ($props -contains "Sources") -and @($Json.Sources | Where-Object { $_.Packages }).Count -gt 0) {
+            $we = ConvertFrom-WingetExport -Json $Json
+            $rawApps = @($we.Apps); $res.HasApps = $true
+            if ($we.Apps.Count -gt 0) { $rawLists = @([pscustomobject]@{ Name = $we.PackName; Apps = @($we.Apps) }); $res.HasLists = $true }
+            $res.Meta.WingetExport = $true
+        }
 
         if (-not $res.HasApps -and -not $res.HasLists) {
             if ($props -contains "ID") { $rawApps = @($Json); $res.HasApps = $true }   # a single bare app
@@ -4275,6 +4946,7 @@ function Get-AppRiskTag {
     $t = @()
     $urls = @()
     if ($App.Type -eq "Download")           { $urls += $App.ID }
+    if ($App.Type -eq "GitHub")             { $urls += "https://github.com/$(($App.ID -split '\|')[0])" }
     if ($App.Prereq.Type -eq "Download")    { $urls += $App.Prereq.ID }
     if ((Get-AppScriptUrls $App).Count -gt 0) { $t += "SCRIPT" }
     if ($urls.Count -gt 0)                    { $t += "DL" }
@@ -12721,6 +13393,75 @@ Uninstall   : {0} ||| Desinstalar : {0}
 The SHA-256 applies to Download installers only. ||| El SHA-256 solo se aplica a instaladores Download.
 Exact name as shown in Apps and Features (wildcards * ? allowed) or the MSI ProductCode {GUID}. ||| Nombre exacto como aparece en Aplicaciones (comodines * ? permitidos) o el ProductCode MSI {GUID}.
 Uninstall match (use "-" to clear) ||| Coincidencia para desinstalar (usa "-" para vaciar)
+HISTORY (installs, uninstalls, updates) ||| HISTORIAL (instalaciones, desinstalaciones, actualizaciones)
+File: {0} ||| Archivo: {0}
+Filter: {0} ||| Filtro: {0}
+(no entries) ||| (sin entradas)
+[F] Filter (text) ||| [F] Filtrar (texto)
+[E] Export everything to CSV ||| [E] Exportar todo a CSV
+[C] Clear the history (YES) ||| [C] Borrar el historial (YES)
+Text to filter (ENTER = no filter) ||| Texto a filtrar (ENTER = sin filtro)
+Exported: {0} ||| Exportado: {0}
+Type YES to delete the history ||| Escribe YES para borrar el historial
+History cleared. ||| Historial borrado.
+INVENTORY REPORT ||| INFORME DE INVENTARIO
+{0} catalog app(s): {1} installed, {2} with updates. ||| {0} app(s) del catalogo: {1} instaladas, {2} con actualizaciones.
+Open the HTML report? (Y/N) ||| Abrir el informe HTML? (S/N)
+Inventory ||| Inventario
+Reading installed apps ||| Leyendo apps instaladas
+Reading available updates ||| Leyendo actualizaciones disponibles
+Reading installed apps (winget export) ||| Leyendo apps instaladas (winget export)
+SCHEDULED TASKS (Windows Task Scheduler) ||| TAREAS PROGRAMADAS (Programador de tareas de Windows)
+No ITToolBox tasks yet. ||| Aun no hay tareas de ITToolBox.
+Tasks run this script hidden with -RunTask, as you, elevated, while you are logged on. ||| Las tareas ejecutan este script oculto con -RunTask, como tu, elevado, mientras tengas la sesion iniciada.
+Each run writes a log in {0} and entries in the history. ||| Cada ejecucion escribe un log en {0} y entradas en el historial.
+[N] New / replace a task ||| [N] Nueva tarea / reemplazar
+[D] Delete a task ||| [D] Borrar una tarea
+[R] Run a task now ||| [R] Ejecutar una tarea ahora
+[L] Show the last log of a task ||| [L] Ver el ultimo log de una tarea
+Task [1-3] ||| Tarea [1-3]
+[1] Daily  [2] Weekly ||| [1] Diaria  [2] Semanal
+Day (Monday..Sunday, ENTER = Sunday) ||| Dia (Monday..Sunday, ENTER = Sunday)
+Time HH:mm (ENTER = 03:00) ||| Hora HH:mm (ENTER = 03:00)
+Task number ||| Numero de tarea
+Started in the background: see the log with [L] when it ends. ||| Iniciada en segundo plano: mira el log con [L] cuando termine.
+No log yet. ||| Aun no hay log.
+Update all apps (winget upgrade --all) ||| Actualizar todas las apps (winget upgrade --all)
+Catalog sync from the default source (safe changes only, https) ||| Sincronizar el catalogo desde el origen por defecto (solo cambios seguros, https)
+Inventory report (CSV + HTML) ||| Informe de inventario (CSV + HTML)
+DEPLOY TO OTHER PCs (WinRM) ||| DESPLEGAR EN OTROS PCs (WinRM)
+Apps: {0} ||| Apps: {0}
+Needs PowerShell remoting on the targets (Enable-PSRemoting / GPO), an admin account on them ||| Requiere PowerShell remoting en los destinos (Enable-PSRemoting / GPO), una cuenta de administrador en ellos
+and winget installed there for Winget / Store apps. Downloads run on each PC (SHA-256 checked). ||| y winget instalado alli para apps Winget / Store. Las descargas se ejecutan en cada PC (con SHA-256).
+Computers (comma / space separated, or @C:\path\list.txt; ENTER = cancel) ||| Equipos (separados por comas / espacios, o @C:\ruta\lista.txt; ENTER = cancelar)
+No valid computer names. ||| No hay nombres de equipo validos.
+Use other credentials? (Y/N, N = your current account) ||| Usar otras credenciales? (S/N, N = tu cuenta actual)
+User for the remote PCs (DOMAIN\user) ||| Usuario para los PCs remotos (DOMINIO\usuario)
+Password ||| Contrasena
+Remote deployment ||| Despliegue remoto
+Remote deployment finished: {0} of {1} result(s) OK. ||| Despliegue remoto terminado: {0} de {1} resultado(s) OK.
+Install selected on OTHER PCs (WinRM) ||| Instalar lo seleccionado en OTROS PCs (WinRM)
+Uninstall selected on OTHER PCs (WinRM) ||| Desinstalar lo seleccionado en OTROS PCs (WinRM)
+[H] History of installs / uninstalls / updates ||| [H] Historial de instalaciones / desinstalaciones / actualizaciones
+[I] Inventory report (installed and available versions, CSV + HTML) ||| [I] Informe de inventario (versiones instaladas y disponibles, CSV + HTML)
+[1-3 / H / I / R / X] Choose ||| [1-3 / H / I / R / X] Elegir
+[T] Scheduled tasks (update all / catalog sync / inventory) ||| [T] Tareas programadas (actualizar todo / sync del catalogo / inventario)
+[3] GitHub release (always the latest version of owner/repo) ||| [3] Release de GitHub (siempre la ultima version de propietario/repo)
+Install method [1/2/3] ||| Metodo de instalacion [1/2/3]
+GITHUB SOURCE ||| ORIGEN GITHUB
+owner/repo, optionally |pattern of the file to install (wildcards * ?). ||| propietario/repo, opcionalmente |patron del archivo a instalar (comodines * ?).
+GitHub source ||| Origen GitHub
+Latest release {0}: {1}{2} ||| Ultima version {0}: {1}{2}
+Looking up the latest release of {0}... ||| Buscando la ultima version de {0}...
+Release {0}: {1} ||| Version {0}: {1}
+(GitHub publishes no digest for this file: integrity not verified) ||| (GitHub no publica digest para este archivo: integridad sin verificar)
+GitHub release lookup failed: {0} ||| Fallo al consultar la version de GitHub: {0}
+From winget: {0} ||| Desde winget: {0}
+Description (ENTER = use the winget one, - = none) ||| Descripcion (ENTER = usar la de winget, - = ninguna)
+Also a 'winget export -o file.json' of another PC: its apps go to the catalog and to a pack. ||| Tambien un 'winget export -o archivo.json' de otro PC: sus apps van al catalogo y a un pack.
+HTTPS certificate for the LAN ||| Certificado HTTPS para la LAN
+LAN over HTTPS (self-signed certificate). When the browser warns, check this SHA-256: ||| LAN por HTTPS (certificado autofirmado). Cuando el navegador avise, comprueba este SHA-256:
+[!] LAN over plain HTTP: the access key travels unencrypted. Use it only on trusted networks. ||| [!] LAN por HTTP sin cifrar: la clave de acceso viaja en claro. Usalo solo en redes de confianza.
 '@; 'en-US' = @'
 Usando el proveedor de IA activo '{0}': {1} ||| Using the active AI provider '{0}': {1}
 (sin salida) ||| (no output)
@@ -13965,6 +14706,7 @@ function AI-BuildActions {
             foreach ($id in $ul) {
                 $ui++; Show-Progress -Activity 'Updating apps' -Status ("{0}/{1}: {2}" -f $ui, $ul.Count, $id) -Percent ([int](($ui - 1) * 100 / [Math]::Max(1, $ul.Count))) -Id 2
                 $r = AI-WingetUpgradeOne $id ([bool]$a.reinstall) ([string]$ctx.Names[$id]); $out += $r.Text; if ($r.Elev) { $el = $true }
+                Write-ItbHistory -Action 'Update' -App @{ Name = [string]$ctx.Names[$id]; ID = $id; Type = 'Winget' } -Result $(if ($r.Text -match '(?i)\bOK\b|updated|actualizad') { 'OK' } elseif ($r.Elev) { 'DELEGATED' } else { 'SEE DETAIL' }) -Detail ([string]$r.Text)
             }
         } finally { Complete-Progress -Id 2 }
         if ($el) { Start-UserScopeUpgrade; $out += 'Those marked as not compatible with Administrator were delegated to the non-admin pass (separate window): their result is shown there, do not claim they were updated.' }
@@ -14401,6 +15143,8 @@ function AI-PickOne($Items, [string]$Query, [string[]]$Fields, [string]$What) {
 }
 
 function AI-InferType([string]$Id) {
+    if ($Id -match '^https?://(www\.)?github\.com/([\w.\-]+/[\w.\-]+)/?(releases(/latest)?)?/?$') { return 'GitHub' }
+    if ($Id -match '^[A-Za-z0-9][\w.\-]*/[\w.\-]+(\|\S+)?$') { return 'GitHub' }
     if ($Id -match '^https?://') { if ($Id -match '(?i)\.ps1(\?|#|$)') { return 'Script' }; return 'Download' }
     if ($Id -match '^(9|XP)[A-Z0-9]{9,12}$') { return 'MSStore' }
     if ($Id -match '^[A-Za-z0-9][\w+\-]*(\.[\w+\-]+)+$') { return 'Winget' }
@@ -14462,7 +15206,7 @@ function AI-DescribeApp($x) {
 }
 
 function AI-AppRisky($x) {
-    if (@('Download', 'Script') -contains $x.Type) { return $true }
+    if (@('Download', 'Script', 'GitHub') -contains $x.Type) { return $true }
     if ($x.Prereq.Type -ne 'None' -and @('Download', 'Script') -contains $x.Prereq.Type) { return $true }
     return $false
 }
@@ -14494,9 +15238,78 @@ function AI-BuildActionsExtra {
         return $t
     }
 
+
+    # ---------------- history / inventory / scheduled tasks / remote (Module 9b) ----------------
+    AI-Def 'show_history' 'data' 'safe' 'Shows the history of installs, uninstalls and updates (date, PC, result, exit code). Optional text filter (app, action, result, PC, date).' ([ordered]@{ filter = (AI-PS 'Text to filter (optional)'); last = (AI-PS 'How many entries (default 30)') }) @() {
+        param($a, $ctx)
+        $n = 30; if ($a.last -and "$($a.last)" -match '^\d+$') { $n = [Math]::Min(300, [int]$a.last) }
+        $rows = @(Get-ItbHistory -Last $n -Filter ([string]$a.filter))
+        if ($rows.Count -eq 0) { return 'The history is empty (or nothing matches).' }
+        $l = @($rows | ForEach-Object { "$($_.Date) | $($_.Computer) | $($_.Action) | $($_.Name) | $($_.Result)$(if ($_.Code) { ' (' + $_.Code + ')' })$(if ($_.Detail) { ' | ' + $_.Detail })" })
+        AI-Show $l 'White' 40
+        return "$($rows.Count) entr(ies), oldest first:`n" + (AI-Cap $l 40)
+    }
+    AI-Def 'inventory_report' 'data' 'safe' 'Inventory of the catalog apps on this PC: installed or not, installed version and whether an update is available. Saves a CSV + HTML report.' ([ordered]@{}) @() {
+        param($a, $ctx)
+        if (@($script:AppsConfig).Count -eq 0) { return 'The catalog is empty.' }
+        $rows = @(Get-AppInventory); $r = Export-AppInventory -Rows $rows
+        Write-ItbHistory -Action 'Inventory' -Result 'OK' -Detail ("{0} apps, {1} installed, {2} updates" -f $r.Total, $r.Installed, $r.Updates)
+        $l = @($rows | Where-Object { $_.Installed -eq 'Yes' } | ForEach-Object { "$($_.Name) | $($_.Version)$(if ($_.Update) { ' | UPDATE AVAILABLE' })" })
+        AI-Show $l 'White' 40
+        return ("{0} catalog apps: {1} installed, {2} with updates. CSV: {3}  HTML: {4}`n" -f $r.Total, $r.Installed, $r.Updates, $r.Csv, $r.Html) + (AI-Cap $l 40)
+    }
+    AI-Def 'list_scheduled_tasks' 'services' 'safe' 'Lists the ITToolBox scheduled tasks (Windows Task Scheduler) with next / last run.' ([ordered]@{}) @() {
+        param($a, $ctx)
+        $ts = @(Get-ItbTasks)
+        if ($ts.Count -eq 0) { return 'No ITToolBox scheduled tasks.' }
+        $l = @($ts | ForEach-Object { "$($_.Name) | $($_.State) | next: $($_.Next) | last: $($_.Last) (result $($_.Result))" })
+        AI-Show $l 'White'; return ($l -join "`n")
+    }
+    AI-Def 'schedule_task' 'services' 'confirm' 'Creates or replaces an ITToolBox scheduled task: UpgradeAll (winget upgrade --all), Sync (catalog sync, safe changes, https source) or Inventory (CSV + HTML report). Daily or weekly at a time.' ([ordered]@{
+        kind = (AI-PE 'Task' @('UpgradeAll', 'Sync', 'Inventory')); every = (AI-PE 'Frequency' @('Daily', 'Weekly'))
+        at = (AI-PS 'Time HH:mm (default 03:00)'); day = (AI-PE 'Day for weekly' @('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'))
+    }) @('kind') {
+        param($a, $ctx)
+        $n = Register-ItbTask -Kind $ctx.Kind -Every $ctx.Every -At $ctx.At -Day $ctx.Day
+        return "Scheduled task saved: $n ($($ctx.Every)$(if ($ctx.Every -eq 'Weekly') { ' ' + $ctx.Day }) $($ctx.At))."
+    } {
+        param($a)
+        $at = if ($a.at) { [string]$a.at } else { '03:00' }
+        if ($at -notmatch '^([01]?\d|2[0-3]):[0-5]\d$') { return @{ Error = "invalid time '$at' (HH:mm)" } }
+        $ev = if ($a.every) { [string]$a.every } else { 'Daily' }
+        $dy = if ($a.day) { [string]$a.day } else { 'Sunday' }
+        return @{ Ctx = @{ Kind = [string]$a.kind; Every = $ev; At = $at; Day = $dy }; Lines = @("SCHEDULE '$($a.kind)': $($script:ItbTaskKinds[[string]$a.kind])", "   $ev$(if ($ev -eq 'Weekly') { ' ' + $dy }) at $at, as $env:USERNAME, elevated, while logged on") }
+    }
+    AI-Def 'delete_scheduled_task' 'services' 'confirm' 'Deletes an ITToolBox scheduled task.' ([ordered]@{ kind = (AI-PE 'Task' @('UpgradeAll', 'Sync', 'Inventory')) }) @('kind') {
+        param($a, $ctx)
+        Unregister-ItbTask $ctx.Name; return "Deleted: $($ctx.Name)"
+    } {
+        param($a)
+        $n = "ITToolBox - $($a.kind)"
+        if (-not (@(Get-ItbTasks) | Where-Object { $_.Name -eq $n })) { return @{ Error = "There is no task '$n'." } }
+        return @{ Ctx = @{ Name = $n }; Lines = @("DELETE scheduled task: $n") }
+    }
+    AI-Def 'deploy_apps' 'install' 'danger' 'Installs or uninstalls catalog apps on OTHER PCs over WinRM (PowerShell remoting). Needs remoting enabled on the targets and an admin account there.' ([ordered]@{
+        names = (AI-PA 'Catalog app names'); computers = (AI-PS 'Computer names or IPs, separated by commas or spaces')
+        verb = (AI-PE 'Install or Uninstall' @('Install', 'Uninstall')); other_credentials = (AI-PB 'true to ask for another user / password')
+    }) @('names', 'computers') {
+        param($a, $ctx)
+        $rows = @(Invoke-RemoteDeploy -Computers $ctx.Pcs -Apps $ctx.Apps -Verb $ctx.Verb -AskCredential:([bool]$a.other_credentials))
+        $l = @($rows | ForEach-Object { "$($_.Computer) | $($_.Name) | $(Get-ExitResult $_.Code)$(if ($null -ne $_.Code) { ' (code ' + $_.Code + ')' }) $($_.Detail)" })
+        return "REAL result per PC (do not invent causes):`n" + ($l -join "`n")
+    } {
+        param($a)
+        $r = AI-ResolveApps $a.names
+        if ($r.Problems.Count -gt 0) { return @{ Error = ($r.Problems -join ' ') } }
+        $pcs = @(ConvertTo-ComputerList ([string]$a.computers))
+        if ($pcs.Count -eq 0) { return @{ Error = 'No valid computer names.' } }
+        $verb = if ([string]$a.verb -eq 'Uninstall') { 'Uninstall' } else { 'Install' }
+        return @{ Ctx = @{ Apps = @($r.Apps); Pcs = $pcs; Verb = $verb }; Risk = 'danger'; Lines = @("REMOTE $($verb.ToUpper()) on $($pcs.Count) PC(s): $($pcs -join ', ')") + @($r.Apps | ForEach-Object { "   $($_.Name) [$($_.Type)]" }) }
+    }
+
     # ---------------- add app (guided) ----------------
     AI-Def 'add_app' 'catalog' 'confirm' 'Adds an app (winget, Microsoft Store, .exe/.msi installer by URL, or remote script) to the catalog and/or installs it, with arguments and prerequisite. Ask ONLY for what is missing among: exact ID and category. Defaults when the user says nothing: arguments none, prerequisite none, destination catalog (use install / both only if the user asked to install). Never ask about arguments, prerequisite or destination unless the user mentioned them.' ([ordered]@{
-        name = (AI-PS 'Display name'); type = (AI-PE 'Installation type' @('Winget', 'MSStore', 'Download', 'Script'))
+        name = (AI-PS 'Display name'); type = (AI-PE 'Installation type (GitHub = latest release of owner/repo, id_or_url "owner/repo" or "owner/repo|*pattern.msi")' @('Winget', 'MSStore', 'Download', 'Script', 'GitHub'))
         id_or_url = (AI-PS 'Exact winget/Store ID, installer URL (.exe/.msi/.msix) or https URL of the .ps1 script')
         category = (AI-PS 'Catalog category'); params = (AI-PS 'Silent installer arguments / script arguments')
         params_decided = (AI-PB 'true when the user already answered about the arguments (of the app and its prerequisite), even if "none"')
@@ -14572,9 +15385,11 @@ function AI-BuildActionsExtra {
         if (@('catalog', 'install', 'both') -notcontains $dest) { return @{ Error = "invalid destination '$dest'." } }
         $dsc = if (AI-Has $a 'description') { ConvertTo-SafeText $a.description 300 } else { '' }
         if (AI-IsNone $dsc) { $dsc = '' }
+        if (-not (AI-Has $a 'description') -and $type -eq 'Winget' -and $script:WingetLastInfo -and $script:WingetLastInfo.Id -eq $id) { $dsc = [string]$script:WingetLastInfo.Description }
+        if ($type -eq 'GitHub' -and $id -match '^https?://(www\.)?github\.com/([\w.\-]+/[\w.\-]+)') { $id = $Matches[2] -replace '/releases.*$', '' }
         $sha = if ($type -eq 'Download' -and (AI-Has $a 'sha256')) { ConvertTo-Sha256Text $a.sha256 } else { '' }
         if (AI-IsNone $sha) { $sha = '' }
-        $umt = if ($type -eq 'Download' -and (AI-Has $a 'uninstall_match')) { ConvertTo-SafeText $a.uninstall_match 200 } else { '' }
+        $umt = if (@('Download', 'GitHub') -contains $type -and (AI-Has $a 'uninstall_match')) { ConvertTo-SafeText $a.uninstall_match 200 } else { '' }
         if (AI-IsNone $umt) { $umt = '' }
         $app = @{ Name = $name; ID = $id; Type = $type; Category = $cat; Params = $params; Prereq = $pr.Prereq; Description = $dsc; Sha256 = $sha; UninstallMatch = $umt }
         $e = Test-AppEntry -App $app; if ($e) { return @{ Error = $e } }
@@ -14593,7 +15408,7 @@ function AI-BuildActionsExtra {
         sha256 = (AI-PS 'New SHA-256 of the Download installer ("-" clears it)'); uninstall_match = (AI-PS 'New uninstall match: exact name or MSI {ProductCode} ("-" clears it)')
         prereq_sha256 = (AI-PS 'SHA-256 of a Download prerequisite')
         name = (AI-PS 'App to edit'); new_name = (AI-PS 'New name'); category = (AI-PS 'New category')
-        type = (AI-PE 'New type' @('Winget', 'MSStore', 'Download', 'Script')); id_or_url = (AI-PS 'New ID / URL')
+        type = (AI-PE 'New type' @('Winget', 'MSStore', 'Download', 'Script', 'GitHub')); id_or_url = (AI-PS 'New ID / URL')
         params = (AI-PS 'New arguments (use "-" to clear them)')
         prereq_app = (AI-PS 'Prerequisite = another catalog app'); prereq_type = (AI-PE 'Prerequisite type' @('None', 'Winget', 'Download', 'Script'))
         prereq_id = (AI-PS 'Prerequisite winget ID / URL'); prereq_params = (AI-PS 'Prerequisite arguments')
@@ -15076,7 +15891,7 @@ function AI-RegNames([string]$Name) {
 function AI-RunApp([string]$Verb, $App) {
     $global:LASTEXITCODE = 0
     $orig = $App
-    if ($Verb -eq 'uninstall' -and $App.Type -eq 'Download' -and -not "$($App.UninstallMatch)") {
+    if ($Verb -eq 'uninstall' -and @('Download', 'GitHub') -contains $App.Type -and -not "$($App.UninstallMatch)") {
         $rn = AI-RegNames ([string]$App.Name)
         if (-not $rn.Exact -and $rn.Names.Count -gt 0) {
             $pick = $null
@@ -15337,6 +16152,7 @@ function AI-WingetUpgradeAll {
     $global:LASTEXITCODE = 0
     Show-Progress -Activity 'Updating all apps' -Status 'winget upgrade --all' -Id 2
     try { $lines = AI-Capture { & winget upgrade --all --include-unknown --silent --accept-source-agreements --accept-package-agreements } } finally { Complete-Progress -Id 2 }
+    $upRc = $global:LASTEXITCODE; Write-ItbHistory -Action 'Update all' -Result (Get-ExitResult $upRc) -Code $upRc; $global:LASTEXITCODE = $upRc
     $ec = [int64]$global:LASTEXITCODE
     $blocks = @{}; $order = @(); $cur = $null
     foreach ($l in @($lines)) {
@@ -15394,6 +16210,7 @@ function AI-SelectTools([string]$UserText) {
         @{ re = 'actualiz|upgrade|update|forzad|force'; add = @('pending_upgrades', 'upgrade_all', 'upgrade_apps') },
         @{ re = 'instal|descarg|pon(er|me)|quiero|necesito|winget|busca|desinstal|quita|elimin|borra|remove|uninstall|install|download|need|want|search|find|delete|get'; add = @('install_apps', 'uninstall_apps', 'install_category', 'search_winget', 'pending_upgrades', 'upgrade_all', 'upgrade_apps', 'add_app', 'run_script_source') },
         @{ re = 'pack|lista|grupo|conjunto'; add = @('install_pack', 'uninstall_pack', 'create_pack', 'add_to_pack', 'remove_from_pack', 'delete_pack', 'rename_pack', 'export_data', 'import_data') },
+        @{ re = 'histor|registro|log\b|inventar|inventory|versi[oo]n|programad|schedul|tarea|task|remot|otros (pc|equipos)|other pcs|equipos|winrm|deploy|desplieg|nocturn|nightly'; add = @('show_history', 'inventory_report', 'list_scheduled_tasks', 'schedule_task', 'delete_scheduled_task', 'deploy_apps') },
         @{ re = 'cat[a]?logo|categor|a[nn]ad|agreg|edit|cambi|modific|renombr|mueve|mover|borra|elimin|url|exe|msi|requisito|prerequisito|argumento|par[a]?metro|depend|reset|vaciar|catalog|add|change|modify|rename|move|delete|requirement|prereq|argument|param|empty'; add = @('add_app', 'search_winget', 'edit_app', 'delete_apps', 'move_apps', 'rename_category', 'delete_category', 'reset_database') },
         @{ re = 'export|import|json|copia|backup|sincron|sync|base de datos|archivo|fichero|espejo|fusion|merge|database|file|mirror'; add = @('export_data', 'import_data', 'sync_catalog', 'get_sync_settings', 'set_sync_settings') },
         @{ re = 'wol|wake|enciende|despierta|arranca|lan|mac|dispositivo|device|turn on|power on'; add = @('list_wol', 'wake_devices', 'add_wol_device', 'edit_wol_device', 'delete_wol_devices', 'edit_wol_pack', 'export_data', 'import_data') },
@@ -16664,9 +17481,11 @@ function Show-ServicesMenu {
         $sv = Get-ServicesSummary
         Write-Host "  HTTP server  : $($sv.Http)" -ForegroundColor $(if ($sv.Http -like 'RUNNING*') { 'Green' } else { 'DarkGray' })
         Write-Host "  AI           : $($sv.Ai)" -ForegroundColor $(if ($sv.Ai -like '*online') { 'Green' } else { 'DarkGray' })
-        Show-PageFooter "[1] HTTP file server (folder, port, LAN, start / stop / kill, auto-start)`n[K] KILL the HTTP server and any leftover http.server process`n[V] Back to main menu"
+        Write-Host "  Sched. tasks : $(@(Get-ItbTasks).Count) ITToolBox task(s) in the Task Scheduler" -ForegroundColor DarkGray
+        Show-PageFooter "[1] HTTP file server (folder, port, LAN, start / stop / kill, auto-start)`n[T] Scheduled tasks (update all / catalog sync / inventory)`n[K] KILL the HTTP server and any leftover http.server process`n[V] Back to main menu"
         switch ((Read-Host).Trim().ToUpper()) {
             "1" { Show-HttpServerMenu }
+            "T" { Show-ScheduledTasksMenu }
             "K" { [void](Invoke-HttpKill); Wait-KeyPress }
             "V" { return }
         }
@@ -17023,6 +17842,7 @@ function Show-DataImportMenu {
     Show-Header
     Show-PageTitle "IMPORT"
     Write-Host " Accepts any ITToolBox JSON: apps, packs, scripts, Wake on LAN and/or app settings in one file." -ForegroundColor Gray
+    Write-Host " Also a 'winget export -o file.json' of another PC: its apps go to the catalog and to a pack." -ForegroundColor Gray
     Write-Host " Type a URL (http:// or https://) or a file path. F = browse, D = default catalog source:" -ForegroundColor Gray
     Write-Host "   $($script:SyncSettings.DefaultUrl)" -ForegroundColor DarkGray
     $t = (Read-Host " Source (ENTER = cancel)").Trim()
@@ -17241,11 +18061,15 @@ function Show-DataSyncMenu {
         Write-Host "   [1] Remote catalog sync  (default source | URL | file | trusted certificates)" -ForegroundColor Yellow
         Write-Host "   [2] Export / Import  (Apps, Packs, Scripts, Wake on LAN)" -ForegroundColor Magenta
         Write-Host "   [3] Sync at startup  ($(if ($ss.StartupEnabled) { "ON, $($ss.StartupMode)" } else { 'OFF' }))" -ForegroundColor Green
+        Write-Host "   [H] History of installs / uninstalls / updates" -ForegroundColor Cyan
+        Write-Host "   [I] Inventory report (installed and available versions, CSV + HTML)" -ForegroundColor Cyan
         Write-Host ""
         Write-Host "   [R] Reset database (delete all apps)" -ForegroundColor Red
         Write-Host "   [X] FACTORY RESET - clean everything (apps, packs, scripts, WoL, certificates, providers, settings)" -ForegroundColor Red
-        Show-PageFooter "[1-3 / R / X] Choose`n[V] Back to main menu"
+        Show-PageFooter "[1-3 / H / I / R / X] Choose`n[V] Back to main menu"
         switch ((Read-Host).Trim().ToUpper()) {
+            "H" { Show-HistoryMenu }
+            "I" { Show-InventoryReport; Wait-KeyPress }
             "1" { Show-SyncMenu }
             "2" { Show-DataTransferMenu }
             "3" { Show-StartupSyncSettings }
@@ -17379,7 +18203,7 @@ function Show-MainMenu {
 # Pure ASCII, PS 5.1 and 7+. Internal prefix: functions UI-*, variables $script:UI_*.
 # ============================================================================
 
-$script:UI_Version    = '1.6.2'
+$script:UI_Version    = '1.7.0'
 $script:UI_Sync       = $null       # synchronized hashtable shared with the listener runspace
 $script:UI_Job        = $null       # task running on the main thread
 $script:UI_JobActive  = $false      # prompts / screen clears / output are bridged to the browser
@@ -17628,7 +18452,7 @@ function UI-BuildState {
     $o.webui = UI-Try {
         $c = UI-GetServerCfg
         $urls = @()
-        if ($script:UI_Lan) { $urls = @(@(Get-LocalIPv4) | Where-Object { $_ -and $_ -notlike '127.*' } | ForEach-Object { "http://$($_):$($script:UI_Port)/" }) }
+        if ($script:UI_Lan) { $urls = @(@(Get-LocalIPv4) | Where-Object { $_ -and $_ -notlike '127.*' } | ForEach-Object { if ($script:UI_HttpsPort -gt 0) { "https://$($_):$($script:UI_HttpsPort)/" } else { "http://$($_):$($script:UI_Port)/" } }) }
         [ordered]@{ Port = [int]$c.Port; Lan = [bool]$c.Lan; OpenBrowser = [bool]$c.OpenBrowser; Running = [int]$script:UI_Port; lanUrls = $urls }
     } @{}
     $o.ui = UI-GetPrefs
@@ -17919,6 +18743,31 @@ function UI-FirewallClose {
     try { if (Get-Command Remove-NetFirewallRule -ErrorAction SilentlyContinue) { Remove-NetFirewallRule -DisplayName "$Name (TCP $Port)" -ErrorAction SilentlyContinue } } catch { }
 }
 
+# ---- HTTPS for LAN mode (v4.15.0) ------------------------------------------------------------
+# In LAN mode the Web UI keeps plain HTTP ONLY on 127.0.0.1 (this PC, workers) and serves the
+# network over HTTPS on the next free port, with a self-signed certificate created once in
+# LocalMachine\My ("ITToolBox Web UI", 2 years, host name + IPs) and bound with netsh http
+# sslcert for the life of the interface. The console shows the certificate SHA-256 so other
+# PCs can check it when the browser warns about the self-signed certificate.
+$script:UI_SslAppId = '{6f1c2a2e-7b1d-4c49-9d4e-1b7c3e5a9a41}'
+function UI-GetLanCert {
+    $now = Get-Date
+    $c = @(Get-ChildItem Cert:\LocalMachine\My -ErrorAction SilentlyContinue | Where-Object { $_.FriendlyName -eq 'ITToolBox Web UI' -and $_.NotAfter -gt $now.AddDays(14) -and $_.HasPrivateKey } | Sort-Object NotAfter -Descending) | Select-Object -First 1
+    if ($c) { return $c }
+    $dns = @("$env:COMPUTERNAME", 'localhost'); try { $fq = [System.Net.Dns]::GetHostEntry('').HostName; if ($fq -and $dns -notcontains $fq) { $dns += $fq } } catch { }
+    $san = '2.5.29.17={text}' + ((@($dns | ForEach-Object { "DNS=$_" }) + @(@(Get-LocalIPv4) | Where-Object { $_ } | ForEach-Object { "IPAddress=$_" })) -join '&')
+    return (New-SelfSignedCertificate -Subject "CN=$env:COMPUTERNAME ITToolBox Web UI" -FriendlyName 'ITToolBox Web UI' -CertStoreLocation Cert:\LocalMachine\My `
+        -TextExtension @($san) -KeyAlgorithm RSA -KeyLength 2048 -KeyExportPolicy NonExportable -NotAfter $now.AddYears(2) -ErrorAction Stop)
+}
+function UI-SslBind {
+    param([int]$Port, [string]$Thumb)
+    & netsh http delete sslcert ipport=0.0.0.0:$Port 2>&1 | Out-Null
+    $o = & netsh http add sslcert ipport=0.0.0.0:$Port certhash=$Thumb appid=$($script:UI_SslAppId) certstorename=MY 2>&1 | Out-String
+    if ($LASTEXITCODE -ne 0) { throw "netsh http add sslcert failed: $($o.Trim())" }
+}
+function UI-SslUnbind { param([int]$Port) try { & netsh http delete sslcert ipport=0.0.0.0:$Port 2>&1 | Out-Null } catch { } }
+function UI-CertSha256 { param($Cert) try { return (-join ([System.Security.Cryptography.SHA256]::Create().ComputeHash($Cert.RawData) | ForEach-Object { $_.ToString('X2') })) -replace '(..)(?!$)', '$1:' } catch { return '' } }
+
 function UI-OpenBrowser {
     param([string]$Url)
     try {
@@ -18008,6 +18857,7 @@ function UI-BuildOps {
         Show-Progress -Activity 'Updating all apps' -Status 'winget upgrade --all' -Id 2
         try { & winget upgrade --all --include-unknown --silent --accept-source-agreements --accept-package-agreements } finally { Complete-Progress -Id 2 }
         $rc = $LASTEXITCODE
+        Write-ItbHistory -Action 'Update all' -Result (Get-ExitResult $rc) -Code $rc
         Show-Message "Update pass finished (winget exit code $rc)." $(if ($rc -eq 0) { 'Success' } else { 'Warning' })
         Write-Host " User-scope apps that fail as Administrator: use 'Second pass without admin'." -ForegroundColor DarkGray
     }
@@ -18020,6 +18870,7 @@ function UI-BuildOps {
             if ($id -notmatch '^[A-Za-z0-9][\w.+\-]*$') { Show-Message "Invalid winget ID: $id" 'Error'; continue }
             Write-Host " Force-installing $id..." -ForegroundColor Cyan
             & winget install --id $id --exact --force --silent --accept-source-agreements --accept-package-agreements
+            $fRc = $LASTEXITCODE; Write-ItbHistory -Action 'Force install' -App @{ Name = $id; ID = $id; Type = 'Winget' } -Result (Get-ExitResult $fRc) -Code $fRc; $global:LASTEXITCODE = $fRc
             Show-Message "${id}: winget exit code $LASTEXITCODE." $(if ($LASTEXITCODE -eq 0) { 'Success' } else { 'Warning' })
         }
         Complete-Progress -Id 2
@@ -18032,6 +18883,50 @@ function UI-BuildOps {
         $q = UI-Str $a.q 100
         if (-not $q) { throw 'Type a search term.' }
         UI-Result @(Search-Winget -SearchTerm $q | ForEach-Object { @{ Name = [string]$_.Name; ID = [string]$_.ID; Source = [string]$_.Source; Desc = [string]$_.Desc } })
+    }
+    # ---------------- history / inventory / scheduled tasks / remote (Module 9b) ----------------
+    UI-Op 'history.list' $false $false 'History' {
+        param($a)
+        $rows = @(Get-ItbHistory -Last 300 -Filter (UI-Str $a.filter 100))
+        [array]::Reverse($rows)
+        UI-Result @{ rows = @($rows | ForEach-Object { [ordered]@{ Date = "$($_.Date)"; Computer = "$($_.Computer)"; User = "$($_.User)"; Source = "$($_.Source)"; Action = "$($_.Action)"; Name = "$($_.Name)"; ID = "$($_.ID)"; Result = "$($_.Result)"; Code = "$($_.Code)"; Detail = "$($_.Detail)" } }); file = (Get-HistoryFile) }
+    }
+    UI-Op 'history.export' $false $false 'Export history' { param($a) UI-Result (Export-ItbHistoryCsv) }
+    UI-Op 'history.clear' $false $true 'Clear history' { param($a) Remove-Item -LiteralPath (Get-HistoryFile) -Force -ErrorAction SilentlyContinue; Show-Message 'History cleared.' 'Success'; UI-Result 'ok' }
+    UI-Op 'inventory.run' $true $false 'Inventory report' {
+        param($a)
+        if (@($script:AppsConfig).Count -eq 0) { throw 'The catalog is empty.' }
+        $rows = @(Get-AppInventory)
+        $r = Export-AppInventory -Rows $rows
+        Write-ItbHistory -Action 'Inventory' -Result 'OK' -Detail ("{0} apps, {1} installed, {2} updates" -f $r.Total, $r.Installed, $r.Updates)
+        Show-Message ("{0} catalog app(s): {1} installed, {2} with updates." -f $r.Total, $r.Installed, $r.Updates) 'Success'
+        UI-Result @{ rows = @($rows | ForEach-Object { [ordered]@{ Category = $_.Category; Name = $_.Name; ID = $_.ID; Type = $_.Type; Installed = $_.Installed; Version = $_.Version; Update = $_.Update } }); csv = $r.Csv; html = $r.Html; total = $r.Total; installed = $r.Installed; updates = $r.Updates }
+    }
+    UI-Op 'file.open' $false $false 'Open file' {
+        param($a)
+        $f = UI-Str $a.path 500
+        $root = (Get-ItbRoot).TrimEnd('\') + '\'
+        if (-not $f.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) -or -not (Test-Path -LiteralPath $f)) { throw 'Only ITToolBox reports and logs can be opened.' }
+        Start-Process -FilePath $f | Out-Null; UI-Result 'ok'
+    }
+    UI-Op 'tasks.list' $false $false 'Scheduled tasks' { param($a) UI-Result @{ tasks = @(Get-ItbTasks | ForEach-Object { [ordered]@{ Name = $_.Name; State = $_.State; Next = $_.Next; Last = $_.Last; Result = $_.Result } }); kinds = $script:ItbTaskKinds } }
+    UI-Op 'tasks.save' $false $true 'Save scheduled task' {
+        param($a)
+        $n = Register-ItbTask -Kind (UI-Str $a.kind 20) -Every $(if ((UI-Str $a.every 10) -eq 'Weekly') { 'Weekly' } else { 'Daily' }) -At (UI-Str $a.at 5) -Day $(if ($a.day) { UI-Str $a.day 10 } else { 'Sunday' })
+        Show-Message "Task '$n' saved." 'Success'; UI-Result $n
+    }
+    UI-Op 'tasks.delete' $false $true 'Delete scheduled task' { param($a) Unregister-ItbTask (UI-Str $a.name 80); Show-Message 'Deleted.' 'Success'; UI-Result 'ok' }
+    UI-Op 'tasks.run' $false $false 'Run scheduled task' { param($a) Start-ItbTask (UI-Str $a.name 80); Show-Message 'Started in the background.' 'Success'; UI-Result 'ok' }
+    UI-Op 'remote.deploy' $true $false 'Remote deployment' {
+        param($a)
+        $list = @(foreach ($i in (UI-Arr $a.ids)) { $x = UI-FindApp $i; if ($x) { $x } })
+        if ($list.Count -eq 0) { throw 'No app selected.' }
+        $pcs = @(ConvertTo-ComputerList (UI-Str $a.computers 4000))
+        if ($pcs.Count -eq 0) { throw 'No valid computer names.' }
+        $verb = if ((UI-Str $a.verb 10) -eq 'Uninstall') { 'Uninstall' } else { 'Install' }
+        Show-PageTitle ("REMOTE {0}: {1} APP(S) ON {2} PC(S)" -f $verb.ToUpper(), $list.Count, $pcs.Count)
+        $rows = @(Invoke-RemoteDeploy -Computers $pcs -Apps $list -Verb $verb -AskCredential:([bool]$a.altcred))
+        UI-Result @{ rows = @($rows | ForEach-Object { [ordered]@{ Computer = "$($_.Computer)"; Name = "$($_.Name)"; Result = (Get-ExitResult $_.Code); Code = "$($_.Code)"; Detail = "$($_.Detail)" } }) }
     }
     UI-Op 'download.sha256' $true $false 'Compute SHA-256' {
         param($a)
@@ -18046,7 +18941,7 @@ function UI-BuildOps {
         $id = UI-Str $a.id 200
         $n = Test-WingetId -Id $id
         if (-not $n) { throw "No exact package found for '$id'." }
-        UI-Result ([string]$n)
+        UI-Result @{ name = [string]$n; description = $(if ($script:WingetLastInfo) { [string]$script:WingetLastInfo.Description } else { '' }) }
     }
     UI-Op 'app.save' $true $true 'Save app' {
         param($a)
@@ -18737,6 +19632,9 @@ function UI-OpRes {
         '^(data\.import|data\.importServed|sync\.run|sync\.startupRun)$' { return @('apps', 'scripts', 'wol', 'cfg') }
         '^(sync\.(setDefault|resetDefault|unpin|startupSave)|ai\.prov\.(save|remove|activate)|ai\.startupMode|lang\.set|ui\.saveServer)$' { return @('cfg') }
         '^netagent\.llm$' { return @('netagent') }
+        '^remote\.deploy$' { return @('remote') }
+        '^tasks\.(save|delete|run)$' { return @('tasks') }
+        '^inventory\.run$' { return @('inventory') }
         '^http\.(start|stop|kill|config|setDefault)$' { return @('http') }
         '^ai\.chat$' { return @('ai', 'pkg', 'apps', 'scripts', 'wol', 'cfg') }
     }
@@ -18978,7 +19876,7 @@ function Handle($ctx) {
     if ($path -eq '/' -or $path -eq '/index.html') {
         $t = [string]$req.QueryString['t']
         if ($t) {
-            if ($t -ceq $sync.Token) { W $ctx 302 '' 'text/plain' @{ 'Location' = '/'; 'Set-Cookie' = "$cname=$($sync.Token); Path=/; HttpOnly; SameSite=Strict" } }
+            if ($t -ceq $sync.Token) { W $ctx 302 '' 'text/plain' @{ 'Location' = '/'; 'Set-Cookie' = "$cname=$($sync.Token); Path=/; HttpOnly; SameSite=Strict$(if ($req.IsSecureConnection) { '; Secure' })" } }
             else { W $ctx 403 (Page 'Invalid link' 'This link is not valid. Use the link shown in the ITToolBox console.') 'text/html; charset=utf-8' $null }
             return
         }
@@ -19041,7 +19939,7 @@ function Handle($ctx) {
     if ($m -ne 'POST') { W $ctx 405 '{"ok":false}' $null $null; return }
     if ([string]$req.Headers['X-ITB'] -ne '1') { W $ctx 403 '{"ok":false,"error":"missing header"}' $null $null; return }
     $org = [string]$req.Headers['Origin']
-    if ($org -and $org -ne ('http://' + [string]$req.Headers['Host'])) { W $ctx 403 '{"ok":false,"error":"bad origin"}' $null $null; return }
+    if ($org -and $org -ne ($req.Url.Scheme + '://' + [string]$req.Headers['Host'])) { W $ctx 403 '{"ok":false,"error":"bad origin"}' $null $null; return }
     if ($path -eq '/api/job/answer' -or $path -eq '/api/job/cancel') {
         $o = $null; try { $o = (Body $req) | ConvertFrom-Json } catch { }
         $j = $null; if ($o) { $j = $sync.Jobs[[string]$o.id] }
@@ -19062,7 +19960,8 @@ function Handle($ctx) {
 function NewL([string[]]$pf) { $x = New-Object System.Net.HttpListener; foreach ($q in $pf) { $x.Prefixes.Add($q) }; $x.Start(); return $x }
 $l = $null
 try {
-    if ($sync.Lan) { $l = NewL @("http://+:$port/") }
+    if ($sync.Lan -and [int]$sync.HttpsPort -gt 0) { $l = NewL @("http://127.0.0.1:$port/", "https://+:$([int]$sync.HttpsPort)/") }
+    elseif ($sync.Lan) { $l = NewL @("http://+:$port/") }
     else { try { $l = NewL @("http://127.0.0.1:$port/", "http://localhost:$port/") } catch { $l = NewL @("http://127.0.0.1:$port/") } }
     $sync.Ready = $true
 } catch { $sync.Error = $_.Exception.Message; return }
@@ -19116,7 +20015,12 @@ function UI-Banner {
     Write-Host " Running on: " -NoNewline -ForegroundColor Gray
     Write-Host $Url -ForegroundColor Green
     if ($Lan) {
-        foreach ($ip in @(Get-LocalIPv4 | Where-Object { $_ -and $_ -notlike '127.*' })) { Write-Host "   LAN: http://$($ip):$($script:UI_Port)/?t=$($script:UI_Sync.Token)" -ForegroundColor Cyan }
+        $lp = $(if ($script:UI_HttpsPort -gt 0) { "https://{0}:$($script:UI_HttpsPort)" } else { "http://{0}:$($script:UI_Port)" })
+        foreach ($ip in @(Get-LocalIPv4 | Where-Object { $_ -and $_ -notlike '127.*' })) { Write-Host ("   LAN: " + ($lp -f $ip) + "/?t=$($script:UI_Sync.Token)") -ForegroundColor Cyan }
+        if ($script:UI_HttpsPort -gt 0) {
+            Write-Host " LAN over HTTPS (self-signed certificate). When the browser warns, check this SHA-256:" -ForegroundColor Green
+            Write-Host "   $($script:UI_CertFp)" -ForegroundColor Green
+        } else { Write-Host " [!] LAN over plain HTTP: the access key travels unencrypted. Use it only on trusted networks." -ForegroundColor Yellow }
         Write-Host " [!] Other PCs can open the interface with the link (it contains the access key)." -ForegroundColor Yellow
     }
     Write-Host ""
@@ -19143,9 +20047,23 @@ function Start-WebUI {
 
     $sync = [hashtable]::Synchronized(@{
         Queue = (New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]'); Html = $script:UI_Html; Token = (UI-NewToken); Port = $Port; Lan = $useLan
-        Stop = $false; Stopping = $false; Ready = $false; Error = ''; Busy = $false; JobId = ''; State = '{}'; Seq = 0; Jobs = [hashtable]::Synchronized(@{}); Running = [hashtable]::Synchronized(@{}); WorkerToken = (UI-NewToken)
+        Stop = $false; Stopping = $false; Ready = $false; Error = ''; Busy = $false; JobId = ''; State = '{}'; Seq = 0; Jobs = [hashtable]::Synchronized(@{}); Running = [hashtable]::Synchronized(@{}); WorkerToken = (UI-NewToken); HttpsPort = 0
     })
     $script:UI_Sync = $sync; $script:UI_Port = $Port; $script:UI_Lan = $useLan; $script:UI_StopAfter = $false
+    $script:UI_HttpsPort = 0; $script:UI_CertFp = ''
+    if ($useLan) {
+        Show-Progress -Activity 'Starting the web interface' -Status 'HTTPS certificate for the LAN' -Percent 25 -Id 1
+        try {
+            $hp = $Port + 1; $tries2 = 0
+            while ((UI-PortInUse -Port $hp) -and $tries2 -lt 25) { $hp++; $tries2++ }
+            $cert = UI-GetLanCert
+            UI-SslBind -Port $hp -Thumb $cert.Thumbprint
+            $sync.HttpsPort = $hp; $script:UI_HttpsPort = $hp; $script:UI_CertFp = UI-CertSha256 $cert
+        } catch {
+            $sync.HttpsPort = 0
+            Write-Host " [!] HTTPS for the LAN could not be set up ($($_.Exception.Message)); falling back to plain HTTP on the LAN." -ForegroundColor Yellow
+        }
+    }
     $script:UI_Started = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss')
     $script:UI_Url = "http://127.0.0.1:$Port/?t=$($sync.Token)"
     $rs = $null; $ps = $null; $h = $null; $fw = $false
@@ -19170,7 +20088,8 @@ function Start-WebUI {
             Wait-KeyPress
             return $false
         }
-        if ($useLan) { $fw = UI-FirewallOpen -Port $Port -Name 'ITToolBox Web UI' }
+        $fwPort = $(if ($script:UI_HttpsPort -gt 0) { $script:UI_HttpsPort } else { $Port })
+        if ($useLan) { $fw = UI-FirewallOpen -Port $fwPort -Name 'ITToolBox Web UI' }
         UI-SetHooks $true
         UI-Banner -Url $script:UI_Url -Lan $useLan
         if ($useLan -and -not $fw) { Write-Host " [!] Could not add the firewall rule: other PCs may not reach it." -ForegroundColor DarkYellow }
@@ -19193,7 +20112,8 @@ function Start-WebUI {
         if ($h) { $t2 = [datetime]::UtcNow; while (-not $h.IsCompleted -and ([datetime]::UtcNow - $t2).TotalSeconds -lt 3) { Start-Sleep -Milliseconds 60 } }
         try { if ($ps) { if ($h -and -not $h.IsCompleted) { $ps.Stop() }; $ps.Dispose() } } catch { }
         try { if ($rs) { $rs.Close(); $rs.Dispose() } } catch { }
-        if ($fw) { UI-FirewallClose -Port $Port -Name 'ITToolBox Web UI' }
+        if ($fw) { UI-FirewallClose -Port $fwPort -Name 'ITToolBox Web UI' }
+        if ($script:UI_HttpsPort -gt 0) { UI-SslUnbind -Port $script:UI_HttpsPort; $script:UI_HttpsPort = 0 }
         $script:UI_Sync = $null
         Write-Host ""
         Write-Host " Web interface stopped." -ForegroundColor Cyan
@@ -19683,7 +20603,7 @@ html[data-theme=light] .term{background:#0b1016}
    Everything on screen is generated from /api/state: apps, packs, scripts, WoL,
    settings, the AI action registry (auto-generated forms) and the classic menus.
    ============================================================================ */
-var UIV = '1.0.0';
+var UIV = '1.7.0';
 var $ = function (s, r) { return (r || document).querySelector(s); };
 var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
 function arr(x) { return Array.isArray(x) ? x : (x === null || x === undefined ? [] : [x]); }
@@ -19735,7 +20655,7 @@ var ES = {
   'Nothing pending.': 'Nada pendiente.', 'Name': 'Nombre', 'A task is already running': 'Ya hay una tarea en marcha', 'This action uses the same thing as that task (e.g. two installs or updates), so it cannot run at the same time. It was not started and nothing was sent to the running task.': 'Esta acci\u00f3n usa lo mismo que esa tarea (p. ej. dos instalaciones o actualizaciones), as\u00ed que no pueden ir a la vez. No se ha iniciado y no se ha enviado nada a la tarea en marcha.', 'Tasks': 'Tareas', 'Only one task can run at a time. The action you chose was not started and nothing was sent to the running task.': 'Solo puede ejecutarse una tarea a la vez. La acci\u00f3n elegida no se ha iniciado y no se ha enviado nada a la tarea en marcha.', 'Show the task': 'Ver la tarea', 'Stop it and continue': 'Detenerla y continuar', 'Stopping': 'Deteniendo', 'The task did not stop. Try again or use Cancel task.': 'La tarea no se detuvo. Int\u00e9ntalo de nuevo o usa Cancelar tarea.', 'App settings': 'Ajustes de la app', 'Web UI look, AI providers, NetAgent, sync, HTTP server, categories': 'Aspecto de la interfaz, proveedores IA, NetAgent, sync, servidor HTTP, categor\u00edas', 'Include the AI API keys in clear text (keep the file private)': 'Incluir las claves API de IA en texto claro (guarda el archivo en privado)', 'AI providers and models': 'Proveedores y modelos de IA', 'Active provider': 'Proveedor activo', 'Model': 'Modelo', 'not selected': 'sin elegir', 'No provider configured.': 'No hay ning\u00fan proveedor configurado.', 'Ollama, LM Studio or any OpenAI-compatible server, local or on the LAN.': 'Ollama, LM Studio o cualquier servidor compatible con OpenAI, local o en la LAN.', 'Manage providers': 'Gestionar proveedores', 'Type': 'Tipo', 'active': 'activo', 'Activate': 'Activar', 'Edit': 'Editar', 'Add provider': 'A\u00f1adir proveedor', 'Remove provider': 'Quitar proveedor', 'Edit provider': 'Editar proveedor', 'Ollama on the LAN': 'Ollama en la LAN', 'automatic': 'autom\u00e1tico', 'API key (optional)': 'Clave API (opcional)', 'saved - leave empty to keep it': 'guardada - d\u00e9jalo vac\u00edo para conservarla', '(load the list)': '(carga la lista)', 'Load models': 'Cargar modelos', 'Use as the active provider': 'Usar como proveedor activo', 'Connecting...': 'Conectando...', 'No connection': 'Sin conexi\u00f3n', 'Connected, but the server has no models (e.g. ollama pull gemma3).': 'Conectado, pero el servidor no tiene modelos (p. ej. ollama pull gemma3).', 'Connected': 'Conectado', 'models': 'modelos', 'Invalid URL: it must start with http:// or https://': 'URL no v\u00e1lida: debe empezar por http:// o https://', 'NetAgent model': 'Modelo de NetAgent', 'NetAgent needs an Ollama server (Ollama API). If its URL does not answer it uses the active AI provider.': 'NetAgent necesita un servidor Ollama (API de Ollama). Si su URL no responde usa el proveedor de IA activo.', 'Use the server of': 'Usar el servidor de', 'This server does not answer the Ollama API': 'Este servidor no responde a la API de Ollama', 'Choose a provider and a model first.': 'Elige primero un proveedor y un modelo.', 'Number or option': 'N\u00famero u opci\u00f3n', 'Type your answer': 'Escribe tu respuesta', 'Confirm': 'Confirmar', 'Yes': 'S\u00ed', 'No': 'No', 'Skip / back': 'Omitir / volver', 'Show the console output of tasks (classic view)': 'Mostrar la salida de consola de las tareas (vista cl\u00e1sica)', 'New category': 'Nueva categor\u00eda', 'The category is empty.': 'La categor\u00eda est\u00e1 vac\u00eda.', 'Always ask (UI / Verbose / AI)': 'Preguntar siempre (UI / Verbose / IA)', 'UI Mode (web interface)': 'Modo UI (interfaz web)', 'Verbose Mode (console menus)': 'Modo Verbose (men\u00fas de consola)', 'ID': 'ID', 'Category': 'Categor\u00eda', 'Type': 'Tipo', 'Parameters': 'Par\u00e1metros', 'Prerequisite': 'Prerrequisito', 'none': 'ninguno',
   'Add app': 'A\u00f1adir app', 'Search winget': 'Buscar en winget', 'Manual (URL / script)': 'Manual (URL / script)', 'Edit app': 'Editar app', 'New app': 'Nueva app',
   'Move to category': 'Mover a categor\u00eda', 'Delete selected': 'Eliminar seleccionadas', 'ID / URL': 'ID / URL', 'Installer template': 'Plantilla del instalador', 'Verify ID': 'Verificar ID',
-  'Prerequisite type': 'Tipo de prerrequisito', 'Prerequisite ID / URL': 'ID / URL del prerrequisito', 'Prerequisite parameters': 'Par\u00e1metros del prerrequisito', 'What the app does or what it is for': 'Qu\u00e9 hace la app o para qu\u00e9 sirve', 'Prerequisite SHA-256': 'SHA-256 del prerrequisito', 'optional - Download prerequisite only': 'opcional - solo prerrequisito Download', 'Installer SHA-256': 'SHA-256 del instalador', 'optional - the installer only runs if it matches': 'opcional - el instalador solo se ejecuta si coincide', 'Compute': 'Calcular', 'Uninstall match': 'Coincidencia para desinstalar', 'exact name in Apps and Features (* ? allowed) or MSI {ProductCode}': 'nombre exacto en Aplicaciones (* ? permitidos) o {ProductCode} MSI', 'Check it against the vendor published hash if there is one.': 'Comprueba que coincide con el hash publicado por el fabricante, si lo hay.',
+  'Prerequisite type': 'Tipo de prerrequisito', 'Prerequisite ID / URL': 'ID / URL del prerrequisito', 'Prerequisite parameters': 'Par\u00e1metros del prerrequisito', 'What the app does or what it is for': 'Qu\u00e9 hace la app o para qu\u00e9 sirve', 'Prerequisite SHA-256': 'SHA-256 del prerrequisito', 'optional - Download prerequisite only': 'opcional - solo prerrequisito Download', 'Installer SHA-256': 'SHA-256 del instalador', 'optional - the installer only runs if it matches': 'opcional - el instalador solo se ejecuta si coincide', 'Compute': 'Calcular', 'Uninstall match': 'Coincidencia para desinstalar', 'exact name in Apps and Features (* ? allowed) or MSI {ProductCode}': 'nombre exacto en Aplicaciones (* ? permitidos) o {ProductCode} MSI', 'On other PCs': 'En otros PCs', 'Inventory report': 'Informe de inventario', 'History': 'Historial', 'Inventory': 'Inventario', 'Filter (app, action, result, PC, date)': 'Filtrar (app, accion, resultado, PC, fecha)', 'Export CSV': 'Exportar CSV', 'Date': 'Fecha', 'Action': 'Acci\u00f3n', 'Result': 'Resultado', 'Source': 'Origen', 'Detail': 'Detalle', 'No entries yet.': 'A\u00fan no hay entradas.', 'Installs, uninstalls and updates are recorded here.': 'Aqu\u00ed se registran instalaciones, desinstalaciones y actualizaciones.', 'Exported': 'Exportado', 'Delete the whole history?': '\u00bfBorrar todo el historial?', 'Run inventory': 'Hacer inventario', 'Open HTML': 'Abrir HTML', 'Open CSV': 'Abrir CSV', 'Installed and available version of every catalog app.': 'Versi\u00f3n instalada y disponible de cada app del cat\u00e1logo.', 'The report is saved as CSV and HTML in the reports folder.': 'El informe se guarda en CSV y HTML en la carpeta reports.', 'with updates': 'con actualizaciones', 'Installed': 'Instalada', 'Version': 'Versi\u00f3n', 'update available': 'actualizaci\u00f3n disponible', 'Scheduled tasks': 'Tareas programadas', 'Windows Task Scheduler: runs ITToolBox hidden with -RunTask, as you, elevated, while you are logged on.': 'Programador de tareas de Windows: ejecuta ITToolBox oculto con -RunTask, como t\u00fa, elevado, mientras tengas la sesi\u00f3n iniciada.', 'Next run': 'Pr\u00f3xima', 'Last run': '\u00daltima', 'Run now': 'Ejecutar ahora', 'No ITToolBox tasks yet.': 'A\u00fan no hay tareas de ITToolBox.', 'New task': 'Nueva tarea', 'Task': 'Tarea', 'Frequency': 'Frecuencia', 'Daily': 'Diaria', 'Weekly': 'Semanal', 'Day (weekly)': 'D\u00eda (semanal)', 'Time': 'Hora', 'Monday': 'Lunes', 'Tuesday': 'Martes', 'Wednesday': 'Mi\u00e9rcoles', 'Thursday': 'Jueves', 'Friday': 'Viernes', 'Saturday': 'S\u00e1bado', 'Sunday': 'Domingo', 'Started in the background.': 'Iniciada en segundo plano.', 'Install on other PCs (WinRM):': 'Instalar en otros PCs (WinRM):', 'Uninstall on other PCs (WinRM):': 'Desinstalar en otros PCs (WinRM):', 'Computers': 'Equipos', 'Use other credentials (asked in the next step)': 'Usar otras credenciales (se piden en el siguiente paso)', 'Needs PowerShell remoting on the targets, an admin account there and winget for Winget / Store apps. Downloads run on each PC with the SHA-256 check.': 'Requiere PowerShell remoting en los destinos, una cuenta de administrador all\u00ed y winget para apps Winget / Store. Las descargas se ejecutan en cada PC con la comprobaci\u00f3n SHA-256.', 'Install on other PCs': 'Instalar en otros PCs', 'Uninstall on other PCs': 'Desinstalar en otros PCs', 'Update all apps (winget upgrade --all)': 'Actualizar todas las apps (winget upgrade --all)', 'Catalog sync from the default source (safe changes only, https)': 'Sincronizar el cat\u00e1logo desde el origen por defecto (solo cambios seguros, https)', 'Inventory report (CSV + HTML)': 'Informe de inventario (CSV + HTML)', 'latest release': '\u00faltima versi\u00f3n publicada', 'Check it against the vendor published hash if there is one.': 'Comprueba que coincide con el hash publicado por el fabricante, si lo hay.',
   'Results': 'Resultados', 'Type a search term': 'Escribe un t\u00e9rmino de b\u00fasqueda', 'Pick': 'Elegir', 'Source': 'Origen',
   'New name': 'Nuevo nombre', 'Delete category': 'Eliminar categor\u00eda', 'Move its apps to': 'Mover sus apps a', 'Delete its apps too': 'Eliminar tambi\u00e9n sus apps',
   'New pack': 'Nuevo pack', 'Pack name': 'Nombre del pack', 'Edit apps': 'Editar apps', 'Export': 'Exportar', 'Import': 'Importar', 'In the pack': 'En el pack', 'Catalog apps': 'Apps del cat\u00e1logo',
@@ -20332,7 +21252,7 @@ function btn(label, act, o) { o = o || {}; return '<button class="btn ' + (o.kin
 function sw(id, on, label, data) { return '<label class="sw"><input type="checkbox" id="' + id + '" ' + (on ? 'checked' : '') + ' ' + (data || '') + '><i></i><span>' + esc(label) + '</span></label>'; }
 function seg(name, opts, cur) { return '<div class="seg" data-seg="' + name + '">' + opts.map(function (o) { return '<button data-v="' + esc(o[0]) + '" class="' + (String(cur) === String(o[0]) ? 'on' : '') + '">' + esc(o[1]) + '</button>'; }).join('') + '</div>'; }
 function emptyBox(icn, title, text, extra) { return '<div class="empty">' + ico(icn) + '<b>' + esc(title) + '</b>' + esc(text || '') + (extra ? '<div class="btns mt" style="justify-content:center">' + extra + '</div>' : '') + '</div>'; }
-function typeBadge(tp) { var c = { Winget: 'info', MSStore: 'info', Download: 'warn', Script: 'err' }[tp] || ''; return '<span class="badge ' + c + '">' + esc(tp) + '</span>'; }
+function typeBadge(tp) { var c = { Winget: 'info', MSStore: 'info', Download: 'warn', Script: 'err', GitHub: 'warn' }[tp] || ''; return '<span class="badge ' + c + '">' + esc(tp) + '</span>'; }
 function riskBadge(r) { var c = { safe: 'ok', confirm: 'warn', danger: 'err' }[r] || ''; return '<span class="badge ' + c + '">' + esc(t(r || 'safe')) + '</span>'; }
 function copyText(s) { try { navigator.clipboard.writeText(s).then(function () { toast(t('Copied.'), 'ok'); }); } catch (e) { toast(s, 'info', 12000); } }
 function download(name, text) {
@@ -20571,8 +21491,8 @@ function installList() {
 function installBulk() {
   var k = MK(), n = selKeys(k).length;
   if (!n) { return ''; }
-  var acts = k === 'uninst' ? btn(t('Uninstall selected'), 'uninstSel', { kind: 'danger', ic: 'trash' })
-    : btn(t('Install selected'), 'instSel', { kind: 'pri', ic: 'download' }) + btn(t('Add to pack'), 'addToPack', { ic: 'layers' });
+  var acts = k === 'uninst' ? btn(t('Uninstall selected'), 'uninstSel', { kind: 'danger', ic: 'trash' }) + btn(t('On other PCs'), 'remoteSel', { ic: 'globe', data: 'data-v="Uninstall"' })
+    : btn(t('Install selected'), 'instSel', { kind: 'pri', ic: 'download' }) + btn(t('On other PCs'), 'remoteSel', { ic: 'globe', data: 'data-v="Install"' }) + btn(t('Add to pack'), 'addToPack', { ic: 'layers' });
   return '<div class="bulk"><b>' + n + ' ' + esc(t('selected')) + '</b><div class="sp"></div>' + acts + btn(t('Clear'), 'clearSel', { kind: 'ghost', data: 'data-k="' + k + '"' }) + '</div>';
 }
 function filtersBar() {
@@ -20603,7 +21523,7 @@ PAGES.install = {
   render: function () {
     var tab = S.f.tab;
     var tabs = tabBar('tab', [['apps', 'Apps', apps().length], ['packs', 'Packs', packs().length], ['cats', 'Categories', cats().length]]);
-    var head = hdr(t('Install applications'), 'winget' + ' \u00b7 ' + apps().length + ' ' + esc(t('apps')), btn(t('Check installed'), 'checkInst', { ic: 'check' }) + btn(t('Install from a script'), 'srcRun', { ic: 'code', data: 'data-m="Install"' }));
+    var head = hdr(t('Install applications'), 'winget' + ' \u00b7 ' + apps().length + ' ' + esc(t('apps')), btn(t('Check installed'), 'checkInst', { ic: 'check' }) + btn(t('Inventory report'), 'invGo', { ic: 'layers' }) + btn(t('Install from a script'), 'srcRun', { ic: 'code', data: 'data-m="Install"' }));
     if (tab === 'packs') { return head + tabs + packCards(false); }
     if (tab === 'cats') {
       return head + tabs + (cats().length ? '<div class="grid g3">' + cats().map(function (c) {
@@ -20695,7 +21615,7 @@ A.upgForce = function () { var ids = selKeys('upg'); if (ids.length) { job('upgr
 A.upgUser = function () { job('upgrades.user', {}, t('Second pass without admin')); };
 
 /* ------------------------------------------------------------- catalog --- */
-var APP_TYPES = ['Winget', 'MSStore', 'Download', 'Script'];
+var APP_TYPES = ['Winget', 'MSStore', 'Download', 'Script', 'GitHub'];
 var TEMPLATES = [['', '-'], ['/S', 'NSIS  /S'], ['/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-', 'Inno Setup'], ['/quiet /norestart', 'MSI / Generic'], ['/s /v"/qn"', 'InstallShield']];
 function catalogApps() {
   var q = norm(S.f.cq), c = S.f.ccat;
@@ -20766,17 +21686,18 @@ function appForm(a, title) {
     '<label class="f full">' + esc(t('Prerequisite parameters')) + '<input class="in mono" name="PParams" value="' + esc(pr.Params) + '"></label>' +
     '<label class="f full" id="afPShaRow">' + esc(t('Prerequisite SHA-256')) + '<input class="in mono" name="PSha" maxlength="80" value="' + esc(pr.Sha256 || '') + '" placeholder="' + esc(t('optional - Download prerequisite only')) + '"></label>' +
     '<label class="f full dlonly">' + esc(t('Installer SHA-256')) + '<div class="row nw"><input class="in mono" name="Sha256" id="afSha" maxlength="80" value="' + esc(a.Sha256 || '') + '" placeholder="' + esc(t('optional - the installer only runs if it matches')) + '"><button type="button" class="btn sm" id="afShaGo">' + esc(t('Compute')) + '</button></div></label>' +
-    '<label class="f full dlonly">' + esc(t('Uninstall match')) + '<input class="in mono" name="UninstallMatch" maxlength="200" value="' + esc(a.UninstallMatch || '') + '" placeholder="' + esc(t('exact name in Apps and Features (* ? allowed) or MSI {ProductCode}')) + '"></label>' +
+    '<label class="f full umonly">' + esc(t('Uninstall match')) + '<input class="in mono" name="UninstallMatch" maxlength="200" value="' + esc(a.UninstallMatch || '') + '" placeholder="' + esc(t('exact name in Apps and Features (* ? allowed) or MSI {ProductCode}')) + '"></label>' +
     '<label class="f full">' + esc(t('Description')) + '<textarea class="in" name="Description" maxlength="300" rows="2" style="min-height:58px" placeholder="' + esc(t('What the app does or what it is for')) + '">' + esc(a.Description || '') + '</textarea></label>' +
     '<div class="note full">' + esc(t('Remote scripts are previewed in the task panel and need YES before they are saved.')) + '</div></div>';
   return formBox({ title: title, wide: true, body: body,
     onOpen: function (el) {
       var tp = el.querySelector('#afType'), id = el.querySelector('#afId'), hint = el.querySelector('#afHint');
       var upd = function () {
-        var v = tp.value, hints = { Winget: 'Publisher.App', MSStore: '9NBLGGH4NNS1', Download: 'https://.../setup.exe | .msi', Script: 'https://.../install.ps1' };
+        var v = tp.value, hints = { Winget: 'Publisher.App', MSStore: '9NBLGGH4NNS1', Download: 'https://.../setup.exe | .msi', Script: 'https://.../install.ps1', GitHub: 'owner/repo | owner/repo|*x64.msi  (' + t('latest release') + ')' };
         hint.textContent = hints[v] || ''; el.querySelector('#afVerify').style.display = (v === 'Winget' || v === 'MSStore') ? '' : 'none';
-        el.querySelector('#afTpl').style.display = v === 'Download' ? '' : 'none';
+        el.querySelector('#afTpl').style.display = (v === 'Download' || v === 'GitHub') ? '' : 'none';
         $$('.dlonly', el).forEach(function (x) { x.style.display = v === 'Download' ? '' : 'none'; });
+        $$('.umonly', el).forEach(function (x) { x.style.display = (v === 'Download' || v === 'GitHub') ? '' : 'none'; });
       };
       var pt = el.querySelector('[name=PType]'), pupd = function () { el.querySelector('#afPShaRow').style.display = pt.value === 'Download' ? '' : 'none'; };
       pt.addEventListener('change', pupd); pupd();
@@ -20795,16 +21716,22 @@ function appForm(a, title) {
         var v = id.value.trim(); if (!v) { return; }
         hint.textContent = t('Checking...');
         job('winget.verify', { id: v }, t('Verify ID') + ': ' + v, { silent: true }).then(function (r) {
-          if (r.state === 'done' && r.result) { hint.innerHTML = '<span class="badge ok">' + ico('check') + esc(r.result) + '</span>'; var nm = el.querySelector('[name=Name]'); if (!nm.value) { nm.value = r.result; } }
+          if (r.state === 'done' && r.result) {
+            var rn = typeof r.result === 'string' ? r.result : (r.result.name || ''), rd = typeof r.result === 'string' ? '' : (r.result.description || '');
+            hint.innerHTML = '<span class="badge ok">' + ico('check') + esc(rn) + '</span>'; var nm = el.querySelector('[name=Name]'); if (!nm.value) { nm.value = rn; }
+            var de = el.querySelector('[name=Description]'); if (de && !de.value.trim() && rd) { de.value = rd; }
+          }
           else { hint.innerHTML = '<span class="badge err">' + esc(t('Nothing found.')) + '</span>'; }
         });
       });
+      if (title === t('New app') && a.ID && a.Type === 'Winget' && !a.Description) { el.querySelector('#afVerify').click(); }   /* fills name + description from winget */
     },
     check: function (v) {
       if (!v.Name.trim()) { return t('Name') + ': ' + t('Required'); }
       if (!v.ID.trim()) { return t('ID / URL') + ': ' + t('Required'); }
       if ((v.Type === 'Download') && !/^https?:\/\/\S+$/i.test(v.ID.trim())) { return 'http(s)://'; }
       if ((v.Type === 'Script') && !/^https:\/\/\S+$/i.test(v.ID.trim())) { return t('Only https links.'); }
+      if ((v.Type === 'GitHub') && !/^[A-Za-z0-9][\w.\-]*\/[\w.\-]+(\|[^\s|]+)?$/.test(v.ID.trim())) { return 'GitHub: owner/repo[|*pattern]'; }
       var sh = function (x) { return String(x || '').replace(/^\s*sha-?256\s*[:=]?\s*/i, '').replace(/[\s:]/g, '').toLowerCase(); };
       if (v.Type === 'Download' && v.Sha256.trim() && !/^[0-9a-f]{64}$/.test(sh(v.Sha256))) { return 'SHA-256: 64 hex'; }
       if (v.PType === 'Download' && v.PSha.trim() && !/^[0-9a-f]{64}$/.test(sh(v.PSha))) { return t('Prerequisite SHA-256') + ': 64 hex'; }
@@ -20812,7 +21739,7 @@ function appForm(a, title) {
     } }).then(function (v) {
     if (!v) { return null; }
     return { Name: v.Name.trim(), ID: v.ID.trim(), Type: v.Type, Category: v.Category.trim() || 'General', Params: v.Params.trim(), Prereq: { Type: v.PType, ID: v.PType === 'None' ? '' : v.PID.trim(), Params: v.PType === 'None' ? '' : v.PParams.trim(), Sha256: v.PType === 'Download' ? v.PSha.trim() : '' }, Description: String(v.Description || '').replace(/\s+/g, ' ').trim(),
-      Sha256: v.Type === 'Download' ? v.Sha256.trim() : '', UninstallMatch: v.Type === 'Download' ? v.UninstallMatch.trim() : '' };
+      Sha256: v.Type === 'Download' ? v.Sha256.trim() : '', UninstallMatch: (v.Type === 'Download' || v.Type === 'GitHub') ? v.UninstallMatch.trim() : '' };
   });
 }
 function saveApp(orig, a) { return job('app.save', { orig: orig || '', app: a }, t('Save') + ': ' + a.Name, { silent: true }).then(function (r) { if (r.state === 'done') { toast(t('Saved.'), 'ok'); } return r; }); }
@@ -21068,8 +21995,10 @@ A.wolPackDel = function (el) { var n = el.getAttribute('data-n'); confirmBox(t('
 PAGES.data = {
   render: function () {
     var tab = S.f.dtab, s = st().sync || {};
-    var tabs = '<div class="tabs">' + [['sync', 'Sync'], ['xfer', 'Export / Import'], ['startup', 'Startup sync'], ['certs', 'Certificates']].map(function (x) { return '<button data-a="tab" data-k="dtab" data-v="' + x[0] + '" class="' + (tab === x[0] ? 'on' : '') + '">' + esc(t(x[1])) + '</button>'; }).join('') + '</div>';
+    var tabs = '<div class="tabs">' + [['sync', 'Sync'], ['xfer', 'Export / Import'], ['startup', 'Startup sync'], ['certs', 'Certificates'], ['history', 'History'], ['inventory', 'Inventory']].map(function (x) { return '<button data-a="tab" data-k="dtab" data-v="' + x[0] + '" class="' + (tab === x[0] ? 'on' : '') + '">' + esc(t(x[1])) + '</button>'; }).join('') + '</div>';
     var head = hdr(t('Data and sync'), '', '');
+    if (tab === 'history') { return head + tabs + historyView(); }
+    if (tab === 'inventory') { return head + tabs + inventoryView(); }
     if (tab === 'xfer') {
       var m = st().counts || {};
       var secs = [['Apps', t('Apps'), apps().length], ['Packs', t('Packs'), packs().length], ['Scripts', t('Scripts'), arr(st().scripts).length], ['WoL', t('Wake on LAN'), wolDevs().length + wolPacks().length]];
@@ -21126,6 +22055,73 @@ A.suSave = function () {
 };
 A.suRun = function () { A.suSave().then(function () { job('sync.startupRun', {}, t('Startup sync'), { keepOpen: true }); }); };
 A.pickFolder = function (el) { var tid = el.getAttribute('data-t'); quick('ui.pickFolder', { start: inVal(tid) }).then(function (d) { if (d) { var e = $('#' + tid); if (e) { e.value = d; e.dispatchEvent(new Event('change')); } } }); };
+
+
+/* ------------------------------------------- history / inventory / tasks / remote (4.15.0) --- */
+function resBadge(r) { var c = { 'OK': 'ok', 'NO CHANGE': '', 'FAILED': 'err' }[r]; return '<span class="badge ' + (c === undefined ? 'warn' : c) + '">' + esc(r || '-') + '</span>'; }
+function historyView() {
+  if (!S.hist2) { setTimeout(A.histLoad, 0); return '<div class="muted">' + esc(t('Working...')) + '</div>'; }
+  var rows = arr(S.hist2.rows);
+  return '<div class="row mb"><input class="in" id="hq" placeholder="' + esc(t('Filter (app, action, result, PC, date)')) + '" value="' + esc(S.f.hq || '') + '" style="max-width:340px"><div class="sp"></div>' +
+    btn(t('Refresh'), 'histLoad', { ic: 'refresh' }) + btn(t('Export CSV'), 'histExport', { ic: 'download' }) + btn(t('Clear'), 'histClear', { kind: 'danger', ic: 'trash' }) + '</div>' +
+    '<div class="muted small mb mono">' + esc(S.hist2.file || '') + '</div>' +
+    (rows.length ? '<div class="wrap"><table class="tbl"><thead><tr><th>' + esc(t('Date')) + '</th><th>' + esc(t('Action')) + '</th><th>' + esc(t('Name')) + '</th><th>' + esc(t('Result')) + '</th><th class="hide-m">PC</th><th class="hide-m">' + esc(t('Source')) + '</th><th class="hide-m">' + esc(t('Detail')) + '</th></tr></thead><tbody>' +
+      rows.map(function (r) { return '<tr><td class="mono small">' + esc(r.Date) + '</td><td>' + esc(r.Action) + '</td><td><b>' + esc(r.Name) + '</b><div class="muted small mono">' + esc(r.ID) + '</div></td><td>' + resBadge(r.Result) + (r.Code ? ' <span class="muted small mono">' + esc(r.Code) + '</span>' : '') + '</td><td class="hide-m">' + esc(r.Computer) + '</td><td class="hide-m small">' + esc(r.Source) + '</td><td class="hide-m small trunc" style="max-width:260px" title="' + esc(r.Detail) + '">' + esc(r.Detail) + '</td></tr>'; }).join('') +
+      '</tbody></table></div>' : emptyBox('clock', t('No entries yet.'), t('Installs, uninstalls and updates are recorded here.')));
+}
+A.histLoad = function () { quick('history.list', { filter: S.f.hq || '' }).then(function (r) { S.hist2 = r || { rows: [] }; if (S.page === 'data') { render(true); } }); };
+A.histExport = function () { quick('history.export', {}).then(function (p) { if (p) { toast(t('Exported') + ': ' + p, 'ok', 8000); quick('file.open', { path: p }); } }); };
+A.histClear = function () { confirmBox(t('Clear'), '<p>' + esc(t('Delete the whole history?')) + '</p>', { danger: true, typeYes: true, ok: t('Delete') }).then(function (ok) { if (ok) { quick('history.clear', {}, t('Deleted.')).then(A.histLoad); } }); };
+function inventoryView() {
+  var r = S.inv;
+  var head = '<div class="row mb">' + btn(t('Run inventory'), 'invRun', { kind: 'pri', ic: 'refresh' }) + (r ? btn(t('Open HTML'), 'invOpen', { ic: 'globe', data: 'data-p="' + esc(r.html) + '"' }) + btn(t('Open CSV'), 'invOpen', { ic: 'download', data: 'data-p="' + esc(r.csv) + '"' }) : '') + '</div>';
+  if (!r) { return head + emptyBox('layers', t('Installed and available version of every catalog app.'), t('The report is saved as CSV and HTML in the reports folder.')); }
+  var f = S.f.invf || '';
+  var rows = arr(r.rows).filter(function (x) { return !f || (f === 'yes' && x.Installed === 'Yes') || (f === 'no' && x.Installed !== 'Yes') || (f === 'upd' && x.Update); });
+  return head + '<div class="grid g3 mb"><div class="card kpi"><div class="v">' + r.total + '</div><div class="l">' + esc(t('Apps')) + '</div></div><div class="card kpi"><div class="v">' + r.installed + '</div><div class="l">' + esc(t('installed')) + '</div></div><div class="card kpi"><div class="v">' + r.updates + '</div><div class="l">' + esc(t('with updates')) + '</div></div></div>' +
+    '<div class="row mb">' + seg('invf', [['', t('All')], ['yes', t('installed')], ['no', t('not installed')], ['upd', t('with updates')]], f) + '</div>' +
+    '<div class="wrap"><table class="tbl"><thead><tr><th>' + esc(t('Name')) + '</th><th>' + esc(t('Category')) + '</th><th>' + esc(t('Installed')) + '</th><th>' + esc(t('Version')) + '</th><th></th></tr></thead><tbody>' +
+    rows.map(function (x) { return '<tr><td><b>' + esc(x.Name) + '</b><div class="muted small mono">' + esc(x.ID) + '</div></td><td>' + esc(x.Category) + '</td><td>' + (x.Installed === 'Yes' ? '<span class="badge ok">' + esc(t('yes')) + '</span>' : '<span class="badge">' + esc(t('no')) + '</span>') + '</td><td class="mono small">' + esc(x.Version) + '</td><td>' + (x.Update ? '<span class="badge warn">' + esc(t('update available')) + '</span>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+}
+A.invGo = function () { S.f.dtab = 'inventory'; go('data'); if (!S.inv) { A.invRun(); } };
+A.invRun = function () { job('inventory.run', {}, t('Inventory report')).then(function (r) { if (r.state === 'done' && r.result) { S.inv = r.result; if (S.page === 'data') { render(true); } } }); };
+A.invOpen = function (el) { quick('file.open', { path: el.getAttribute('data-p') }); };
+function schedCard() {
+  var ts = S.tasks;
+  if (!ts) { setTimeout(A.tasksLoad, 0); }
+  var list = ts ? arr(ts.tasks) : [];
+  return '<div class="card mt"><h3>' + ico('clock') + esc(t('Scheduled tasks')) + '</h3><div class="sub">' + esc(t('Windows Task Scheduler: runs ITToolBox hidden with -RunTask, as you, elevated, while you are logged on.')) + '</div>' +
+    (list.length ? '<div class="wrap"><table class="tbl"><thead><tr><th>' + esc(t('Name')) + '</th><th>' + esc(t('Status')) + '</th><th>' + esc(t('Next run')) + '</th><th>' + esc(t('Last run')) + '</th><th></th></tr></thead><tbody>' +
+      list.map(function (x) { return '<tr><td><b>' + esc(x.Name) + '</b></td><td>' + esc(x.State) + '</td><td class="mono small">' + esc(x.Next) + '</td><td class="mono small">' + esc(x.Last) + (x.Last ? ' <span class="muted">(' + esc(x.Result) + ')</span>' : '') + '</td><td class="act">' + btn('', 'taskRun', { kind: 'ghost', sm: 1, ic: 'play', title: t('Run now'), data: 'data-n="' + esc(x.Name) + '"' }) + btn('', 'taskDel', { kind: 'ghost', sm: 1, ic: 'trash', title: t('Delete'), data: 'data-n="' + esc(x.Name) + '"' }) + '</td></tr>'; }).join('') +
+      '</tbody></table></div>' : '<div class="muted mb">' + esc(ts ? t('No ITToolBox tasks yet.') : t('Working...')) + '</div>') +
+    '<div class="btns mt">' + btn(t('New task'), 'taskNew', { kind: 'pri', ic: 'plus' }) + btn(t('Refresh'), 'tasksLoad', { ic: 'refresh' }) + '</div></div>';
+}
+A.tasksLoad = function () { quick('tasks.list', {}).then(function (r) { S.tasks = r || { tasks: [] }; if (S.page === 'services') { render(true); } }); };
+A.taskNew = function () {
+  var kinds = (S.tasks && S.tasks.kinds) || { UpgradeAll: 'Update all apps', Sync: 'Catalog sync', Inventory: 'Inventory report' };
+  var o = function (l, cur) { return l.map(function (x) { return '<option value="' + esc(x[0]) + '"' + (x[0] === cur ? ' selected' : '') + '>' + esc(x[1]) + '</option>'; }).join(''); };
+  var body = '<div class="form c2"><label class="f full">' + esc(t('Task')) + '<select class="in" name="kind">' + o(Object.keys(kinds).map(function (k) { return [k, t(kinds[k])]; }), 'UpgradeAll') + '</select></label>' +
+    '<label class="f">' + esc(t('Frequency')) + '<select class="in" name="every">' + o([['Daily', t('Daily')], ['Weekly', t('Weekly')]], 'Daily') + '</select></label>' +
+    '<label class="f">' + esc(t('Day (weekly)')) + '<select class="in" name="day">' + o(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map(function (d) { return [d, t(d)]; }), 'Sunday') + '</select></label>' +
+    '<label class="f">' + esc(t('Time')) + '<input class="in mono" name="at" value="03:00" placeholder="HH:mm"></label></div>';
+  formBox({ title: t('New task'), body: body, check: function (v) { return /^([01]?\d|2[0-3]):[0-5]\d$/.test(v.at.trim()) ? '' : t('Time') + ': HH:mm'; } }).then(function (v) {
+    if (v) { quick('tasks.save', { kind: v.kind, every: v.every, day: v.day, at: v.at.trim() }, t('Saved.')).then(A.tasksLoad); }
+  });
+};
+A.taskDel = function (el) { var n = el.getAttribute('data-n'); confirmBox(t('Delete') + ': ' + n, '<p>' + esc(t('This cannot be undone.')) + '</p>', { danger: true, ok: t('Delete') }).then(function (ok) { if (ok) { quick('tasks.delete', { name: n }, t('Deleted.')).then(A.tasksLoad); } }); };
+A.taskRun = function (el) { quick('tasks.run', { name: el.getAttribute('data-n') }, t('Started in the background.')).then(function () { setTimeout(A.tasksLoad, 3000); }); };
+A.remoteSel = function (el) {
+  var verb = el.getAttribute('data-v') || 'Install', l = selectedApps();
+  if (!l.length) { return; }
+  var body = '<p>' + esc(verb === 'Install' ? t('Install on other PCs (WinRM):') : t('Uninstall on other PCs (WinRM):')) + '</p>' + appListHtml(l) +
+    '<label class="f mt">' + esc(t('Computers')) + '<textarea class="in mono" name="pcs" rows="3" placeholder="PC01, PC02 192.168.1.20 ..." autofocus></textarea></label>' +
+    '<label class="row mt" style="cursor:pointer"><input type="checkbox" class="chk" name="alt"><span>' + esc(t('Use other credentials (asked in the next step)')) + '</span></label>' +
+    '<div class="note mt">' + esc(t('Needs PowerShell remoting on the targets, an admin account there and winget for Winget / Store apps. Downloads run on each PC with the SHA-256 check.')) + '</div>';
+  formBox({ title: verb === 'Install' ? t('Install on other PCs') : t('Uninstall on other PCs'), wide: true, danger: verb !== 'Install', ok: verb === 'Install' ? t('Install') : t('Uninstall'), body: body,
+    check: function (v) { return v.pcs.trim() ? '' : t('Computers') + ': ' + t('Required'); } }).then(function (v) {
+    if (v) { job('remote.deploy', { ids: l.map(function (a) { return a.ID; }), computers: v.pcs, verb: verb, altcred: !!v.alt }, (verb === 'Install' ? t('Install on other PCs') : t('Uninstall on other PCs')), { keepOpen: true }); }
+  });
+};
 
 /* ------------------------------------------------------------- services --- */
 PAGES.services = {
@@ -21294,6 +22290,13 @@ A.naSave = function () {
 };
 
 /* ---------------------------------------------------------- AI assistant --- */
+(function () {
+  var r0 = PAGES.services.render; PAGES.services.render = function () { return r0.apply(this, arguments) + schedCard(); };
+  var m0 = PAGES.data.mount; PAGES.data.mount = function () {
+    if (m0) { m0.apply(this, arguments); }
+    var q = $('#hq'); if (q) { q.addEventListener('input', debounce(function () { S.f.hq = q.value; A.histLoad(); }, 350)); }
+  };
+})();
 PAGES.ai = {
   render: function () {
     var ai = st().ai || {}, prov = arr(ai.providers).filter(function (p) { return p.Active; })[0];
@@ -21487,6 +22490,7 @@ A.accent = function (el) { S.cfg.accent = el.getAttribute('data-v'); saveCfg(); 
 A.cfReset = function () { S.cfg = Object.assign({}, DEF_CFG); saveCfg(); buildNav(); render(true); };
 A.wuSave = function () { quick('ui.saveServer', { port: Number(inVal('wuPort')) || 8765, lan: chkVal('wuLan'), openBrowser: chkVal('wuOpen') }, t('Saved.') + ' ' + t('Restart the Web UI to apply.')); };
 var SEG = {
+  invf: function (v) { S.f.invf = v; render(true); },
   view: function (v) { S.cfg.view = v; saveCfg(); render(true); },
   theme: function (v) { S.cfg.theme = v; saveCfg(); render(true); },
   density: function (v) { S.cfg.density = v; saveCfg(); render(true); },
@@ -21612,6 +22616,17 @@ if ($env:ITB_WORKER_JOB) {
     Initialize-Data
     UI-WorkerMain
     exit
+}
+
+# -- Headless run from a scheduled task: -RunTask UpgradeAll | Sync | Inventory (Module 9b) --
+$rtArgs = @($script:CliArgs | ForEach-Object { "$_" })
+$rtIdx = [array]::IndexOf(@($rtArgs | ForEach-Object { $_.ToLowerInvariant() }), '-runtask')
+if ($rtIdx -ge 0) {
+    Initialize-WolData
+    Initialize-Data
+    try { AI-LoadState } catch { }
+    $rtKind = if ($rtIdx + 1 -lt $rtArgs.Count) { $rtArgs[$rtIdx + 1] } else { '' }
+    exit (Invoke-ItbRunTask -Kind $rtKind)
 }
 
 Show-Header
