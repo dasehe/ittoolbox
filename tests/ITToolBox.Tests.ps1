@@ -85,9 +85,11 @@ Describe 'Functional harness (data, sync, AI, progress helpers)' {
 
 Describe 'Windows / winget' -Skip:(-not $HasWinget) {
     It 'winget answers' { (& winget --version) | Should -Match '^v\d' }
-    It 'catalog winget ID <Id> exists' -ForEach $WingetIds {
-        $o = (& winget show --id $Id --exact --accept-source-agreements --disable-interactivity 2>&1 | Out-String)
-        $LASTEXITCODE | Should -Be 0 -Because $o
+    if (@($WingetIds).Count -gt 0) {   # Pester rejects -ForEach with an empty list
+        It 'catalog winget ID <Id> exists' -ForEach $WingetIds {
+            $o = (& winget show --id $Id --exact --accept-source-agreements --disable-interactivity 2>&1 | Out-String)
+            $LASTEXITCODE | Should -Be 0 -Because $o
+        }
     }
 }
 

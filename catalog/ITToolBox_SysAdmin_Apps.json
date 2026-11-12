@@ -3,7 +3,7 @@
   "SchemaVersion": 1,
   "ExportVersion": "4.15.0",
   "ExportDate": "2026-11-12 00:17:23",
-  "TotalApps": 129,
+  "TotalApps": 128,
   "AppsConfig": [
     {
       "Name": "balenaEtcher",
@@ -1217,19 +1217,6 @@
         "Params": ""
       },
       "Description": "Fast open-source VNC client and server for remote desktop access to Windows and Linux hosts."
-    },
-    {
-      "Name": "UltraVNC",
-      "ID": "uvncbvba.UltraVnc",
-      "Type": "Winget",
-      "Category": "Remote Access & Terminals",
-      "Params": "",
-      "Prereq": {
-        "Type": "None",
-        "ID": "",
-        "Params": ""
-      },
-      "Description": "VNC server and viewer for Windows with file transfer, chat and encryption plugins."
     },
     {
       "Name": "Windows Terminal",

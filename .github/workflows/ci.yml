@@ -30,13 +30,13 @@ jobs:
       - name: Install Pester 5
         run: |
           Set-PSRepository PSGallery -InstallationPolicy Trusted
-          Install-Module Pester -MinimumVersion 5.5.0 -Force -SkipPublisherCheck -Scope CurrentUser
-          Import-Module Pester -MinimumVersion 5.5.0
+          Install-Module Pester -RequiredVersion 5.7.1 -Force -SkipPublisherCheck -Scope CurrentUser
+          Import-Module Pester -RequiredVersion 5.7.1
           (Get-Module Pester).Version
 
       - name: Checks (Pester)
         run: |
-          Import-Module Pester -MinimumVersion 5.5.0
+          Import-Module Pester -RequiredVersion 5.7.1
           $cfg = New-PesterConfiguration
           $cfg.Run.Path = 'tests'
           $cfg.Run.Exit = $true
@@ -46,6 +46,7 @@ jobs:
           Invoke-Pester -Configuration $cfg
 
       - name: Web UI self-test (listener, task bridge, native HTTP server)
+        if: ${{ !cancelled() }}
         run: |
           $p = Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','ITToolBox.ps1','-UISelfTest' -Wait -PassThru -NoNewWindow
           if ($p.ExitCode -ne 0) { throw "UISelfTest failed (exit $($p.ExitCode))" }
