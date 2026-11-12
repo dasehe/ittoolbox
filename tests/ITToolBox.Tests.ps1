@@ -90,3 +90,17 @@ Describe 'Windows / winget' -Skip:(-not $HasWinget) {
         $LASTEXITCODE | Should -Be 0 -Because $o
     }
 }
+
+Describe 'Extended offline checks (tests/Invoke-Checks.ps1)' {
+    BeforeAll {
+        $exe = (Get-Process -Id $PID).Path
+        $out = @(& $exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'Invoke-Checks.ps1') -Json 2>&1 | ForEach-Object { "$_" })
+        $line = @($out | Where-Object { $_.Contains('[{"Name"') })[-1]   # may carry a Clear-Host escape prefix
+        $Checks = @(); if ($line) { $Checks = @(($line.Substring($line.IndexOf('[{"Name"')) | ConvertFrom-Json) | ForEach-Object { $_ }) }   # 5.1 returns the array as one object
+    }
+    It 'produced results' { $Checks.Count | Should -BeGreaterThan 10 }
+    It 'all checks pass' {
+        $bad = @($Checks | Where-Object { -not $_.Ok } | ForEach-Object { "$($_.Name): $($_.Detail)" })
+        $bad | Should -BeNullOrEmpty
+    }
+}
