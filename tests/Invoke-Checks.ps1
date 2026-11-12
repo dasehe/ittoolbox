@@ -119,6 +119,51 @@ Check 'AI actions present (descriptions, history, deploy)' {
     @('list_apps', 'app_info', 'add_app', 'edit_app', 'show_history', 'inventory_report', 'schedule_task', 'deploy_apps') | ForEach-Object { $script:AI_Actions.Contains($_) } | Where-Object { -not $_ } | Measure-Object | ForEach-Object { $_.Count -eq 0 }
 }
 
+# ---- remote PCs: agent / orchestrator (module 9c) -------------------------------------------------------
+Check 'fleet: CIDR / IP / name targets' {
+    $a = @(ConvertTo-FleetTargets '10.0.0.0/30 srv01, 10.0.0.9')
+    $b = @(ConvertTo-FleetTargets '10.0.0.0/24'); $c = @(ConvertTo-FleetTargets '10.0.0.0/16 bad/name')
+    ($a -join ',') -eq '10.0.0.1,10.0.0.2,srv01,10.0.0.9' -and $b.Count -eq 254 -and $b[0] -eq '10.0.0.1' -and $b[-1] -eq '10.0.0.254' -and $c.Count -eq 0
+}
+Check 'fleet: known PCs add / dedupe / remove / invalid name' {
+    Add-FleetPc 'srv-a'; Add-FleetPc 'SRV-A'; Add-FleetPc '10.1.2.3'
+    $n = @(Get-FleetPcs).Count; $bad = $false; try { Add-FleetPc 'bad name!' } catch { $bad = $true }
+    Remove-FleetPc -Names @('srv-a', '10.1.2.3')
+    $n -eq 2 -and $bad -and @(Get-FleetPcs).Count -eq 0
+}
+Check 'fleet: WinRM hints' { (Get-WinrmHint 'Access is denied') -match 'password' -and (Get-WinrmHint 'The WinRM client cannot process the request ... TrustedHosts') -match 'TrustedHosts' -and (Get-WinrmHint 'xyz') -eq '' }
+Check 'fleet: agent beacon answers discovery (UDP round trip, group filter, save)' {
+    $port = 47000 + (Get-Random -Maximum 900)
+    $ad = Join-Path $tmpDir 'agent'; New-Item -ItemType Directory -Path $ad -Force | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $ad 'agent.json'), '{"Group":"lab","AllowFrom":"LocalSubnet"}')
+    $env:ITB_AGENT_PORT = "$port"; $env:ITB_AGENT_DIR = $ad; $env:ITB_AGENT_MAX = '40'
+    $exe = (Get-Process -Id $PID).Path
+    $sp = @{ FilePath = $exe; ArgumentList = @('-NoProfile', '-Command', "`$ErrorActionPreference='Stop'; . '$lib'; [void](Invoke-ItbAgentMain)"); PassThru = $true; RedirectStandardOutput = (Join-Path $tmpDir 'agent.out'); RedirectStandardError = (Join-Path $tmpDir 'agent.err') }
+    if ($isWin) { $sp.WindowStyle = 'Hidden' }
+    $proc = Start-Process @sp
+    try {
+        $hit = @(); $t0 = Get-Date
+        while (-not $hit.Count -and ((Get-Date) - $t0).TotalSeconds -lt 25) { $hit = @(Find-ItbPcs -Group 'lab' -Port $port -NoBroadcast -Extra @('127.0.0.1') -Seconds 1 -NoSave) }
+        $other = @(Find-ItbPcs -Group 'other' -Port $port -NoBroadcast -Extra @('127.0.0.1') -Seconds 1 -NoSave)
+        $none = @(Find-ItbPcs -Group '' -Port $port -NoBroadcast -Extra @('127.0.0.1') -Seconds 1 -NoSave)
+        $saved = @(Find-ItbPcs -Group 'lab' -Port $port -NoBroadcast -Extra @('127.0.0.1') -Seconds 1)
+        $inFleet = @(Get-FleetPcs).Count
+        Remove-FleetPc -Names @($saved | ForEach-Object { $_.Name })
+        $hit.Count -eq 1 -and $hit[0].Version -eq $SCRIPT_VERSION -and $hit[0].Group -eq 'lab' -and $hit[0].Name -eq [Environment]::MachineName -and $other.Count -eq 0 -and $none.Count -eq 0 -and $saved.Count -eq 1 -and $inFleet -eq 1
+    } finally {
+        try { if (-not $proc.HasExited) { $proc.Kill() } } catch { }
+        Remove-Item Env:ITB_AGENT_PORT, Env:ITB_AGENT_DIR, Env:ITB_AGENT_MAX -ErrorAction SilentlyContinue
+    }
+}
+Check 'fleet: agent needs Administrator / ps1 file' { if ($isWin) { $true } else { $r = $false; try { [void](Enable-ItbAgent) } catch { $r = ("$($_.Exception.Message)" -match 'Administrator') }; $r } }
+Check 'fleet: Web UI operations and AI actions exist' {
+    UI-BuildOps
+    $ops = @('fleet.list', 'fleet.discover', 'fleet.add', 'fleet.forget', 'fleet.test', 'agent.enable', 'agent.disable', 'remote.deploy') | Where-Object { -not $script:UI_Ops.ContainsKey($_) }
+    AI-BuildActions
+    $ai = @('discover_pcs', 'agent_mode', 'deploy_apps') | Where-Object { -not $script:AI_Actions.Contains($_) }
+    @($ops).Count -eq 0 -and @($ai).Count -eq 0 -and ($text -match "id: 'remote'") -and ($text -match 'PAGES\.remote') -and $text.Contains('Show-FleetMenu')
+}
+
 # ---- Windows only ------------------------------------------------------------------------------------
 if ($isWin) {
     Check '[Windows] registry lookup works' { $r = Get-RegistryInstalled -Name 'zzzz-not-installed-zzzz'; -not $r.Installed }

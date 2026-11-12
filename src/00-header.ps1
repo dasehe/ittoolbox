@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.15.1
+    ITToolBox v4.16.0
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -25,6 +25,9 @@
         (latest release of owner/repo, verified with the published SHA-256 digest)
       - History of every install / uninstall / update, inventory report (CSV + HTML),
         scheduled tasks (Task Scheduler, -RunTask) and remote deployment over WinRM (v4.15.0)
+      - Remote PCs (v4.16.0): AGENT mode prepares a PC to receive orders (WinRM + firewall + hidden
+        startup task that answers discovery) and the ORCHESTRATOR finds the PCs running ITToolBox
+        on the network and deploys to them (install / uninstall / update all)
       - Installer-type templates for one-shot silent-install parameters
         (NSIS / Inno Setup / MSI-Generic / InstallShield)
       - Structured prerequisites: a Winget package, another downloadable
@@ -59,6 +62,25 @@
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
 
+    CHANGELOG v4.16.0:
+      NEW   REMOTE PCs - AGENT MODE + ORCHESTRATOR (module 9c). Main menu [R], Web UI "Remote PCs",
+            AI discover_pcs / agent_mode / deploy_apps.
+            AGENT ("This PC: agent mode" > Prepare): enables WinRM, limits the WinRM and discovery
+            firewall rules to the chosen scope (default: local subnet; Any; or IPs / CIDRs), copies
+            the script to %ProgramData%\ITToolBox\Agent and registers a SYSTEM startup task
+            (\ITToolBox-Agent\) that runs `ITToolBox.ps1 -Agent`: a hidden responder on UDP 47820
+            that only answers discovery (name, version, OS, IPs, WinRM state). Optional group name
+            and workgroup setting (LocalAccountTokenFilterPolicy). Turn off removes everything.
+            Headless: -EnableAgent [-Group x] [-AllowFrom LocalSubnet|Any|IPs] [-Workgroup] and
+            -DisableAgent [-DisableRemoting] (GPO / scripts / many PCs).
+            ORCHESTRATOR: Discover broadcasts on every local subnet (+ extra CIDRs / IPs for other
+            subnets), lists the PCs running ITToolBox and keeps them in fleet\known.json; pick PCs
+            and Install / Uninstall apps, Update all apps (winget upgrade --all), Test connection.
+            Install / Uninstall [R] and the Web UI "On other PCs" can pick from the discovered PCs.
+      NEW   WinRM help: the client starts the WinRM service and, outside a domain, offers to add
+            the targets to TrustedHosts; a failed connection explains the likely cause (access
+            denied, name, firewall / agent off). Guide: Remote PCs > [8] and Web UI card.
+      CHG   Web UI 1.8.0 (Remote PCs page); AI deploy_apps accepts verb UpdateAll.
     CHANGELOG v4.15.1:
       FIX   -UISelfTest on Windows PowerShell 5.1: the POST /api/run round trip timed out (the
             .NET Framework async request pattern does not complete while the test thread pumps

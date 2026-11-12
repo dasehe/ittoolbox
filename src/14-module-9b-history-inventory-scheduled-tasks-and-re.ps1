@@ -362,6 +362,16 @@ $script:RemoteDeploySb = {
             return @{ Code = $c; Detail = '' }
         } catch { return @{ Code = $null; Detail = $_.Exception.Message } } finally { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
     }
+    if ($Verb -eq 'UpgradeAll') {
+        $r = @{ Code = $null; Detail = '' }
+        try {
+            if (-not $wg) { throw 'winget not found on this PC' }
+            $o = & $wg upgrade --all --silent --accept-source-agreements --accept-package-agreements --disable-interactivity 2>&1 | Out-String
+            $r.Code = $LASTEXITCODE; $r.Detail = (($o -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 1) -join '').Trim()
+        } catch { $r.Detail = $_.Exception.Message }
+        [pscustomobject]@{ Computer = $env:COMPUTERNAME; Name = 'All apps'; ID = 'winget upgrade --all'; Code = $r.Code; Detail = $r.Detail }
+        return
+    }
     foreach ($it in @($Items)) {
         $r = @{ Code = $null; Detail = '' }
         try {
@@ -404,9 +414,9 @@ function ConvertTo-ComputerList {
 # Deploys apps to remote PCs over WinRM. Asks for alternate credentials when -AskCredential
 # (Read-Host, so it also works from the Web UI). Returns the result rows.
 function Invoke-RemoteDeploy {
-    param([string[]]$Computers, [object[]]$Apps, [ValidateSet('Install', 'Uninstall')][string]$Verb = 'Install', [switch]$AskCredential)
+    param([string[]]$Computers, [object[]]$Apps, [ValidateSet('Install', 'Uninstall', 'UpgradeAll')][string]$Verb = 'Install', [switch]$AskCredential)
     $pcs = @($Computers | Where-Object { $_ }); $apps = @($Apps | Where-Object { $_ })
-    if ($pcs.Count -eq 0 -or $apps.Count -eq 0) { Show-Message "Nothing to deploy (no computers or no apps)." "Warning"; return @() }
+    if ($pcs.Count -eq 0 -or ($apps.Count -eq 0 -and $Verb -ne 'UpgradeAll')) { Show-Message "Nothing to deploy (no computers or no apps)." "Warning"; return @() }
     $cred = $null
     if ($AskCredential) {
         $u = (Read-Host " User for the remote PCs (DOMAIN\user)").Trim()
@@ -425,17 +435,19 @@ function Invoke-RemoteDeploy {
         if ($a.Prereq -and @('Winget', 'Download') -contains "$($a.Prereq.Type)") { $it.Prereq = @{ Type = "$($a.Prereq.Type)"; ID = "$($a.Prereq.ID)"; Params = "$($a.Prereq.Params)"; Sha256 = "$($a.Prereq.Sha256)" } }
         $items += $it
     }
+    if ($Verb -eq 'UpgradeAll') { $items = @(@{ Name = 'All apps'; ID = 'winget upgrade --all' }) }
     if ($items.Count -eq 0) { return @() }
+    Initialize-FleetClient -Targets $pcs
     # 1) which PCs answer WinRM
     $ok = @(); $rows = @(); $i = 0
     foreach ($pc in $pcs) {
         $i++; Show-Progress -Activity 'Remote deployment' -Status ("Checking WinRM {0}/{1}: {2}" -f $i, $pcs.Count, $pc) -Percent ([int]($i * 20 / $pcs.Count)) -Id 6
         try { $wa = @{ ComputerName = $pc; ErrorAction = 'Stop' }; if ($cred) { $wa.Credential = $cred; $wa.Authentication = 'Default' }; [void](Test-WSMan @wa); $ok += $pc }
-        catch { Write-Host "  [X] $pc : WinRM not reachable ($($_.Exception.Message.Split("`n")[0]))" -ForegroundColor Red; foreach ($it in $items) { $rows += [pscustomobject]@{ Computer = $pc; Name = $it.Name; ID = $it.ID; Code = $null; Detail = 'WinRM not reachable' } } }
+        catch { $em = "$($_.Exception.Message)".Split("`n")[0]; $hint = Get-WinrmHint $em; Write-Host "  [X] $pc : WinRM not reachable ($em)" -ForegroundColor Red; if ($hint) { Write-Host "      -> $hint" -ForegroundColor Yellow }; foreach ($it in $items) { $rows += [pscustomobject]@{ Computer = $pc; Name = $it.Name; ID = $it.ID; Code = $null; Detail = $(if ($hint) { "WinRM not reachable: $hint" } else { 'WinRM not reachable' }) } } }
     }
     # 2) run on all reachable PCs in parallel (background job), with live progress
     if ($ok.Count -gt 0) {
-        Write-Host (" {0} on {1} PC(s): {2}" -f $(if ($Verb -eq 'Install') { 'Installing' } else { 'Uninstalling' }), $ok.Count, (($items | ForEach-Object { $_.Name }) -join ', ')) -ForegroundColor Cyan
+        Write-Host (" {0} on {1} PC(s): {2}" -f $(if ($Verb -eq 'Install') { 'Installing' } elseif ($Verb -eq 'UpgradeAll') { 'Updating' } else { 'Uninstalling' }), $ok.Count, (($items | ForEach-Object { $_.Name }) -join ', ')) -ForegroundColor Cyan
         $ia = @{ ComputerName = $ok; ScriptBlock = $script:RemoteDeploySb; ArgumentList = @(, $items) + @($Verb); AsJob = $true; ThrottleLimit = 16 }
         if ($cred) { $ia.Credential = $cred }
         $job = Invoke-Command @ia
@@ -473,11 +485,12 @@ function Show-RemoteDeployMenu {
     Show-PageTitle "DEPLOY TO OTHER PCs (WinRM)"
     Write-Host " Apps: $((@($Apps) | ForEach-Object { $_.Name }) -join ', ')" -ForegroundColor White
     Write-Host ""
-    Write-Host " Needs PowerShell remoting on the targets (Enable-PSRemoting / GPO), an admin account on them" -ForegroundColor DarkGray
+    Write-Host " Needs PowerShell remoting on the targets: run [Remote PCs] > agent mode on each one (or Enable-PSRemoting / GPO)," -ForegroundColor DarkGray
+    Write-Host " an admin account on them" -ForegroundColor DarkGray
     Write-Host " and winget installed there for Winget / Store apps. Downloads run on each PC (SHA-256 checked)." -ForegroundColor DarkGray
-    $t = (Read-Host " Computers (comma / space separated, or @C:\path\list.txt; ENTER = cancel)").Trim()
-    if (-not $t) { return }
-    $pcs = @(ConvertTo-ComputerList $t)
+    $t = (Read-Host " Computers (comma / space separated, @C:\path\list.txt, or ENTER = choose from the discovered PCs)").Trim()
+    if (-not $t) { $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { return } }
+    else { $pcs = @(ConvertTo-ComputerList $t) }
     if ($pcs.Count -eq 0) { Show-Message "No valid computer names." "Error"; Wait-KeyPress; return }
     $ac = ((Read-Host " Use other credentials? (Y/N, N = your current account)").Trim().ToUpper() -in @('Y', 'S'))
     if ((Read-Host (" {0} {1} app(s) on {2} PC(s). Type YES to continue" -f $Verb, @($Apps).Count, $pcs.Count)).Trim().ToUpper() -ne 'YES') { return }

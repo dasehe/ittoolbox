@@ -45,7 +45,7 @@ $script:AI_HostFns = @('Start-UserScopeUpgrade','Show-Header','Show-PageTitle','
     'Get-Categories','Get-AppRiskTag','Copy-App','Install-App','Uninstall-App','Save-AppsToScript','Save-ListsToScript','Test-AppEntry',
     'Search-Winget','Test-WingetId','Get-PendingWingetUpgrades','Show-SaveFileDialog','Show-OpenFileDialog','New-CatalogObject','Write-JsonFile',
     'Get-Sha256Hex','Invoke-CatalogSync','Resolve-CatalogSource','Confirm-RemoteScriptTrust','Confirm-ScriptCodeTrust','Invoke-LibraryScript',
-    'Send-WolPacket','Show-InstallAppsMenu','Show-UninstallAppsMenu','Invoke-WingetUpgradeAll','Show-ScriptsMenu','Show-CatalogDataMenu','Show-ServicesMenu','Show-HttpServerMenu','Show-DataTransferMenu','Show-ScriptSourceMenu','Show-NetAgentMenu','Show-DataSyncMenu','Export-DataToFile','Invoke-DataImport','Get-DataFileSections','ConvertTo-DataSections','Get-DataCounts','Get-DataExportDefaultName','Get-HttpSrvState','Start-HttpSrvCore','Stop-HttpSrv','Invoke-HttpKill','Get-SvcConfig','Save-SvcConfig','Get-ServicesSummary','Get-RealPython','Invoke-AdHocScript','Add-ServedScriptToLibrary','Invoke-FactoryReset',
+    'Send-WolPacket','Show-InstallAppsMenu','Show-UninstallAppsMenu','Invoke-WingetUpgradeAll','Show-ScriptsMenu','Show-CatalogDataMenu','Show-ServicesMenu','Show-HttpServerMenu','Show-DataTransferMenu','Show-ScriptSourceMenu','Show-NetAgentMenu','Show-FleetMenu','Find-ItbPcs','Get-FleetPcs','Enable-ItbAgent','Disable-ItbAgent','Show-DataSyncMenu','Export-DataToFile','Invoke-DataImport','Get-DataFileSections','ConvertTo-DataSections','Get-DataCounts','Get-DataExportDefaultName','Get-HttpSrvState','Start-HttpSrvCore','Stop-HttpSrv','Invoke-HttpKill','Get-SvcConfig','Save-SvcConfig','Get-ServicesSummary','Get-RealPython','Invoke-AdHocScript','Add-ServedScriptToLibrary','Invoke-FactoryReset',
     'Show-WolMenu','Show-SettingsMenu','Test-InstallTarget','Format-ScriptCode','Copy-Script','Test-ScriptEntry',
     'ConvertTo-CanonicalScript','Save-ScriptsToScript','Read-ScriptFile','Export-ScriptsMenu','Show-ScriptsImportMenu','Get-WolDevice','Get-WolDeviceByMac','Get-WolPack',
     'ConvertTo-CanonicalWolDevice','Test-WolDevice','Add-WolDevice','Save-WolToScript','Invoke-WolImport','Export-WolMenu','Import-PacksFromJson','ConvertTo-ExportPack',
@@ -2315,7 +2315,27 @@ DEPLOY TO OTHER PCs (WinRM) ||| DESPLEGAR EN OTROS PCs (WinRM)
 Apps: {0} ||| Apps: {0}
 Needs PowerShell remoting on the targets (Enable-PSRemoting / GPO), an admin account on them ||| Requiere PowerShell remoting en los destinos (Enable-PSRemoting / GPO), una cuenta de administrador en ellos
 and winget installed there for Winget / Store apps. Downloads run on each PC (SHA-256 checked). ||| y winget instalado alli para apps Winget / Store. Las descargas se ejecutan en cada PC (con SHA-256).
-Computers (comma / space separated, or @C:\path\list.txt; ENTER = cancel) ||| Equipos (separados por comas / espacios, o @C:\ruta\lista.txt; ENTER = cancelar)
+Computers (comma / space separated, @C:\path\list.txt, or ENTER = choose from the discovered PCs) ||| Equipos (separados por comas / espacios, @C:\ruta\lista.txt, o ENTER = elegir entre los PCs descubiertos)
+REMOTE PCs (orchestrator) ||| PCs REMOTOS (orquestador)
+Known PCs: {0}   |   answering now: {1} ||| PCs conocidos: {0}   |   responden ahora: {1}
+[1] Discover PCs running ITToolBox  (broadcast + optional other subnets) ||| [1] Descubrir PCs con ITToolBox  (broadcast + otras subredes opcionales)
+[2] Install apps on PCs ||| [2] Instalar apps en PCs
+[3] Uninstall apps on PCs ||| [3] Desinstalar apps en PCs
+[4] Update all apps on PCs  (winget upgrade --all) ||| [4] Actualizar todas las apps en PCs  (winget upgrade --all)
+[5] Test connection (WinRM) to PCs ||| [5] Probar conexion (WinRM) con PCs
+[6] Add / remove PCs in the list ||| [6] Anadir / quitar PCs de la lista
+[7] THIS PC: agent mode  (prepare it to receive orders) ||| [7] ESTE PC: modo agente  (prepararlo para recibir ordenes)
+[8] How it works / setup guide ||| [8] Como funciona / guia de configuracion
+[R] Remote PCs  (find PCs running ITToolBox | deploy | agent mode on this PC) ||| [R] PCs remotos  (buscar PCs con ITToolBox | desplegar | modo agente en este PC)
+THIS PC: AGENT MODE (receive orders) ||| ESTE PC: MODO AGENTE (recibir ordenes)
+[1] Prepare this PC to receive orders  (WinRM + firewall + startup task) ||| [1] Preparar este PC para recibir ordenes  (WinRM + firewall + tarea de inicio)
+[2] Turn agent mode off ||| [2] Desactivar el modo agente
+This PC is ready to receive orders (agent mode ON). Discover it from the orchestrator with [1]. ||| Este PC esta listo para recibir ordenes (modo agente ACTIVO). Descubrelo desde el orquestador con [1].
+Agent mode OFF. ||| Modo agente DESACTIVADO.
+No PC answered. Is agent mode ON there? (they must be on the same LAN or in the subnets you typed) ||| Ningun PC respondio. Esta activado el modo agente alli? (deben estar en la misma LAN o en las subredes indicadas)
+{0} PC(s) found and saved to the list. ||| {0} PC(s) encontrados y guardados en la lista.
+No known PCs yet. Use [1] Discover (or type names now). ||| Aun no hay PCs conocidos. Usa [1] Descubrir (o escribe nombres ahora).
+Run ITToolBox as Administrator. ||| Ejecuta ITToolBox como Administrador.
 No valid computer names. ||| No hay nombres de equipo validos.
 Use other credentials? (Y/N, N = your current account) ||| Usar otras credenciales? (S/N, N = tu cuenta actual)
 User for the remote PCs (DOMAIN\user) ||| Usuario para los PCs remotos (DOMINIO\usuario)
@@ -3482,11 +3502,11 @@ function AI-BuildActions {
         AI-Show $l 'White'; return (AI-Cap $l 60)
     }
 
-    AI-Def 'open_menu' 'nav' 'safe' 'Opens a CLASSIC menu/option of the script itself (the user operates it and returns to the chat). Use it when no action fits: the script already knows how to do it. Use find_in_script to find the function name.' ([ordered]@{ menu = (AI-PE 'Known menu' @('install', 'uninstall', 'update', 'force_pending', 'scripts', 'run_scripts', 'run_ps1', 'management', 'packs', 'json', 'categories', 'wol', 'wol_scan', 'wol_manage', 'local_http', 'services', 'data', 'catalog', 'certs', 'netagent', 'settings', 'sync')); function = (AI-PS 'Alternative: exact name of a Show-*Menu function of the script (found with find_in_script)') }) @() {
+    AI-Def 'open_menu' 'nav' 'safe' 'Opens a CLASSIC menu/option of the script itself (the user operates it and returns to the chat). Use it when no action fits: the script already knows how to do it. Use find_in_script to find the function name.' ([ordered]@{ menu = (AI-PE 'Known menu' @('install', 'uninstall', 'update', 'force_pending', 'scripts', 'run_scripts', 'run_ps1', 'management', 'packs', 'json', 'categories', 'wol', 'wol_scan', 'wol_manage', 'local_http', 'services', 'data', 'catalog', 'certs', 'netagent', 'remote', 'settings', 'sync')); function = (AI-PS 'Alternative: exact name of a Show-*Menu function of the script (found with find_in_script)') }) @() {
         param($a, $ctx)
         $map = @{ install = 'Show-InstallAppsMenu'; uninstall = 'Show-UninstallAppsMenu'; update = 'Invoke-WingetUpgradeAll'; force_pending = 'Invoke-ForcePending'; scripts = 'Show-ScriptsMenu'; run_scripts = 'Show-RunScriptsMenu'; run_ps1 = 'Show-RunPs1Menu'
                   management = 'Show-CatalogDataMenu'; packs = 'Show-PackManagementMenu'; json = 'Show-DataTransferMenu'; categories = 'Show-CategoryMenu'; wol = 'Show-WolMenu'; wol_scan = 'Invoke-WolNetworkScan'; wol_manage = 'Show-WolManageMenu'
-                  local_http = 'Show-HttpServerMenu'; services = 'Show-ServicesMenu'; data = 'Show-DataSyncMenu'; catalog = 'Show-CatalogDataMenu'; certs = 'Show-PinnedCertsMenu'; netagent = 'Show-NetAgentMenu'; settings = 'Show-SettingsMenu'; sync = 'Show-SyncMenu' }
+                  local_http = 'Show-HttpServerMenu'; services = 'Show-ServicesMenu'; data = 'Show-DataSyncMenu'; catalog = 'Show-CatalogDataMenu'; certs = 'Show-PinnedCertsMenu'; netagent = 'Show-NetAgentMenu'; remote = 'Show-FleetMenu'; settings = 'Show-SettingsMenu'; sync = 'Show-SyncMenu' }
         $fn = $null
         if ($a.menu) { $fn = $map[[string]$a.menu] }
         elseif ($a.function -and ([string]$a.function) -match '^(Show-\w+Menu|Invoke-(ForcePending|WingetUpgradeAll|WolNetworkScan|CatalogSync|ScriptsImport|WolImport))$') { $fn = [string]$a.function }
@@ -4171,21 +4191,48 @@ function AI-BuildActionsExtra {
         if (-not (@(Get-ItbTasks) | Where-Object { $_.Name -eq $n })) { return @{ Error = "There is no task '$n'." } }
         return @{ Ctx = @{ Name = $n }; Lines = @("DELETE scheduled task: $n") }
     }
-    AI-Def 'deploy_apps' 'install' 'danger' 'Installs or uninstalls catalog apps on OTHER PCs over WinRM (PowerShell remoting). Needs remoting enabled on the targets and an admin account there.' ([ordered]@{
-        names = (AI-PA 'Catalog app names'); computers = (AI-PS 'Computer names or IPs, separated by commas or spaces')
-        verb = (AI-PE 'Install or Uninstall' @('Install', 'Uninstall')); other_credentials = (AI-PB 'true to ask for another user / password')
-    }) @('names', 'computers') {
+    AI-Def 'discover_pcs' 'services' 'safe' 'Finds the PCs of the network that run ITToolBox in agent mode (UDP discovery, 3 s; broadcasts do not cross routers, so give other subnets in extra) and lists the known PCs. Use it before deploy_apps to get the computer names.' ([ordered]@{
+        extra = (AI-PS 'Other subnets / IPs to probe, e.g. 10.0.5.0/24 (optional)'); group = (AI-PS 'Agent group name (optional)'); known_only = (AI-PB 'true = do not search, only list the known PCs')
+    }) @() {
+        param($a, $ctx)
+        $found = @()
+        if (-not $a.known_only) { $found = @(Find-ItbPcs -Group ([string]$a.group) -Extra @([string]$a.extra)) }
+        $known = @(Get-FleetPcs)
+        if ($known.Count -eq 0) { return 'No PCs found or known. They must run ITToolBox in agent mode (menu Remote PCs > This PC: agent mode) on the same LAN, or give the subnet in extra.' }
+        $fn = @($found | ForEach-Object { $_.Name })
+        $l = @($known | ForEach-Object { "$($_.Name) | $($_.Ip) | v$($_.Version) | WinRM $(if ($_.WinRM) { 'on' } else { 'off/unknown' }) | seen $($_.LastSeen)$(if ($fn -contains $_.Name) { ' | ANSWERS NOW' })" })
+        AI-Show $l 'White'; return (("{0} PC(s) answered now, {1} known:`n" -f $found.Count, $known.Count) + ($l -join "`n"))
+    }
+    AI-Def 'agent_mode' 'services' 'danger' 'Prepares THIS PC to receive orders from another ITToolBox (enable: WinRM + firewall limited to allow_from + SYSTEM startup task that answers discovery) or turns it off (disable). Needs Administrator.' ([ordered]@{
+        operation = (AI-PE 'Operation' @('enable', 'disable')); allow_from = (AI-PS 'Who may connect: LocalSubnet (default), Any, or IPs / CIDRs'); group = (AI-PS 'Group name (optional)')
+        workgroup = (AI-PB 'true if this PC is NOT in a domain and is managed with a local admin account'); disable_remoting = (AI-PB 'disable: also turn WinRM off')
+    }) @('operation') {
+        param($a, $ctx)
+        if ($ctx.Op -eq 'enable') { $r = @(Enable-ItbAgent -Group $ctx.Group -AllowFrom $ctx.Allow -Workgroup:$ctx.Wg) } else { $r = @(Disable-ItbAgent -DisableRemoting:$ctx.Dr) }
+        $bad = @($r | Where-Object { -not $_.Ok })
+        return "Agent mode $($ctx.Op): $(@($r).Count - $bad.Count) of $(@($r).Count) steps OK." + $(if ($bad.Count) { "`nFailed: " + (($bad | ForEach-Object { "$($_.Step) ($($_.Detail))" }) -join '; ') } else { '' })
+    } {
+        param($a)
+        $op = if ([string]$a.operation -eq 'disable') { 'disable' } else { 'enable' }
+        $al = if ($a.allow_from) { [string]$a.allow_from } else { 'LocalSubnet' }
+        return @{ Ctx = @{ Op = $op; Allow = $al; Group = [string]$a.group; Wg = [bool]$a.workgroup; Dr = [bool]$a.disable_remoting }; Risk = 'danger'; Lines = @("AGENT MODE $($op.ToUpper()) on THIS PC" + $(if ($op -eq 'enable') { " (allowed from: $al)" } else { '' })) }
+    }
+    AI-Def 'deploy_apps' 'install' 'danger' 'Installs or uninstalls catalog apps on OTHER PCs over WinRM (PowerShell remoting), or updates everything there (verb UpdateAll, names may be empty). Needs remoting enabled on the targets (agent mode) and an admin account there. Use discover_pcs to get the computer names.' ([ordered]@{
+        names = (AI-PA 'Catalog app names (empty for UpdateAll)'); computers = (AI-PS 'Computer names or IPs, separated by commas or spaces')
+        verb = (AI-PE 'Install, Uninstall or UpdateAll (winget upgrade --all)' @('Install', 'Uninstall', 'UpdateAll')); other_credentials = (AI-PB 'true to ask for another user / password')
+    }) @('computers') {
         param($a, $ctx)
         $rows = @(Invoke-RemoteDeploy -Computers $ctx.Pcs -Apps $ctx.Apps -Verb $ctx.Verb -AskCredential:([bool]$a.other_credentials))
         $l = @($rows | ForEach-Object { "$($_.Computer) | $($_.Name) | $(Get-ExitResult $_.Code)$(if ($null -ne $_.Code) { ' (code ' + $_.Code + ')' }) $($_.Detail)" })
         return "REAL result per PC (do not invent causes):`n" + ($l -join "`n")
     } {
         param($a)
-        $r = AI-ResolveApps $a.names
+        $verb = if ([string]$a.verb -eq 'Uninstall') { 'Uninstall' } elseif ([string]$a.verb -match '^(?i)update') { 'UpgradeAll' } else { 'Install' }
+        $r = if ($verb -eq 'UpgradeAll') { @{ Problems = @(); Apps = @() } } else { AI-ResolveApps $a.names }
         if ($r.Problems.Count -gt 0) { return @{ Error = ($r.Problems -join ' ') } }
+        if ($verb -ne 'UpgradeAll' -and @($r.Apps).Count -eq 0) { return @{ Error = 'Give the app names.' } }
         $pcs = @(ConvertTo-ComputerList ([string]$a.computers))
         if ($pcs.Count -eq 0) { return @{ Error = 'No valid computer names.' } }
-        $verb = if ([string]$a.verb -eq 'Uninstall') { 'Uninstall' } else { 'Install' }
         return @{ Ctx = @{ Apps = @($r.Apps); Pcs = $pcs; Verb = $verb }; Risk = 'danger'; Lines = @("REMOTE $($verb.ToUpper()) on $($pcs.Count) PC(s): $($pcs -join ', ')") + @($r.Apps | ForEach-Object { "   $($_.Name) [$($_.Type)]" }) }
     }
 
@@ -5092,7 +5139,7 @@ function AI-SelectTools([string]$UserText) {
         @{ re = 'actualiz|upgrade|update|forzad|force'; add = @('pending_upgrades', 'upgrade_all', 'upgrade_apps') },
         @{ re = 'instal|descarg|pon(er|me)|quiero|necesito|winget|busca|desinstal|quita|elimin|borra|remove|uninstall|install|download|need|want|search|find|delete|get'; add = @('install_apps', 'uninstall_apps', 'install_category', 'search_winget', 'pending_upgrades', 'upgrade_all', 'upgrade_apps', 'add_app', 'run_script_source') },
         @{ re = 'pack|lista|grupo|conjunto'; add = @('install_pack', 'uninstall_pack', 'create_pack', 'add_to_pack', 'remove_from_pack', 'delete_pack', 'rename_pack', 'export_data', 'import_data') },
-        @{ re = 'histor|registro|log\b|inventar|inventory|versi[oo]n|programad|schedul|tarea|task|remot|otros (pc|equipos)|other pcs|equipos|winrm|deploy|desplieg|nocturn|nightly'; add = @('show_history', 'inventory_report', 'list_scheduled_tasks', 'schedule_task', 'delete_scheduled_task', 'deploy_apps') },
+        @{ re = 'histor|registro|log\b|inventar|inventory|versi[oo]n|programad|schedul|tarea|task|remot|otros (pc|equipos)|other pcs|equipos|winrm|deploy|desplieg|nocturn|nightly|agente|agent|orquest|descubr|discover|fleet|flota'; add = @('show_history', 'inventory_report', 'list_scheduled_tasks', 'schedule_task', 'delete_scheduled_task', 'deploy_apps', 'discover_pcs', 'agent_mode') },
         @{ re = 'cat[a]?logo|categor|a[nn]ad|agreg|edit|cambi|modific|renombr|mueve|mover|borra|elimin|url|exe|msi|requisito|prerequisito|argumento|par[a]?metro|depend|reset|vaciar|catalog|add|change|modify|rename|move|delete|requirement|prereq|argument|param|empty'; add = @('add_app', 'search_winget', 'edit_app', 'delete_apps', 'move_apps', 'rename_category', 'delete_category', 'reset_database') },
         @{ re = 'export|import|json|copia|backup|sincron|sync|base de datos|archivo|fichero|espejo|fusion|merge|database|file|mirror'; add = @('export_data', 'import_data', 'sync_catalog', 'get_sync_settings', 'set_sync_settings') },
         @{ re = 'wol|wake|enciende|despierta|arranca|lan|mac|dispositivo|device|turn on|power on'; add = @('list_wol', 'wake_devices', 'add_wol_device', 'edit_wol_device', 'delete_wol_devices', 'edit_wol_pack', 'export_data', 'import_data') },

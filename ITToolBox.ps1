@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.15.1
+    ITToolBox v4.16.0
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -25,6 +25,9 @@
         (latest release of owner/repo, verified with the published SHA-256 digest)
       - History of every install / uninstall / update, inventory report (CSV + HTML),
         scheduled tasks (Task Scheduler, -RunTask) and remote deployment over WinRM (v4.15.0)
+      - Remote PCs (v4.16.0): AGENT mode prepares a PC to receive orders (WinRM + firewall + hidden
+        startup task that answers discovery) and the ORCHESTRATOR finds the PCs running ITToolBox
+        on the network and deploys to them (install / uninstall / update all)
       - Installer-type templates for one-shot silent-install parameters
         (NSIS / Inno Setup / MSI-Generic / InstallShield)
       - Structured prerequisites: a Winget package, another downloadable
@@ -59,6 +62,25 @@
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
 
+    CHANGELOG v4.16.0:
+      NEW   REMOTE PCs - AGENT MODE + ORCHESTRATOR (module 9c). Main menu [R], Web UI "Remote PCs",
+            AI discover_pcs / agent_mode / deploy_apps.
+            AGENT ("This PC: agent mode" > Prepare): enables WinRM, limits the WinRM and discovery
+            firewall rules to the chosen scope (default: local subnet; Any; or IPs / CIDRs), copies
+            the script to %ProgramData%\ITToolBox\Agent and registers a SYSTEM startup task
+            (\ITToolBox-Agent\) that runs `ITToolBox.ps1 -Agent`: a hidden responder on UDP 47820
+            that only answers discovery (name, version, OS, IPs, WinRM state). Optional group name
+            and workgroup setting (LocalAccountTokenFilterPolicy). Turn off removes everything.
+            Headless: -EnableAgent [-Group x] [-AllowFrom LocalSubnet|Any|IPs] [-Workgroup] and
+            -DisableAgent [-DisableRemoting] (GPO / scripts / many PCs).
+            ORCHESTRATOR: Discover broadcasts on every local subnet (+ extra CIDRs / IPs for other
+            subnets), lists the PCs running ITToolBox and keeps them in fleet\known.json; pick PCs
+            and Install / Uninstall apps, Update all apps (winget upgrade --all), Test connection.
+            Install / Uninstall [R] and the Web UI "On other PCs" can pick from the discovered PCs.
+      NEW   WinRM help: the client starts the WinRM service and, outside a domain, offers to add
+            the targets to TrustedHosts; a failed connection explains the likely cause (access
+            denied, name, firewall / agent off). Guide: Remote PCs > [8] and Web UI card.
+      CHG   Web UI 1.8.0 (Remote PCs page); AI deploy_apps accepts verb UpdateAll.
     CHANGELOG v4.15.1:
       FIX   -UISelfTest on Windows PowerShell 5.1: the POST /api/run round trip timed out (the
             .NET Framework async request pattern does not complete while the test thread pumps
@@ -515,7 +537,7 @@ try {
 try { $Host.UI.RawUI.BackgroundColor = "Black" } catch {}
 Clear-Host
 
-$SCRIPT_VERSION    = "4.15.1"
+$SCRIPT_VERSION    = "4.16.0"
 $script:CliArgs    = @($args)                # command line (-UI -Port N -Lan -NoBrowser -UISelfTest), read by Module 16
 $ScriptPath        = $PSCommandPath          # Path to this script (for self-modification)
 $script:AppsConfig = @()                     # App database (in memory)
@@ -3277,6 +3299,16 @@ $script:RemoteDeploySb = {
             return @{ Code = $c; Detail = '' }
         } catch { return @{ Code = $null; Detail = $_.Exception.Message } } finally { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
     }
+    if ($Verb -eq 'UpgradeAll') {
+        $r = @{ Code = $null; Detail = '' }
+        try {
+            if (-not $wg) { throw 'winget not found on this PC' }
+            $o = & $wg upgrade --all --silent --accept-source-agreements --accept-package-agreements --disable-interactivity 2>&1 | Out-String
+            $r.Code = $LASTEXITCODE; $r.Detail = (($o -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 1) -join '').Trim()
+        } catch { $r.Detail = $_.Exception.Message }
+        [pscustomobject]@{ Computer = $env:COMPUTERNAME; Name = 'All apps'; ID = 'winget upgrade --all'; Code = $r.Code; Detail = $r.Detail }
+        return
+    }
     foreach ($it in @($Items)) {
         $r = @{ Code = $null; Detail = '' }
         try {
@@ -3319,9 +3351,9 @@ function ConvertTo-ComputerList {
 # Deploys apps to remote PCs over WinRM. Asks for alternate credentials when -AskCredential
 # (Read-Host, so it also works from the Web UI). Returns the result rows.
 function Invoke-RemoteDeploy {
-    param([string[]]$Computers, [object[]]$Apps, [ValidateSet('Install', 'Uninstall')][string]$Verb = 'Install', [switch]$AskCredential)
+    param([string[]]$Computers, [object[]]$Apps, [ValidateSet('Install', 'Uninstall', 'UpgradeAll')][string]$Verb = 'Install', [switch]$AskCredential)
     $pcs = @($Computers | Where-Object { $_ }); $apps = @($Apps | Where-Object { $_ })
-    if ($pcs.Count -eq 0 -or $apps.Count -eq 0) { Show-Message "Nothing to deploy (no computers or no apps)." "Warning"; return @() }
+    if ($pcs.Count -eq 0 -or ($apps.Count -eq 0 -and $Verb -ne 'UpgradeAll')) { Show-Message "Nothing to deploy (no computers or no apps)." "Warning"; return @() }
     $cred = $null
     if ($AskCredential) {
         $u = (Read-Host " User for the remote PCs (DOMAIN\user)").Trim()
@@ -3340,17 +3372,19 @@ function Invoke-RemoteDeploy {
         if ($a.Prereq -and @('Winget', 'Download') -contains "$($a.Prereq.Type)") { $it.Prereq = @{ Type = "$($a.Prereq.Type)"; ID = "$($a.Prereq.ID)"; Params = "$($a.Prereq.Params)"; Sha256 = "$($a.Prereq.Sha256)" } }
         $items += $it
     }
+    if ($Verb -eq 'UpgradeAll') { $items = @(@{ Name = 'All apps'; ID = 'winget upgrade --all' }) }
     if ($items.Count -eq 0) { return @() }
+    Initialize-FleetClient -Targets $pcs
     # 1) which PCs answer WinRM
     $ok = @(); $rows = @(); $i = 0
     foreach ($pc in $pcs) {
         $i++; Show-Progress -Activity 'Remote deployment' -Status ("Checking WinRM {0}/{1}: {2}" -f $i, $pcs.Count, $pc) -Percent ([int]($i * 20 / $pcs.Count)) -Id 6
         try { $wa = @{ ComputerName = $pc; ErrorAction = 'Stop' }; if ($cred) { $wa.Credential = $cred; $wa.Authentication = 'Default' }; [void](Test-WSMan @wa); $ok += $pc }
-        catch { Write-Host "  [X] $pc : WinRM not reachable ($($_.Exception.Message.Split("`n")[0]))" -ForegroundColor Red; foreach ($it in $items) { $rows += [pscustomobject]@{ Computer = $pc; Name = $it.Name; ID = $it.ID; Code = $null; Detail = 'WinRM not reachable' } } }
+        catch { $em = "$($_.Exception.Message)".Split("`n")[0]; $hint = Get-WinrmHint $em; Write-Host "  [X] $pc : WinRM not reachable ($em)" -ForegroundColor Red; if ($hint) { Write-Host "      -> $hint" -ForegroundColor Yellow }; foreach ($it in $items) { $rows += [pscustomobject]@{ Computer = $pc; Name = $it.Name; ID = $it.ID; Code = $null; Detail = $(if ($hint) { "WinRM not reachable: $hint" } else { 'WinRM not reachable' }) } } }
     }
     # 2) run on all reachable PCs in parallel (background job), with live progress
     if ($ok.Count -gt 0) {
-        Write-Host (" {0} on {1} PC(s): {2}" -f $(if ($Verb -eq 'Install') { 'Installing' } else { 'Uninstalling' }), $ok.Count, (($items | ForEach-Object { $_.Name }) -join ', ')) -ForegroundColor Cyan
+        Write-Host (" {0} on {1} PC(s): {2}" -f $(if ($Verb -eq 'Install') { 'Installing' } elseif ($Verb -eq 'UpgradeAll') { 'Updating' } else { 'Uninstalling' }), $ok.Count, (($items | ForEach-Object { $_.Name }) -join ', ')) -ForegroundColor Cyan
         $ia = @{ ComputerName = $ok; ScriptBlock = $script:RemoteDeploySb; ArgumentList = @(, $items) + @($Verb); AsJob = $true; ThrottleLimit = 16 }
         if ($cred) { $ia.Credential = $cred }
         $job = Invoke-Command @ia
@@ -3388,16 +3422,541 @@ function Show-RemoteDeployMenu {
     Show-PageTitle "DEPLOY TO OTHER PCs (WinRM)"
     Write-Host " Apps: $((@($Apps) | ForEach-Object { $_.Name }) -join ', ')" -ForegroundColor White
     Write-Host ""
-    Write-Host " Needs PowerShell remoting on the targets (Enable-PSRemoting / GPO), an admin account on them" -ForegroundColor DarkGray
+    Write-Host " Needs PowerShell remoting on the targets: run [Remote PCs] > agent mode on each one (or Enable-PSRemoting / GPO)," -ForegroundColor DarkGray
+    Write-Host " an admin account on them" -ForegroundColor DarkGray
     Write-Host " and winget installed there for Winget / Store apps. Downloads run on each PC (SHA-256 checked)." -ForegroundColor DarkGray
-    $t = (Read-Host " Computers (comma / space separated, or @C:\path\list.txt; ENTER = cancel)").Trim()
-    if (-not $t) { return }
-    $pcs = @(ConvertTo-ComputerList $t)
+    $t = (Read-Host " Computers (comma / space separated, @C:\path\list.txt, or ENTER = choose from the discovered PCs)").Trim()
+    if (-not $t) { $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { return } }
+    else { $pcs = @(ConvertTo-ComputerList $t) }
     if ($pcs.Count -eq 0) { Show-Message "No valid computer names." "Error"; Wait-KeyPress; return }
     $ac = ((Read-Host " Use other credentials? (Y/N, N = your current account)").Trim().ToUpper() -in @('Y', 'S'))
     if ((Read-Host (" {0} {1} app(s) on {2} PC(s). Type YES to continue" -f $Verb, @($Apps).Count, $pcs.Count)).Trim().ToUpper() -ne 'YES') { return }
     [void](Invoke-RemoteDeploy -Computers $pcs -Apps $Apps -Verb $Verb -AskCredential:$ac)
     Wait-KeyPress
+}
+
+# ============================================================================
+# MODULE 9c: REMOTE PCs - AGENT MODE AND ORCHESTRATOR (v4.16.0)
+#
+# Two roles, both inside this script:
+#   AGENT        "Prepare this PC to receive orders": Enable-ItbAgent turns on PowerShell remoting
+#                (WinRM), opens the firewall for the orchestrator only, keeps a copy of the script
+#                in ProgramData and registers a SYSTEM task that runs `ITToolBox.ps1 -Agent` at boot.
+#                That hidden process only answers discovery (UDP 47820); orders travel over WinRM,
+#                authenticated with Windows accounts (no extra secret, nothing new to protect).
+#   ORCHESTRATOR Find-ItbPcs broadcasts a discovery request, lists the PCs running ITToolBox
+#                (known PCs are kept in fleet\known.json) and Show-FleetMenu deploys to them
+#                (Invoke-RemoteDeploy, Module 9b): install, uninstall, update all.
+# Functions: Get-ItbAgentConfig, Get-ItbBeaconInfo, Start-ItbBeacon, Invoke-ItbAgentMain (-Agent),
+#   Enable-ItbAgent, Disable-ItbAgent, Get-ItbAgentStatus, Find-ItbPcs, ConvertTo-FleetTargets,
+#   Get-FleetPcs, Save-FleetPcs, Add-FleetPc, Remove-FleetPc, Test-FleetPc, Initialize-FleetClient,
+#   Select-FleetPcs, Show-FleetMenu, Show-FleetAgentMenu, Show-FleetGuide, Get-FleetGuideLines
+# ============================================================================
+
+$script:ItbBeaconPort = 47820
+$script:ItbAgentTask  = 'ITToolBox Agent'
+$script:ItbAgentPath  = '\ITToolBox-Agent\'
+$script:ItbAgentRule  = 'ITToolBox Agent discovery'
+
+function Get-ItbAgentDir {
+    $d = if ($env:ITB_AGENT_DIR) { $env:ITB_AGENT_DIR } else { Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'ITToolBox\Agent' }
+    if (-not (Test-Path -LiteralPath $d)) { try { New-Item -ItemType Directory -Path $d -Force | Out-Null } catch { } }
+    return $d
+}
+function Test-FleetAdmin {
+    try { return ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) } catch { return $false }
+}
+function Get-ItbAgentPort { if ($env:ITB_AGENT_PORT -match '^\d{4,5}$') { return [int]$env:ITB_AGENT_PORT } return $script:ItbBeaconPort }
+
+# agent.json: { Group, AllowFrom }. Group = optional label; AllowFrom = firewall scope (LocalSubnet | Any | IPs / CIDRs)
+function Get-ItbAgentConfig {
+    $c = @{ Group = ''; AllowFrom = 'LocalSubnet' }
+    try {
+        $f = Join-Path (Get-ItbAgentDir) 'agent.json'
+        if (Test-Path -LiteralPath $f) {
+            $j = Get-Content -LiteralPath $f -Raw | ConvertFrom-Json
+            if ($j.Group) { $c.Group = "$($j.Group)" }
+            if ($j.AllowFrom) { $c.AllowFrom = "$($j.AllowFrom)" }
+        }
+    } catch { }
+    return $c
+}
+
+# IPv4 networks of this PC: Ip, Mask, Broadcast (directed broadcast of each subnet).
+function Get-ItbLocalNets {
+    $r = @()
+    try {
+        foreach ($ni in [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+            if ($ni.OperationalStatus -ne [Net.NetworkInformation.OperationalStatus]::Up -or $ni.NetworkInterfaceType -eq [Net.NetworkInformation.NetworkInterfaceType]::Loopback) { continue }
+            foreach ($ua in $ni.GetIPProperties().UnicastAddresses) {
+                if ($ua.Address.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork -or -not $ua.IPv4Mask) { continue }
+                $ip = $ua.Address.GetAddressBytes(); $m = $ua.IPv4Mask.GetAddressBytes()
+                if ($ip[0] -eq 169 -and $ip[1] -eq 254) { continue }
+                $b = @(0..3 | ForEach-Object { [int]$ip[$_] -bor (255 - [int]$m[$_]) })
+                $r += [pscustomobject]@{ Ip = $ua.Address.ToString(); Mask = $ua.IPv4Mask.ToString(); Broadcast = ($b -join '.') }
+            }
+        }
+    } catch { }
+    return @($r)
+}
+
+# "10.0.0.0/24, 192.168.1.5, srv01" -> IPs and names (CIDR /22 .. /32 expanded; bigger ranges are refused)
+function ConvertTo-FleetTargets {
+    param([string]$Text)
+    $out = New-Object System.Collections.Generic.List[string]
+    foreach ($x in @("$Text" -split '[,;\s]+' | Where-Object { $_ })) {
+        if ($x -match '^(\d{1,3}(?:\.\d{1,3}){3})/(\d{1,2})$') {
+            $ipS = $Matches[1]; $p = [int]$Matches[2]
+            $ipo = $null
+            if ($p -lt 22 -or $p -gt 32 -or -not [Net.IPAddress]::TryParse($ipS, [ref]$ipo)) { continue }
+            $by = $ipo.GetAddressBytes()
+            [uint64]$n = ([uint64]$by[0] -shl 24) -bor ([uint64]$by[1] -shl 16) -bor ([uint64]$by[2] -shl 8) -bor [uint64]$by[3]
+            [uint64]$mask = (([uint64]4294967295) -shl (32 - $p)) -band ([uint64]4294967295)
+            [uint64]$net = $n -band $mask
+            $cnt = [uint64][math]::Pow(2, 32 - $p)
+            $first = if ($p -ge 31) { 0 } else { 1 }; $last = if ($p -ge 31) { $cnt - 1 } else { $cnt - 2 }
+            for ([uint64]$k = $first; $k -le $last; $k++) {
+                $v = $net + $k
+                $out.Add(('{0}.{1}.{2}.{3}' -f (($v -shr 24) -band 255), (($v -shr 16) -band 255), (($v -shr 8) -band 255), ($v -band 255)))
+            }
+        }
+        elseif ($x -match '^[A-Za-z0-9][A-Za-z0-9\.\-]{0,252}$') { $out.Add($x) }
+    }
+    return @($out | Select-Object -Unique)
+}
+
+# ---- agent side -------------------------------------------------------------------------------
+# What this PC answers to a discovery request (JSON). No secrets: name, version, OS, addresses, WinRM state.
+function Get-ItbBeaconInfo {
+    param([string]$Group = '')
+    $winrm = $false
+    try { $s = Get-Service -Name WinRM -ErrorAction Stop; $winrm = ($s.Status -eq 'Running') } catch { }
+    $fq = ''; try { $fq = [Net.Dns]::GetHostEntry([Environment]::MachineName).HostName } catch { }
+    return [ordered]@{
+        Tool = 'ITToolBox'; Proto = 1; Host = [Environment]::MachineName; Fqdn = $fq; Version = $SCRIPT_VERSION
+        OS = [Environment]::OSVersion.VersionString; Ips = @((Get-ItbLocalNets) | ForEach-Object { $_.Ip })
+        WinRM = $winrm; Admin = (Test-FleetAdmin); Group = $Group
+    }
+}
+
+# UDP responder. Answers "ITB-DISCOVER 1 [group]" (unicast, to the sender). An agent with a Group only
+# answers requests that carry the same group. -MaxSeconds 0 = forever.
+function Start-ItbBeacon {
+    param([int]$Port = (Get-ItbAgentPort), [string]$Group = '', [int]$MaxSeconds = 0, [string]$LogFile = '')
+    $sock = New-Object Net.Sockets.UdpClient
+    $sock.Client.SetSocketOption([Net.Sockets.SocketOptionLevel]::Socket, [Net.Sockets.SocketOptionName]::ReuseAddress, $true)
+    $sock.Client.Bind((New-Object Net.IPEndPoint([Net.IPAddress]::Any, $Port)))
+    $sock.Client.ReceiveTimeout = 1000
+    $t0 = [datetime]::UtcNow; $answered = 0
+    try {
+        while ($true) {
+            if ($MaxSeconds -gt 0 -and ([datetime]::UtcNow - $t0).TotalSeconds -ge $MaxSeconds) { break }
+            $ep = New-Object Net.IPEndPoint([Net.IPAddress]::Any, 0)
+            try { $b = $sock.Receive([ref]$ep) } catch { continue }
+            try {
+                if ($b.Length -gt 200) { continue }
+                $req = [Text.Encoding]::ASCII.GetString($b).Trim()
+                if ($req -notmatch '^ITB-DISCOVER 1(?: (.{0,64}))?$') { continue }
+                $rg = if ($Matches[1]) { $Matches[1].Trim() } else { '' }
+                if ($Group -and $rg -ne $Group) { continue }
+                $out = [Text.Encoding]::UTF8.GetBytes(((Get-ItbBeaconInfo -Group $Group) | ConvertTo-Json -Compress))
+                [void]$sock.Send($out, $out.Length, $ep)
+                $answered++
+                if ($LogFile) { Add-Content -LiteralPath $LogFile -Value ("{0} answered {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $ep.Address) -ErrorAction SilentlyContinue }
+            } catch { }
+        }
+    } finally { try { $sock.Close() } catch { } }
+    return $answered
+}
+
+# Entry point of `ITToolBox.ps1 -Agent` (hidden, started by the SYSTEM task). Never returns on its own.
+function Invoke-ItbAgentMain {
+    $cfg = Get-ItbAgentConfig
+    $log = Join-Path (Get-ItbAgentDir) 'agent.log'
+    try { if ((Test-Path -LiteralPath $log) -and (Get-Item -LiteralPath $log).Length -gt 1MB) { Move-Item -LiteralPath $log -Destination "$log.old" -Force } } catch { }
+    $max = 0; if ($env:ITB_AGENT_MAX -match '^\d{1,5}$') { $max = [int]$env:ITB_AGENT_MAX }
+    Add-Content -LiteralPath $log -Value ("{0} agent v{1} started (port {2}, group '{3}')" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $SCRIPT_VERSION, (Get-ItbAgentPort), $cfg.Group) -ErrorAction SilentlyContinue
+    while ($true) {
+        try { [void](Start-ItbBeacon -Group $cfg.Group -MaxSeconds $max -LogFile $log); if ($max -gt 0) { break } }
+        catch { Add-Content -LiteralPath $log -Value ("{0} error: {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $_.Exception.Message) -ErrorAction SilentlyContinue; Start-Sleep -Seconds 10 }
+    }
+    return 0
+}
+
+function Invoke-FleetStep {
+    param([string]$Text, [scriptblock]$Do, [System.Collections.ArrayList]$Log)
+    try { $d = & $Do; Write-Host ("  [OK] {0}" -f $Text) -ForegroundColor Green; [void]$Log.Add([pscustomobject]@{ Step = $Text; Ok = $true; Detail = "$d" }) }
+    catch { $m = "$($_.Exception.Message)".Split("`n")[0]; Write-Host ("  [X]  {0}: {1}" -f $Text, $m) -ForegroundColor Red; [void]$Log.Add([pscustomobject]@{ Step = $Text; Ok = $false; Detail = $m }) }
+}
+
+# Prepares THIS PC to receive orders. -AllowFrom: LocalSubnet (default) | Any | "10.0.0.5,10.0.1.0/24".
+# -Workgroup: also sets LocalAccountTokenFilterPolicy=1 (needed to administer a PC that is not in a domain
+# with a LOCAL admin account). Returns the step log.
+function Enable-ItbAgent {
+    param([string]$Group = '', [string]$AllowFrom = 'LocalSubnet', [switch]$Workgroup)
+    if (-not (Test-FleetAdmin)) { throw 'Run ITToolBox as Administrator to prepare this PC.' }
+    if ([string]::IsNullOrEmpty($ScriptPath)) { throw 'The script must run from a .ps1 file (not pasted in the console).' }
+    $Group = "$Group".Trim(); if ($Group.Length -gt 64 -or $Group -match '[^\x20-\x7E]') { throw 'Invalid group name (max. 64 ASCII characters).' }
+    $AllowFrom = "$AllowFrom".Trim(); if (-not $AllowFrom) { $AllowFrom = 'LocalSubnet' }
+    if ($AllowFrom -notmatch '^(LocalSubnet|Any|[0-9\.\/,\s]+)$') { throw "Invalid scope '$AllowFrom' (LocalSubnet, Any or IPs / CIDRs)." }
+    $ra = @($AllowFrom -split '[,\s]+' | Where-Object { $_ })
+    $dir = Get-ItbAgentDir; $dest = Join-Path $dir 'ITToolBox.ps1'; $port = Get-ItbAgentPort
+    $log = New-Object System.Collections.ArrayList
+    Write-Host ""
+    Invoke-FleetStep 'Enable PowerShell remoting (WinRM)' { Enable-PSRemoting -Force -SkipNetworkProfileCheck | Out-Null } $log
+    Invoke-FleetStep "WinRM firewall rule: only from $AllowFrom" {
+        $rules = @(Get-NetFirewallRule -Name 'WINRM-HTTP-In-TCP*' -ErrorAction Stop)
+        if ($rules.Count -eq 0) { throw 'WinRM firewall rules not found' }
+        $rules | Set-NetFirewallRule -RemoteAddress $ra -Enabled True -ErrorAction Stop
+    } $log
+    Invoke-FleetStep "Firewall rule for discovery (UDP $port) from $AllowFrom" {
+        Get-NetFirewallRule -DisplayName $script:ItbAgentRule -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
+        New-NetFirewallRule -DisplayName $script:ItbAgentRule -Direction Inbound -Protocol UDP -LocalPort $port -Action Allow -Profile Any -RemoteAddress $ra | Out-Null
+    } $log
+    if ($Workgroup) {
+        Invoke-FleetStep 'Workgroup: allow remote local administrators (LocalAccountTokenFilterPolicy=1)' {
+            Set-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -Name LocalAccountTokenFilterPolicy -Value 1 -Type DWord -Force
+        } $log
+    }
+    Invoke-FleetStep "Copy this script to $dest" {
+        if ((Resolve-Path -LiteralPath $ScriptPath).Path -ne $dest) { Copy-Item -LiteralPath $ScriptPath -Destination $dest -Force }
+        $cfgJson = ([ordered]@{ Group = $Group; AllowFrom = $AllowFrom; Version = $SCRIPT_VERSION; Enabled = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') } | ConvertTo-Json)
+        [IO.File]::WriteAllText((Join-Path $dir 'agent.json'), $cfgJson, (New-Object Text.UTF8Encoding($false)))
+    } $log
+    Invoke-FleetStep "Register the startup task '$($script:ItbAgentTask)' (SYSTEM) and start it" {
+        $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        $act = New-ScheduledTaskAction -Execute $ps -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$dest`" -Agent"
+        $trg = New-ScheduledTaskTrigger -AtStartup
+        $pr = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+        $set = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 99 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
+        Register-ScheduledTask -TaskName $script:ItbAgentTask -TaskPath $script:ItbAgentPath -Action $act -Trigger $trg -Principal $pr -Settings $set -Description "ITToolBox v${SCRIPT_VERSION} agent: answers discovery, orders arrive over WinRM" -Force | Out-Null
+        Stop-ScheduledTask -TaskName $script:ItbAgentTask -TaskPath $script:ItbAgentPath -ErrorAction SilentlyContinue
+        Start-ScheduledTask -TaskName $script:ItbAgentTask -TaskPath $script:ItbAgentPath -ErrorAction Stop
+    } $log
+    $bad = @($log | Where-Object { -not $_.Ok }).Count
+    Write-Host ""
+    if ($bad -eq 0) { Show-Message "This PC is ready to receive orders (agent mode ON). Discover it from the orchestrator with [1]." "Success" }
+    else { Show-Message "$bad step(s) failed - see above." "Warning" }
+    Write-ItbHistory -Action 'Agent enable' -Result $(if ($bad -eq 0) { 'OK' } else { 'FAILED' }) -Detail "scope=$AllowFrom group=$Group"
+    return @($log)
+}
+
+# Turns agent mode off. -DisableRemoting also turns WinRM off (Disable-PSRemoting).
+function Disable-ItbAgent {
+    param([switch]$DisableRemoting)
+    if (-not (Test-FleetAdmin)) { throw 'Run ITToolBox as Administrator.' }
+    $log = New-Object System.Collections.ArrayList
+    Write-Host ""
+    Invoke-FleetStep 'Stop and remove the startup task' {
+        Stop-ScheduledTask -TaskName $script:ItbAgentTask -TaskPath $script:ItbAgentPath -ErrorAction SilentlyContinue
+        Unregister-ScheduledTask -TaskName $script:ItbAgentTask -TaskPath $script:ItbAgentPath -Confirm:$false -ErrorAction Stop
+    } $log
+    Invoke-FleetStep 'Remove the discovery firewall rule' { Get-NetFirewallRule -DisplayName $script:ItbAgentRule -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction Stop } $log
+    Invoke-FleetStep 'Remove the agent folder' { Remove-Item -LiteralPath (Get-ItbAgentDir) -Recurse -Force -ErrorAction Stop } $log
+    if ($DisableRemoting) { Invoke-FleetStep 'Disable PowerShell remoting' { Disable-PSRemoting -Force | Out-Null } $log }
+    Write-Host ""
+    Show-Message "Agent mode OFF.$(if (-not $DisableRemoting) { ' (WinRM stays on; use the option to turn it off too.)' })" "Success"
+    Write-ItbHistory -Action 'Agent disable' -Result 'OK'
+    return @($log)
+}
+
+# State of agent mode on this PC (read only).
+function Get-ItbAgentStatus {
+    $cfg = Get-ItbAgentConfig
+    $o = [ordered]@{ Task = 'Not installed'; Running = $false; WinRM = $false; Firewall = $false; Script = $false; Listening = $false; Group = $cfg.Group; AllowFrom = $cfg.AllowFrom; Admin = (Test-FleetAdmin); Version = '' }
+    try { $t = Get-ScheduledTask -TaskName $script:ItbAgentTask -TaskPath $script:ItbAgentPath -ErrorAction Stop; $o.Task = "$($t.State)"; $o.Running = ($t.State -eq 'Running') } catch { }
+    try { $o.WinRM = ((Get-Service -Name WinRM -ErrorAction Stop).Status -eq 'Running') -and [bool](Test-WSMan -ErrorAction Stop) } catch { }
+    try { $o.Firewall = [bool](Get-NetFirewallRule -DisplayName $script:ItbAgentRule -ErrorAction Stop | Where-Object { $_.Enabled -eq 'True' }) } catch { }
+    $f = Join-Path (Get-ItbAgentDir) 'ITToolBox.ps1'
+    if (Test-Path -LiteralPath $f) { $o.Script = $true; try { $m = [regex]::Match([IO.File]::ReadAllText($f), '\$SCRIPT_VERSION\s*=\s*"([\d.]+)"'); if ($m.Success) { $o.Version = $m.Groups[1].Value } } catch { } }
+    try { $o.Listening = (@(Find-ItbPcs -Seconds 1 -NoBroadcast -Extra @('127.0.0.1') -NoSave -Group $cfg.Group).Count -gt 0) } catch { }
+    return [pscustomobject]$o
+}
+
+# ---- orchestrator side -------------------------------------------------------------------------
+function Get-FleetFile { return (Join-Path (Get-ItbSubDir 'fleet') 'known.json') }
+function Get-FleetPcs {
+    try {
+        $f = Get-FleetFile
+        if (Test-Path -LiteralPath $f) { return @((Get-Content -LiteralPath $f -Raw | ConvertFrom-Json) | Where-Object { $_.Name }) }
+    } catch { }
+    return @()
+}
+function Save-FleetPcs {
+    param([object[]]$Pcs)
+    $rows = @($Pcs | Where-Object { $_ } | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; Target = "$($_.Target)"; Ip = "$($_.Ip)"; Version = "$($_.Version)"; OS = "$($_.OS)"; WinRM = [bool]$_.WinRM; Group = "$($_.Group)"; LastSeen = "$($_.LastSeen)"; Manual = [bool]$_.Manual } })
+    [IO.File]::WriteAllText((Get-FleetFile), (ConvertTo-Json -InputObject @($rows) -Depth 4), (New-Object Text.UTF8Encoding($false)))
+}
+function Add-FleetPc {
+    param([string]$Name)
+    $n = "$Name".Trim()
+    if ($n -notmatch '^[A-Za-z0-9][A-Za-z0-9\.\-]{0,252}$') { throw "Invalid name or IP '$n'." }
+    $all = @(Get-FleetPcs)
+    if ($all | Where-Object { $_.Name -ieq $n -or $_.Target -ieq $n -or $_.Ip -eq $n }) { return }
+    $all += [pscustomobject]@{ Name = $n; Target = $n; Ip = $(if ($n -match '^\d+\.\d+\.\d+\.\d+$') { $n } else { '' }); Version = ''; OS = ''; WinRM = $false; Group = ''; LastSeen = ''; Manual = $true }
+    Save-FleetPcs $all
+}
+function Remove-FleetPc {
+    param([string[]]$Names)
+    Save-FleetPcs @(Get-FleetPcs | Where-Object { $Names -inotcontains $_.Name })
+}
+
+# Broadcasts a discovery request and collects the answers for -Seconds. -Extra: more targets (CIDR / IP / name),
+# e.g. other subnets, because broadcasts do not cross routers. Merges the result into the known PCs.
+function Find-ItbPcs {
+    param([string]$Group = '', [int]$Seconds = 3, [int]$Port = (Get-ItbAgentPort), [string[]]$Extra = @(), [switch]$NoBroadcast, [switch]$NoSave)
+    $targets = New-Object System.Collections.Generic.List[string]
+    if (-not $NoBroadcast) {
+        $targets.Add('255.255.255.255')
+        foreach ($n in (Get-ItbLocalNets)) { if (-not $targets.Contains($n.Broadcast)) { $targets.Add($n.Broadcast) } }
+    }
+    foreach ($e in $Extra) { foreach ($x in (ConvertTo-FleetTargets $e)) { if (-not $targets.Contains($x)) { $targets.Add($x) } } }
+    $udp = New-Object Net.Sockets.UdpClient 0
+    $found = @{}
+    try {
+        $udp.EnableBroadcast = $true
+        $udp.Client.ReceiveTimeout = 250
+        $msg = [Text.Encoding]::ASCII.GetBytes("ITB-DISCOVER 1 $Group".TrimEnd())
+        foreach ($t in $targets) { try { [void]$udp.Send($msg, $msg.Length, $t, $Port) } catch { } }
+        $t0 = [datetime]::UtcNow
+        while (([datetime]::UtcNow - $t0).TotalSeconds -lt $Seconds) {
+            Show-Progress -Activity 'Discovering PCs' -Status ("{0} PC(s) found - {1} target(s)" -f $found.Count, $targets.Count) -Percent ([int](([datetime]::UtcNow - $t0).TotalSeconds * 100 / $Seconds)) -Id 7
+            $ep = New-Object Net.IPEndPoint([Net.IPAddress]::Any, 0)
+            try { $b = $udp.Receive([ref]$ep) } catch { continue }
+            try {
+                if ($b.Length -gt 4096) { continue }
+                $j = [Text.Encoding]::UTF8.GetString($b) | ConvertFrom-Json
+                if ($j.Tool -ne 'ITToolBox' -or -not $j.Host -or "$($j.Host)" -notmatch '^[A-Za-z0-9][A-Za-z0-9\.\-_]{0,63}$') { continue }
+                $found["$($j.Host)".ToLowerInvariant()] = [pscustomobject]@{ Name = "$($j.Host)"; Target = "$($j.Host)"; Ip = $ep.Address.ToString(); Version = "$($j.Version)"; OS = "$($j.OS)"; WinRM = [bool]$j.WinRM; Group = "$($j.Group)"; LastSeen = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); Manual = $false; Online = $true }
+            } catch { }
+        }
+    } finally { try { $udp.Close() } catch { }; Complete-Progress -Id 7 }
+    # Target = name when it resolves (domain / DNS), else the IP (workgroup)
+    foreach ($k in @($found.Keys)) {
+        $p = $found[$k]; $ok = $false
+        try { $tk = [Net.Dns]::GetHostAddressesAsync($p.Name); $ok = ($tk.Wait(1500) -and @($tk.Result).Count -gt 0) } catch { }
+        if (-not $ok) { $p.Target = $p.Ip }
+    }
+    $res = @($found.Values | Sort-Object Name)
+    if (-not $NoSave -and $res.Count -gt 0) {
+        $all = @(Get-FleetPcs | Where-Object { -not $found.ContainsKey("$($_.Name)".ToLowerInvariant()) }) + $res
+        Save-FleetPcs ($all | Sort-Object Name)
+    }
+    return $res
+}
+
+# WinRM reachable? Returns @{ Ok; Detail; Hint }. -Credential optional.
+function Get-WinrmHint {
+    param([string]$Msg)
+    if ($Msg -match '(?i)access is denied|denegado|unauthorized|credentials') { return 'Wrong user / password, or the account is not an administrator there. Use "other credentials" (DOMAIN\user or PC\user).' }
+    if ($Msg -match '(?i)trustedhosts|authentication scheme|Kerberos|negotiate') { return 'This PC is not in a domain: add the target to TrustedHosts (ITToolBox offers to do it) and use a local admin account.' }
+    if ($Msg -match '(?i)cannot be resolved|no such host|name or service|could not find') { return 'The name does not resolve: use the IP address.' }
+    if ($Msg -match '(?i)time(d)? ?out|cannot connect|no puede conectar|connection|refused|firewall') { return 'No answer on port 5985: the PC is off, WinRM is not enabled or the firewall blocks it. Run "This PC: agent mode" on it.' }
+    return ''
+}
+function Test-FleetPc {
+    param([string]$Computer, [pscredential]$Credential)
+    try {
+        $a = @{ ComputerName = $Computer; ErrorAction = 'Stop' }; if ($Credential) { $a.Credential = $Credential; $a.Authentication = 'Default' }
+        [void](Test-WSMan @a)
+        return [pscustomobject]@{ Computer = $Computer; Ok = $true; Detail = 'WinRM OK'; Hint = '' }
+    } catch { $m = "$($_.Exception.Message)".Split("`n")[0]; return [pscustomobject]@{ Computer = $Computer; Ok = $false; Detail = $m; Hint = (Get-WinrmHint $m) } }
+}
+
+# Client side of WinRM on THIS PC: the service must run and, outside a domain, the targets must be in
+# TrustedHosts. Asks before changing anything. Windows only (no-op elsewhere).
+function Initialize-FleetClient {
+    param([string[]]$Targets)
+    if ($env:ITB_NO_FLEETCLIENT) { return }
+    try {
+        $s = Get-Service -Name WinRM -ErrorAction Stop
+        if ($s.Status -ne 'Running') { Start-Service -Name WinRM -ErrorAction Stop; Write-Host " WinRM service started on this PC." -ForegroundColor DarkGray }
+        $dom = $true; try { $dom = [bool](Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).PartOfDomain } catch { }
+        if ($dom) { return }
+        $cur = "$((Get-Item -Path WSMan:\localhost\Client\TrustedHosts -ErrorAction Stop).Value)"
+        if ($cur -eq '*') { return }
+        $have = @($cur -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        $miss = @($Targets | Where-Object { $_ -and ($have -notcontains $_) } | Select-Object -Unique)
+        if ($miss.Count -eq 0) { return }
+        Write-Host " This PC is not in a domain: WinRM only talks to hosts listed in TrustedHosts." -ForegroundColor Yellow
+        Write-Host (" Add to TrustedHosts: {0}" -f ($miss -join ', ')) -ForegroundColor Yellow
+        if ((Read-Host " Add them? (Y/N)").Trim().ToUpper() -in @('Y', 'S')) {
+            Set-Item -Path WSMan:\localhost\Client\TrustedHosts -Value (($have + $miss) -join ',') -Force
+            Write-Host " TrustedHosts updated." -ForegroundColor Green
+        }
+    } catch { }
+}
+
+function Get-FleetGuideLines {
+    return @(
+        'HOW IT WORKS',
+        '  Orders travel over WinRM (PowerShell remoting, port 5985) with a Windows administrator account.',
+        '  ITToolBox adds two things on top: AGENT mode (prepares a PC) and the ORCHESTRATOR (finds PCs and deploys).',
+        '',
+        '1) ON EACH PC YOU WANT TO MANAGE  (agent)',
+        '   Run ITToolBox as Administrator > Remote PCs > "This PC: agent mode" > Prepare.',
+        '   It enables WinRM, opens the firewall only for your subnet (or the scope you choose), keeps a copy of',
+        '   the script in ProgramData and runs a hidden SYSTEM task at boot that answers discovery (UDP 47820).',
+        '   Many PCs at once: run the same on each with a GPO / script, or use: ITToolBox.ps1 -EnableAgent',
+        '',
+        '2) ON YOUR PC  (orchestrator)',
+        '   Remote PCs > [1] Discover: finds every PC running the agent on your network(s).',
+        '   Other subnets: type them (10.0.5.0/24) - broadcasts do not cross routers. You can also add PCs by name.',
+        '   Then pick PCs and: install / uninstall apps, or update everything.',
+        '',
+        '3) ACCOUNTS',
+        '   Domain: your admin account just works (Kerberos). Nothing else to do.',
+        '   Workgroup: use a local administrator of the target as credentials (PC\admin). ITToolBox offers to add',
+        '   the target to TrustedHosts on your PC, and agent mode asks about the "workgroup" setting on the target.',
+        '',
+        'SECURITY',
+        '   Discovery only reveals name, version, OS and IPs. It runs nothing. Without credentials nobody can order anything.',
+        '   Limit the scope (default: local subnet), use a group name, and turn agent mode off when not needed.',
+        '',
+        'PROBLEMS',
+        '   "WinRM not reachable": PC off / agent not enabled / firewall. "Access denied": wrong user or not admin there.'
+    )
+}
+function Show-FleetGuide {
+    Show-Header
+    Show-PageTitle "REMOTE PCs - HOW IT WORKS"
+    foreach ($l in (Get-FleetGuideLines)) { $c = if ($l -match '^[A-Z0-9\)]') { 'Cyan' } else { 'Gray' }; Write-Host (' ' + $l) -ForegroundColor $c }
+    Wait-KeyPress
+}
+
+function Select-FleetPcs {
+    $known = @(Get-FleetPcs)
+    if ($known.Count -eq 0) {
+        Show-Message "No known PCs yet. Use [1] Discover (or type names now)." "Warning"
+        $t = (Read-Host " Computers (names / IPs, ENTER = cancel)").Trim()
+        if (-not $t) { return @() }
+        $l = @(ConvertTo-ComputerList $t); foreach ($x in $l) { try { Add-FleetPc $x } catch { } }
+        return $l
+    }
+    $items = @($known | ForEach-Object {
+        [pscustomobject]@{ Label = $_.Name; Value = $_; Tag = $(if ($_.Group) { $_.Group } else { 'PCs' }); Disabled = $false; Note = $(if (-not $_.WinRM -and -not $_.Manual) { 'WinRM off' } else { $null }); Desc = ("{0} | v{1} | seen {2}" -f $_.Ip, $_.Version, $_.LastSeen) }
+    })
+    $res = Invoke-SelectionMenu -Title "SELECT PCs" -Items $items -Actions @(@{ Key = 'G'; Text = 'Use the selected PCs' }) -GroupByTag
+    if ($res -and $res.Action -eq 'G' -and @($res.Items).Count -gt 0) { return @($res.Items | ForEach-Object { if ($_.Target) { "$($_.Target)" } else { "$($_.Name)" } }) }
+    return @()
+}
+
+function Show-FleetPcTable {
+    param([object[]]$Pcs, [string[]]$OnlineNames = @())
+    if (@($Pcs).Count -eq 0) { Write-Host "   (no known PCs - use [1] Discover)" -ForegroundColor DarkGray; return }
+    Write-Host ("   {0,-18} {1,-16} {2,-8} {3,-6} {4}" -f 'PC', 'IP', 'Version', 'WinRM', 'Last seen') -ForegroundColor DarkGray
+    foreach ($p in $Pcs) {
+        $on = $OnlineNames -contains $p.Name
+        Write-Host ("   {0,-18} {1,-16} {2,-8} {3,-6} {4}{5}" -f $p.Name, $p.Ip, $p.Version, $(if ($p.WinRM) { 'yes' } else { 'no' }), $p.LastSeen, $(if ($on) { '  <- answers now' } else { '' })) -ForegroundColor $(if ($on) { 'Green' } else { 'Gray' })
+    }
+}
+
+# ---- menus ---------------------------------------------------------------------------------------
+function Show-FleetAgentMenu {
+    do {
+        Show-Header
+        Show-PageTitle "THIS PC: AGENT MODE (receive orders)"
+        $s = Get-ItbAgentStatus
+        $f = { param($ok) if ($ok) { 'OK' } else { 'NO' } }
+        Write-Host (" Startup task : {0}" -f $s.Task) -ForegroundColor $(if ($s.Running) { 'Green' } else { 'Yellow' })
+        Write-Host (" WinRM        : {0}    Firewall (discovery): {1}    Script copy: {2} {3}" -f (& $f $s.WinRM), (& $f $s.Firewall), (& $f $s.Script), $s.Version) -ForegroundColor Gray
+        Write-Host (" Answers discovery now: {0}    Scope: {1}    Group: '{2}'" -f (& $f $s.Listening), $s.AllowFrom, $s.Group) -ForegroundColor Gray
+        Write-Host ""
+        Write-Host "   [1] Prepare this PC to receive orders  (WinRM + firewall + startup task)" -ForegroundColor Green
+        Write-Host "   [2] Turn agent mode off" -ForegroundColor Red
+        Write-Host "   [3] Refresh" -ForegroundColor Cyan
+        Show-PageFooter "[1-3] Choose`n[B] Back"
+        switch ((Read-Host).Trim().ToUpper()) {
+            '1' {
+                if (-not $s.Admin) { Show-Message "Run ITToolBox as Administrator." "Error"; Wait-KeyPress; break }
+                $g = (Read-Host " Group name (optional; the orchestrator must use the same; ENTER = none)").Trim()
+                $a = (Read-Host " Who may connect? ENTER = my subnet | ANY | IPs / CIDRs (10.0.0.5,10.0.1.0/24)").Trim()
+                if ($a -ieq 'any') { $a = 'Any' }
+                $wg = ((Read-Host " Is this PC outside a domain (workgroup) and managed with a LOCAL admin account? (Y/N)").Trim().ToUpper() -in @('Y', 'S'))
+                try { [void](Enable-ItbAgent -Group $g -AllowFrom $a -Workgroup:$wg) } catch { Show-Message $_.Exception.Message "Error" }
+                Wait-KeyPress
+            }
+            '2' {
+                if ((Read-Host " Type YES to turn agent mode off").Trim().ToUpper() -eq 'YES') {
+                    $dr = ((Read-Host " Also turn WinRM off? (Y/N)").Trim().ToUpper() -in @('Y', 'S'))
+                    try { [void](Disable-ItbAgent -DisableRemoting:$dr) } catch { Show-Message $_.Exception.Message "Error" }
+                    Wait-KeyPress
+                }
+            }
+            'B' { return }
+            '' { }
+        }
+    } while ($true)
+}
+
+function Show-FleetMenu {
+    $online = @()
+    do {
+        Show-Header
+        Show-PageTitle "REMOTE PCs (orchestrator)"
+        $known = @(Get-FleetPcs)
+        Write-Host (" Known PCs: {0}   |   answering now: {1}" -f $known.Count, @($online).Count) -ForegroundColor DarkGray
+        Show-FleetPcTable -Pcs $known -OnlineNames @($online | ForEach-Object { $_.Name })
+        Write-Host ""
+        Write-Host "   [1] Discover PCs running ITToolBox  (broadcast + optional other subnets)" -ForegroundColor Cyan
+        Write-Host "   [2] Install apps on PCs" -ForegroundColor Green
+        Write-Host "   [3] Uninstall apps on PCs" -ForegroundColor Red
+        Write-Host "   [4] Update all apps on PCs  (winget upgrade --all)" -ForegroundColor Magenta
+        Write-Host "   [5] Test connection (WinRM) to PCs" -ForegroundColor Yellow
+        Write-Host "   [6] Add / remove PCs in the list" -ForegroundColor Yellow
+        Write-Host "   [7] THIS PC: agent mode  (prepare it to receive orders)" -ForegroundColor White
+        Write-Host "   [8] How it works / setup guide" -ForegroundColor White
+        Show-PageFooter "[1-8] Choose`n[B] Back"
+        switch ((Read-Host).Trim().ToUpper()) {
+            '1' {
+                $g = (Read-Host " Group (ENTER = none)").Trim()
+                $x = (Read-Host " Other subnets / IPs to probe (e.g. 10.0.5.0/24 ; ENTER = only this LAN)").Trim()
+                $online = @(Find-ItbPcs -Group $g -Extra @($x))
+                if ($online.Count -eq 0) { Show-Message "No PC answered. Is agent mode ON there? (they must be on the same LAN or in the subnets you typed)" "Warning"; Wait-KeyPress }
+                else { Show-Message ("{0} PC(s) found and saved to the list." -f $online.Count) "Success"; Start-Sleep -Milliseconds 800 }
+            }
+            { $_ -in @('2', '3') } {
+                $verb = if ($_ -eq '2') { 'Install' } else { 'Uninstall' }
+                $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { break }
+                $items = Get-AppItems
+                if ($items.Count -eq 0) { Show-Message "The catalog is empty." "Warning"; Wait-KeyPress; break }
+                $res = Invoke-SelectionMenu -Title ("{0} ON {1} PC(S): CHOOSE APPS" -f $verb.ToUpper(), $pcs.Count) -Items $items -Actions @(@{ Key = 'G'; Text = "$verb on the selected PCs" }) -GroupByTag
+                if (-not $res -or $res.Action -ne 'G' -or @($res.Items).Count -eq 0) { break }
+                $ac = ((Read-Host " Use other credentials? (Y/N, N = your current account)").Trim().ToUpper() -in @('Y', 'S'))
+                if ((Read-Host (" {0} {1} app(s) on {2} PC(s). Type YES to continue" -f $verb, @($res.Items).Count, $pcs.Count)).Trim().ToUpper() -ne 'YES') { break }
+                [void](Invoke-RemoteDeploy -Computers $pcs -Apps $res.Items -Verb $verb -AskCredential:$ac)
+                Wait-KeyPress
+            }
+            '4' {
+                $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { break }
+                $ac = ((Read-Host " Use other credentials? (Y/N, N = your current account)").Trim().ToUpper() -in @('Y', 'S'))
+                if ((Read-Host (" Update ALL apps on {0} PC(s). Type YES to continue" -f $pcs.Count)).Trim().ToUpper() -ne 'YES') { break }
+                [void](Invoke-RemoteDeploy -Computers $pcs -Apps @() -Verb UpgradeAll -AskCredential:$ac)
+                Wait-KeyPress
+            }
+            '5' {
+                $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { break }
+                Initialize-FleetClient -Targets $pcs
+                foreach ($p in $pcs) {
+                    $r = Test-FleetPc -Computer $p
+                    if ($r.Ok) { Write-Host ("  [OK] {0}" -f $p) -ForegroundColor Green } else { Write-Host ("  [X]  {0}: {1}" -f $p, $r.Detail) -ForegroundColor Red; if ($r.Hint) { Write-Host ("       {0}" -f $r.Hint) -ForegroundColor Yellow } }
+                }
+                Wait-KeyPress
+            }
+            '6' {
+                $t = (Read-Host " Add names / IPs (space separated) or type -name to remove (ENTER = cancel)").Trim()
+                if ($t) {
+                    foreach ($x in @($t -split '[,;\s]+' | Where-Object { $_ })) {
+                        if ($x.StartsWith('-')) { Remove-FleetPc -Names @($x.Substring(1)) } else { try { Add-FleetPc $x } catch { Write-Host "  $($_.Exception.Message)" -ForegroundColor Red } }
+                    }
+                }
+            }
+            '7' { Show-FleetAgentMenu }
+            '8' { Show-FleetGuide }
+            'B' { return }
+            '' { }
+        }
+    } while ($true)
 }
 
 # ============================================================================
@@ -11174,7 +11733,7 @@ $script:AI_HostFns = @('Start-UserScopeUpgrade','Show-Header','Show-PageTitle','
     'Get-Categories','Get-AppRiskTag','Copy-App','Install-App','Uninstall-App','Save-AppsToScript','Save-ListsToScript','Test-AppEntry',
     'Search-Winget','Test-WingetId','Get-PendingWingetUpgrades','Show-SaveFileDialog','Show-OpenFileDialog','New-CatalogObject','Write-JsonFile',
     'Get-Sha256Hex','Invoke-CatalogSync','Resolve-CatalogSource','Confirm-RemoteScriptTrust','Confirm-ScriptCodeTrust','Invoke-LibraryScript',
-    'Send-WolPacket','Show-InstallAppsMenu','Show-UninstallAppsMenu','Invoke-WingetUpgradeAll','Show-ScriptsMenu','Show-CatalogDataMenu','Show-ServicesMenu','Show-HttpServerMenu','Show-DataTransferMenu','Show-ScriptSourceMenu','Show-NetAgentMenu','Show-DataSyncMenu','Export-DataToFile','Invoke-DataImport','Get-DataFileSections','ConvertTo-DataSections','Get-DataCounts','Get-DataExportDefaultName','Get-HttpSrvState','Start-HttpSrvCore','Stop-HttpSrv','Invoke-HttpKill','Get-SvcConfig','Save-SvcConfig','Get-ServicesSummary','Get-RealPython','Invoke-AdHocScript','Add-ServedScriptToLibrary','Invoke-FactoryReset',
+    'Send-WolPacket','Show-InstallAppsMenu','Show-UninstallAppsMenu','Invoke-WingetUpgradeAll','Show-ScriptsMenu','Show-CatalogDataMenu','Show-ServicesMenu','Show-HttpServerMenu','Show-DataTransferMenu','Show-ScriptSourceMenu','Show-NetAgentMenu','Show-FleetMenu','Find-ItbPcs','Get-FleetPcs','Enable-ItbAgent','Disable-ItbAgent','Show-DataSyncMenu','Export-DataToFile','Invoke-DataImport','Get-DataFileSections','ConvertTo-DataSections','Get-DataCounts','Get-DataExportDefaultName','Get-HttpSrvState','Start-HttpSrvCore','Stop-HttpSrv','Invoke-HttpKill','Get-SvcConfig','Save-SvcConfig','Get-ServicesSummary','Get-RealPython','Invoke-AdHocScript','Add-ServedScriptToLibrary','Invoke-FactoryReset',
     'Show-WolMenu','Show-SettingsMenu','Test-InstallTarget','Format-ScriptCode','Copy-Script','Test-ScriptEntry',
     'ConvertTo-CanonicalScript','Save-ScriptsToScript','Read-ScriptFile','Export-ScriptsMenu','Show-ScriptsImportMenu','Get-WolDevice','Get-WolDeviceByMac','Get-WolPack',
     'ConvertTo-CanonicalWolDevice','Test-WolDevice','Add-WolDevice','Save-WolToScript','Invoke-WolImport','Export-WolMenu','Import-PacksFromJson','ConvertTo-ExportPack',
@@ -13444,7 +14003,27 @@ DEPLOY TO OTHER PCs (WinRM) ||| DESPLEGAR EN OTROS PCs (WinRM)
 Apps: {0} ||| Apps: {0}
 Needs PowerShell remoting on the targets (Enable-PSRemoting / GPO), an admin account on them ||| Requiere PowerShell remoting en los destinos (Enable-PSRemoting / GPO), una cuenta de administrador en ellos
 and winget installed there for Winget / Store apps. Downloads run on each PC (SHA-256 checked). ||| y winget instalado alli para apps Winget / Store. Las descargas se ejecutan en cada PC (con SHA-256).
-Computers (comma / space separated, or @C:\path\list.txt; ENTER = cancel) ||| Equipos (separados por comas / espacios, o @C:\ruta\lista.txt; ENTER = cancelar)
+Computers (comma / space separated, @C:\path\list.txt, or ENTER = choose from the discovered PCs) ||| Equipos (separados por comas / espacios, @C:\ruta\lista.txt, o ENTER = elegir entre los PCs descubiertos)
+REMOTE PCs (orchestrator) ||| PCs REMOTOS (orquestador)
+Known PCs: {0}   |   answering now: {1} ||| PCs conocidos: {0}   |   responden ahora: {1}
+[1] Discover PCs running ITToolBox  (broadcast + optional other subnets) ||| [1] Descubrir PCs con ITToolBox  (broadcast + otras subredes opcionales)
+[2] Install apps on PCs ||| [2] Instalar apps en PCs
+[3] Uninstall apps on PCs ||| [3] Desinstalar apps en PCs
+[4] Update all apps on PCs  (winget upgrade --all) ||| [4] Actualizar todas las apps en PCs  (winget upgrade --all)
+[5] Test connection (WinRM) to PCs ||| [5] Probar conexion (WinRM) con PCs
+[6] Add / remove PCs in the list ||| [6] Anadir / quitar PCs de la lista
+[7] THIS PC: agent mode  (prepare it to receive orders) ||| [7] ESTE PC: modo agente  (prepararlo para recibir ordenes)
+[8] How it works / setup guide ||| [8] Como funciona / guia de configuracion
+[R] Remote PCs  (find PCs running ITToolBox | deploy | agent mode on this PC) ||| [R] PCs remotos  (buscar PCs con ITToolBox | desplegar | modo agente en este PC)
+THIS PC: AGENT MODE (receive orders) ||| ESTE PC: MODO AGENTE (recibir ordenes)
+[1] Prepare this PC to receive orders  (WinRM + firewall + startup task) ||| [1] Preparar este PC para recibir ordenes  (WinRM + firewall + tarea de inicio)
+[2] Turn agent mode off ||| [2] Desactivar el modo agente
+This PC is ready to receive orders (agent mode ON). Discover it from the orchestrator with [1]. ||| Este PC esta listo para recibir ordenes (modo agente ACTIVO). Descubrelo desde el orquestador con [1].
+Agent mode OFF. ||| Modo agente DESACTIVADO.
+No PC answered. Is agent mode ON there? (they must be on the same LAN or in the subnets you typed) ||| Ningun PC respondio. Esta activado el modo agente alli? (deben estar en la misma LAN o en las subredes indicadas)
+{0} PC(s) found and saved to the list. ||| {0} PC(s) encontrados y guardados en la lista.
+No known PCs yet. Use [1] Discover (or type names now). ||| Aun no hay PCs conocidos. Usa [1] Descubrir (o escribe nombres ahora).
+Run ITToolBox as Administrator. ||| Ejecuta ITToolBox como Administrador.
 No valid computer names. ||| No hay nombres de equipo validos.
 Use other credentials? (Y/N, N = your current account) ||| Usar otras credenciales? (S/N, N = tu cuenta actual)
 User for the remote PCs (DOMAIN\user) ||| Usuario para los PCs remotos (DOMINIO\usuario)
@@ -14611,11 +15190,11 @@ function AI-BuildActions {
         AI-Show $l 'White'; return (AI-Cap $l 60)
     }
 
-    AI-Def 'open_menu' 'nav' 'safe' 'Opens a CLASSIC menu/option of the script itself (the user operates it and returns to the chat). Use it when no action fits: the script already knows how to do it. Use find_in_script to find the function name.' ([ordered]@{ menu = (AI-PE 'Known menu' @('install', 'uninstall', 'update', 'force_pending', 'scripts', 'run_scripts', 'run_ps1', 'management', 'packs', 'json', 'categories', 'wol', 'wol_scan', 'wol_manage', 'local_http', 'services', 'data', 'catalog', 'certs', 'netagent', 'settings', 'sync')); function = (AI-PS 'Alternative: exact name of a Show-*Menu function of the script (found with find_in_script)') }) @() {
+    AI-Def 'open_menu' 'nav' 'safe' 'Opens a CLASSIC menu/option of the script itself (the user operates it and returns to the chat). Use it when no action fits: the script already knows how to do it. Use find_in_script to find the function name.' ([ordered]@{ menu = (AI-PE 'Known menu' @('install', 'uninstall', 'update', 'force_pending', 'scripts', 'run_scripts', 'run_ps1', 'management', 'packs', 'json', 'categories', 'wol', 'wol_scan', 'wol_manage', 'local_http', 'services', 'data', 'catalog', 'certs', 'netagent', 'remote', 'settings', 'sync')); function = (AI-PS 'Alternative: exact name of a Show-*Menu function of the script (found with find_in_script)') }) @() {
         param($a, $ctx)
         $map = @{ install = 'Show-InstallAppsMenu'; uninstall = 'Show-UninstallAppsMenu'; update = 'Invoke-WingetUpgradeAll'; force_pending = 'Invoke-ForcePending'; scripts = 'Show-ScriptsMenu'; run_scripts = 'Show-RunScriptsMenu'; run_ps1 = 'Show-RunPs1Menu'
                   management = 'Show-CatalogDataMenu'; packs = 'Show-PackManagementMenu'; json = 'Show-DataTransferMenu'; categories = 'Show-CategoryMenu'; wol = 'Show-WolMenu'; wol_scan = 'Invoke-WolNetworkScan'; wol_manage = 'Show-WolManageMenu'
-                  local_http = 'Show-HttpServerMenu'; services = 'Show-ServicesMenu'; data = 'Show-DataSyncMenu'; catalog = 'Show-CatalogDataMenu'; certs = 'Show-PinnedCertsMenu'; netagent = 'Show-NetAgentMenu'; settings = 'Show-SettingsMenu'; sync = 'Show-SyncMenu' }
+                  local_http = 'Show-HttpServerMenu'; services = 'Show-ServicesMenu'; data = 'Show-DataSyncMenu'; catalog = 'Show-CatalogDataMenu'; certs = 'Show-PinnedCertsMenu'; netagent = 'Show-NetAgentMenu'; remote = 'Show-FleetMenu'; settings = 'Show-SettingsMenu'; sync = 'Show-SyncMenu' }
         $fn = $null
         if ($a.menu) { $fn = $map[[string]$a.menu] }
         elseif ($a.function -and ([string]$a.function) -match '^(Show-\w+Menu|Invoke-(ForcePending|WingetUpgradeAll|WolNetworkScan|CatalogSync|ScriptsImport|WolImport))$') { $fn = [string]$a.function }
@@ -15300,21 +15879,48 @@ function AI-BuildActionsExtra {
         if (-not (@(Get-ItbTasks) | Where-Object { $_.Name -eq $n })) { return @{ Error = "There is no task '$n'." } }
         return @{ Ctx = @{ Name = $n }; Lines = @("DELETE scheduled task: $n") }
     }
-    AI-Def 'deploy_apps' 'install' 'danger' 'Installs or uninstalls catalog apps on OTHER PCs over WinRM (PowerShell remoting). Needs remoting enabled on the targets and an admin account there.' ([ordered]@{
-        names = (AI-PA 'Catalog app names'); computers = (AI-PS 'Computer names or IPs, separated by commas or spaces')
-        verb = (AI-PE 'Install or Uninstall' @('Install', 'Uninstall')); other_credentials = (AI-PB 'true to ask for another user / password')
-    }) @('names', 'computers') {
+    AI-Def 'discover_pcs' 'services' 'safe' 'Finds the PCs of the network that run ITToolBox in agent mode (UDP discovery, 3 s; broadcasts do not cross routers, so give other subnets in extra) and lists the known PCs. Use it before deploy_apps to get the computer names.' ([ordered]@{
+        extra = (AI-PS 'Other subnets / IPs to probe, e.g. 10.0.5.0/24 (optional)'); group = (AI-PS 'Agent group name (optional)'); known_only = (AI-PB 'true = do not search, only list the known PCs')
+    }) @() {
+        param($a, $ctx)
+        $found = @()
+        if (-not $a.known_only) { $found = @(Find-ItbPcs -Group ([string]$a.group) -Extra @([string]$a.extra)) }
+        $known = @(Get-FleetPcs)
+        if ($known.Count -eq 0) { return 'No PCs found or known. They must run ITToolBox in agent mode (menu Remote PCs > This PC: agent mode) on the same LAN, or give the subnet in extra.' }
+        $fn = @($found | ForEach-Object { $_.Name })
+        $l = @($known | ForEach-Object { "$($_.Name) | $($_.Ip) | v$($_.Version) | WinRM $(if ($_.WinRM) { 'on' } else { 'off/unknown' }) | seen $($_.LastSeen)$(if ($fn -contains $_.Name) { ' | ANSWERS NOW' })" })
+        AI-Show $l 'White'; return (("{0} PC(s) answered now, {1} known:`n" -f $found.Count, $known.Count) + ($l -join "`n"))
+    }
+    AI-Def 'agent_mode' 'services' 'danger' 'Prepares THIS PC to receive orders from another ITToolBox (enable: WinRM + firewall limited to allow_from + SYSTEM startup task that answers discovery) or turns it off (disable). Needs Administrator.' ([ordered]@{
+        operation = (AI-PE 'Operation' @('enable', 'disable')); allow_from = (AI-PS 'Who may connect: LocalSubnet (default), Any, or IPs / CIDRs'); group = (AI-PS 'Group name (optional)')
+        workgroup = (AI-PB 'true if this PC is NOT in a domain and is managed with a local admin account'); disable_remoting = (AI-PB 'disable: also turn WinRM off')
+    }) @('operation') {
+        param($a, $ctx)
+        if ($ctx.Op -eq 'enable') { $r = @(Enable-ItbAgent -Group $ctx.Group -AllowFrom $ctx.Allow -Workgroup:$ctx.Wg) } else { $r = @(Disable-ItbAgent -DisableRemoting:$ctx.Dr) }
+        $bad = @($r | Where-Object { -not $_.Ok })
+        return "Agent mode $($ctx.Op): $(@($r).Count - $bad.Count) of $(@($r).Count) steps OK." + $(if ($bad.Count) { "`nFailed: " + (($bad | ForEach-Object { "$($_.Step) ($($_.Detail))" }) -join '; ') } else { '' })
+    } {
+        param($a)
+        $op = if ([string]$a.operation -eq 'disable') { 'disable' } else { 'enable' }
+        $al = if ($a.allow_from) { [string]$a.allow_from } else { 'LocalSubnet' }
+        return @{ Ctx = @{ Op = $op; Allow = $al; Group = [string]$a.group; Wg = [bool]$a.workgroup; Dr = [bool]$a.disable_remoting }; Risk = 'danger'; Lines = @("AGENT MODE $($op.ToUpper()) on THIS PC" + $(if ($op -eq 'enable') { " (allowed from: $al)" } else { '' })) }
+    }
+    AI-Def 'deploy_apps' 'install' 'danger' 'Installs or uninstalls catalog apps on OTHER PCs over WinRM (PowerShell remoting), or updates everything there (verb UpdateAll, names may be empty). Needs remoting enabled on the targets (agent mode) and an admin account there. Use discover_pcs to get the computer names.' ([ordered]@{
+        names = (AI-PA 'Catalog app names (empty for UpdateAll)'); computers = (AI-PS 'Computer names or IPs, separated by commas or spaces')
+        verb = (AI-PE 'Install, Uninstall or UpdateAll (winget upgrade --all)' @('Install', 'Uninstall', 'UpdateAll')); other_credentials = (AI-PB 'true to ask for another user / password')
+    }) @('computers') {
         param($a, $ctx)
         $rows = @(Invoke-RemoteDeploy -Computers $ctx.Pcs -Apps $ctx.Apps -Verb $ctx.Verb -AskCredential:([bool]$a.other_credentials))
         $l = @($rows | ForEach-Object { "$($_.Computer) | $($_.Name) | $(Get-ExitResult $_.Code)$(if ($null -ne $_.Code) { ' (code ' + $_.Code + ')' }) $($_.Detail)" })
         return "REAL result per PC (do not invent causes):`n" + ($l -join "`n")
     } {
         param($a)
-        $r = AI-ResolveApps $a.names
+        $verb = if ([string]$a.verb -eq 'Uninstall') { 'Uninstall' } elseif ([string]$a.verb -match '^(?i)update') { 'UpgradeAll' } else { 'Install' }
+        $r = if ($verb -eq 'UpgradeAll') { @{ Problems = @(); Apps = @() } } else { AI-ResolveApps $a.names }
         if ($r.Problems.Count -gt 0) { return @{ Error = ($r.Problems -join ' ') } }
+        if ($verb -ne 'UpgradeAll' -and @($r.Apps).Count -eq 0) { return @{ Error = 'Give the app names.' } }
         $pcs = @(ConvertTo-ComputerList ([string]$a.computers))
         if ($pcs.Count -eq 0) { return @{ Error = 'No valid computer names.' } }
-        $verb = if ([string]$a.verb -eq 'Uninstall') { 'Uninstall' } else { 'Install' }
         return @{ Ctx = @{ Apps = @($r.Apps); Pcs = $pcs; Verb = $verb }; Risk = 'danger'; Lines = @("REMOTE $($verb.ToUpper()) on $($pcs.Count) PC(s): $($pcs -join ', ')") + @($r.Apps | ForEach-Object { "   $($_.Name) [$($_.Type)]" }) }
     }
 
@@ -16221,7 +16827,7 @@ function AI-SelectTools([string]$UserText) {
         @{ re = 'actualiz|upgrade|update|forzad|force'; add = @('pending_upgrades', 'upgrade_all', 'upgrade_apps') },
         @{ re = 'instal|descarg|pon(er|me)|quiero|necesito|winget|busca|desinstal|quita|elimin|borra|remove|uninstall|install|download|need|want|search|find|delete|get'; add = @('install_apps', 'uninstall_apps', 'install_category', 'search_winget', 'pending_upgrades', 'upgrade_all', 'upgrade_apps', 'add_app', 'run_script_source') },
         @{ re = 'pack|lista|grupo|conjunto'; add = @('install_pack', 'uninstall_pack', 'create_pack', 'add_to_pack', 'remove_from_pack', 'delete_pack', 'rename_pack', 'export_data', 'import_data') },
-        @{ re = 'histor|registro|log\b|inventar|inventory|versi[oo]n|programad|schedul|tarea|task|remot|otros (pc|equipos)|other pcs|equipos|winrm|deploy|desplieg|nocturn|nightly'; add = @('show_history', 'inventory_report', 'list_scheduled_tasks', 'schedule_task', 'delete_scheduled_task', 'deploy_apps') },
+        @{ re = 'histor|registro|log\b|inventar|inventory|versi[oo]n|programad|schedul|tarea|task|remot|otros (pc|equipos)|other pcs|equipos|winrm|deploy|desplieg|nocturn|nightly|agente|agent|orquest|descubr|discover|fleet|flota'; add = @('show_history', 'inventory_report', 'list_scheduled_tasks', 'schedule_task', 'delete_scheduled_task', 'deploy_apps', 'discover_pcs', 'agent_mode') },
         @{ re = 'cat[a]?logo|categor|a[nn]ad|agreg|edit|cambi|modific|renombr|mueve|mover|borra|elimin|url|exe|msi|requisito|prerequisito|argumento|par[a]?metro|depend|reset|vaciar|catalog|add|change|modify|rename|move|delete|requirement|prereq|argument|param|empty'; add = @('add_app', 'search_winget', 'edit_app', 'delete_apps', 'move_apps', 'rename_category', 'delete_category', 'reset_database') },
         @{ re = 'export|import|json|copia|backup|sincron|sync|base de datos|archivo|fichero|espejo|fusion|merge|database|file|mirror'; add = @('export_data', 'import_data', 'sync_catalog', 'get_sync_settings', 'set_sync_settings') },
         @{ re = 'wol|wake|enciende|despierta|arranca|lan|mac|dispositivo|device|turn on|power on'; add = @('list_wol', 'wake_devices', 'add_wol_device', 'edit_wol_device', 'delete_wol_devices', 'edit_wol_pack', 'export_data', 'import_data') },
@@ -18156,6 +18762,7 @@ function Show-MainMenu {
         Write-Host "   [5] PowerShell scripts  (library | run from URL / file / paste)" -ForegroundColor Yellow
         Write-Host "   [6] Wake on LAN  ($(@($script:WolDevices).Count) device(s), $(@($script:WolPacks).Count) pack(s))" -ForegroundColor Yellow
         Write-Host "   [7] NetAgent  (AI network agent)" -ForegroundColor Yellow
+        Write-Host "   [R] Remote PCs  (find PCs running ITToolBox | deploy | agent mode on this PC)" -ForegroundColor Yellow
         Write-Host " SYSTEM" -ForegroundColor DarkGray
         Write-Host "   [8] Data and sync  (remote sync | export / import | sync at startup | reset)" -ForegroundColor Cyan
         Write-Host "   [9] Background services  (HTTP file server)" -ForegroundColor DarkCyan
@@ -18163,7 +18770,7 @@ function Show-MainMenu {
         Write-Host " INTERFACES" -ForegroundColor DarkGray
         Write-Host "   [A] AI mode  (natural language | Ollama / LM Studio / network)" -ForegroundColor Cyan
         Write-Host "   [W] Web interface  (browser: the whole program in one modern screen)" -ForegroundColor Green
-        Show-PageFooter "[1-9 / S / A / W] Choose`n[Q] Quit"
+        Show-PageFooter "[1-9 / R / S / A / W] Choose`n[Q] Quit"
 
         switch ((Read-Host).Trim().ToUpper()) {
             "1" { Show-InstallAppsMenu }
@@ -18173,6 +18780,7 @@ function Show-MainMenu {
             "5" { Show-ScriptsMenu }
             "6" { Show-WolMenu }
             "7" { Show-NetAgentMenu }
+            "R" { Show-FleetMenu }
             "8" { Show-DataSyncMenu }
             "9" { Show-ServicesMenu }
             "S" { Show-SettingsMenu }
@@ -18214,7 +18822,7 @@ function Show-MainMenu {
 # Pure ASCII, PS 5.1 and 7+. Internal prefix: functions UI-*, variables $script:UI_*.
 # ============================================================================
 
-$script:UI_Version    = '1.7.0'
+$script:UI_Version    = '1.8.0'
 $script:UI_Sync       = $null       # synchronized hashtable shared with the listener runspace
 $script:UI_Job        = $null       # task running on the main thread
 $script:UI_JobActive  = $false      # prompts / screen clears / output are bridged to the browser
@@ -18383,7 +18991,7 @@ function UI-StopTree {
 $script:UI_Menus = @(
     @('Show-InstallAppsMenu', 'Software'), @('Show-UninstallAppsMenu', 'Software'), @('Invoke-WingetUpgradeAll', 'Software'), @('Show-CatalogDataMenu', 'Software'),
     @('Show-CategoryMenu', 'Software'), @('Show-PackManagementMenu', 'Software'),
-    @('Show-NetAgentMenu', 'Tools'), @('Show-WolMenu', 'Tools'), @('Show-ScriptsMenu', 'Tools'), @('Show-AIMenu', 'Tools'),
+    @('Show-NetAgentMenu', 'Tools'), @('Show-FleetMenu', 'Tools'), @('Show-FleetAgentMenu', 'Tools'), @('Show-WolMenu', 'Tools'), @('Show-ScriptsMenu', 'Tools'), @('Show-AIMenu', 'Tools'),
     @('AI-ManageProviders', 'Tools'), @('AI-Start', 'Tools'), @('Invoke-NetAgent', 'Tools'),
     @('Show-DataSyncMenu', 'System'), @('Show-SyncMenu', 'System'), @('Show-DataTransferMenu', 'System'), @('Show-ServicesMenu', 'System'), @('Show-HttpServerMenu', 'System'),
     @('Show-SettingsMenu', 'System'), @('Show-LanguageMenu', 'System'), @('Show-StartupSyncSettings', 'System'), @('Show-PinnedCertsMenu', 'System')
@@ -18928,13 +19536,56 @@ function UI-BuildOps {
     }
     UI-Op 'tasks.delete' $false $true 'Delete scheduled task' { param($a) Unregister-ItbTask (UI-Str $a.name 80); Show-Message 'Deleted.' 'Success'; UI-Result 'ok' }
     UI-Op 'tasks.run' $false $false 'Run scheduled task' { param($a) Start-ItbTask (UI-Str $a.name 80); Show-Message 'Started in the background.' 'Success'; UI-Result 'ok' }
+    UI-Op 'fleet.list' $false $false 'Remote PCs' {
+        param($a)
+        $o = @{ pcs = @(Get-FleetPcs | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; Target = "$($_.Target)"; Ip = "$($_.Ip)"; Version = "$($_.Version)"; OS = "$($_.OS)"; WinRM = [bool]$_.WinRM; Group = "$($_.Group)"; LastSeen = "$($_.LastSeen)"; Manual = [bool]$_.Manual } }); guide = @(Get-FleetGuideLines) }
+        if ($a.agent -ne $false) { $o.agent = Get-ItbAgentStatus }
+        UI-Result $o
+    }
+    UI-Op 'fleet.discover' $false $true 'Discover PCs' {
+        param($a)
+        $f = @(Find-ItbPcs -Group (UI-Str $a.group 64) -Extra @((UI-Str $a.extra 500)) -Seconds 3)
+        UI-Result @{ found = @($f | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; Ip = "$($_.Ip)"; Version = "$($_.Version)" } }) }
+    }
+    UI-Op 'fleet.add' $false $true 'Add PCs' {
+        param($a)
+        $n = 0; foreach ($x in @(ConvertTo-ComputerList (UI-Str $a.names 2000))) { Add-FleetPc $x; $n++ }
+        if ($n -eq 0) { throw 'No valid computer names.' }
+        UI-Result $n
+    }
+    UI-Op 'fleet.forget' $false $true 'Remove PCs' { param($a) Remove-FleetPc -Names @(UI-Arr $a.names | ForEach-Object { "$_" }); UI-Result 'ok' }
+    UI-Op 'fleet.test' $true $false 'Test connection' {
+        param($a)
+        $pcs = @(foreach ($n in (UI-Arr $a.names)) { $x = "$n".Trim(); if ($x -match '^[A-Za-z0-9][A-Za-z0-9\.\-]{0,252}$') { $x } })
+        if ($pcs.Count -eq 0) { throw 'No PC selected.' }
+        Show-PageTitle 'TEST CONNECTION (WinRM)'
+        Initialize-FleetClient -Targets $pcs
+        $rows = @(foreach ($p in $pcs) {
+            $r = Test-FleetPc -Computer $p
+            if ($r.Ok) { Write-Host ("  [OK] {0}" -f $p) -ForegroundColor Green } else { Write-Host ("  [X]  {0}: {1}" -f $p, $r.Detail) -ForegroundColor Red; if ($r.Hint) { Write-Host ("       {0}" -f $r.Hint) -ForegroundColor Yellow } }
+            [ordered]@{ Computer = $p; Ok = $r.Ok; Detail = $r.Detail; Hint = $r.Hint }
+        })
+        UI-Result @{ rows = $rows }
+    }
+    UI-Op 'agent.enable' $true $true 'Agent mode ON' {
+        param($a)
+        Show-PageTitle 'PREPARE THIS PC TO RECEIVE ORDERS'
+        $log = @(Enable-ItbAgent -Group (UI-Str $a.group 64) -AllowFrom (UI-Str $a.allow 200) -Workgroup:([bool]$a.workgroup))
+        UI-Result @{ ok = (@($log | Where-Object { -not $_.Ok }).Count -eq 0); steps = @($log | ForEach-Object { [ordered]@{ Step = "$($_.Step)"; Ok = [bool]$_.Ok; Detail = "$($_.Detail)" } }) }
+    }
+    UI-Op 'agent.disable' $true $true 'Agent mode OFF' {
+        param($a)
+        Show-PageTitle 'AGENT MODE OFF'
+        $log = @(Disable-ItbAgent -DisableRemoting:([bool]$a.remoting))
+        UI-Result @{ ok = (@($log | Where-Object { -not $_.Ok }).Count -eq 0); steps = @($log | ForEach-Object { [ordered]@{ Step = "$($_.Step)"; Ok = [bool]$_.Ok; Detail = "$($_.Detail)" } }) }
+    }
     UI-Op 'remote.deploy' $true $false 'Remote deployment' {
         param($a)
+        $verb = switch (UI-Str $a.verb 12) { 'Uninstall' { 'Uninstall' } 'UpgradeAll' { 'UpgradeAll' } default { 'Install' } }
         $list = @(foreach ($i in (UI-Arr $a.ids)) { $x = UI-FindApp $i; if ($x) { $x } })
-        if ($list.Count -eq 0) { throw 'No app selected.' }
+        if ($list.Count -eq 0 -and $verb -ne 'UpgradeAll') { throw 'No app selected.' }
         $pcs = @(ConvertTo-ComputerList (UI-Str $a.computers 4000))
         if ($pcs.Count -eq 0) { throw 'No valid computer names.' }
-        $verb = if ((UI-Str $a.verb 10) -eq 'Uninstall') { 'Uninstall' } else { 'Install' }
         Show-PageTitle ("REMOTE {0}: {1} APP(S) ON {2} PC(S)" -f $verb.ToUpper(), $list.Count, $pcs.Count)
         $rows = @(Invoke-RemoteDeploy -Computers $pcs -Apps $list -Verb $verb -AskCredential:([bool]$a.altcred))
         UI-Result @{ rows = @($rows | ForEach-Object { [ordered]@{ Computer = "$($_.Computer)"; Name = "$($_.Name)"; Result = (Get-ExitResult $_.Code); Code = "$($_.Code)"; Detail = "$($_.Detail)" } }) }
@@ -19644,6 +20295,7 @@ function UI-OpRes {
         '^(sync\.(setDefault|resetDefault|unpin|startupSave)|ai\.prov\.(save|remove|activate)|ai\.startupMode|lang\.set|ui\.saveServer)$' { return @('cfg') }
         '^netagent\.llm$' { return @('netagent') }
         '^remote\.deploy$' { return @('remote') }
+        '^(fleet|agent)\.' { return @('fleet') }
         '^tasks\.(save|delete|run)$' { return @('tasks') }
         '^inventory\.run$' { return @('inventory') }
         '^http\.(start|stop|kill|config|setDefault)$' { return @('http') }
@@ -20679,6 +21331,16 @@ var ES = {
   'Add app': 'A\u00f1adir app', 'Search winget': 'Buscar en winget', 'Manual (URL / script)': 'Manual (URL / script)', 'Edit app': 'Editar app', 'New app': 'Nueva app',
   'Move to category': 'Mover a categor\u00eda', 'Delete selected': 'Eliminar seleccionadas', 'ID / URL': 'ID / URL', 'Installer template': 'Plantilla del instalador', 'Verify ID': 'Verificar ID',
   'Prerequisite type': 'Tipo de prerrequisito', 'Prerequisite ID / URL': 'ID / URL del prerrequisito', 'Prerequisite parameters': 'Par\u00e1metros del prerrequisito', 'What the app does or what it is for': 'Qu\u00e9 hace la app o para qu\u00e9 sirve', 'Prerequisite SHA-256': 'SHA-256 del prerrequisito', 'optional - Download prerequisite only': 'opcional - solo prerrequisito Download', 'Installer SHA-256': 'SHA-256 del instalador', 'optional - the installer only runs if it matches': 'opcional - el instalador solo se ejecuta si coincide', 'Compute': 'Calcular', 'Uninstall match': 'Coincidencia para desinstalar', 'exact name in Apps and Features (* ? allowed) or MSI {ProductCode}': 'nombre exacto en Aplicaciones (* ? permitidos) o {ProductCode} MSI', 'On other PCs': 'En otros PCs', 'Inventory report': 'Informe de inventario', 'History': 'Historial', 'Inventory': 'Inventario', 'Filter (app, action, result, PC, date)': 'Filtrar (app, accion, resultado, PC, fecha)', 'Export CSV': 'Exportar CSV', 'Date': 'Fecha', 'Action': 'Acci\u00f3n', 'Result': 'Resultado', 'Source': 'Origen', 'Detail': 'Detalle', 'No entries yet.': 'A\u00fan no hay entradas.', 'Installs, uninstalls and updates are recorded here.': 'Aqu\u00ed se registran instalaciones, desinstalaciones y actualizaciones.', 'Exported': 'Exportado', 'Delete the whole history?': '\u00bfBorrar todo el historial?', 'Run inventory': 'Hacer inventario', 'Open HTML': 'Abrir HTML', 'Open CSV': 'Abrir CSV', 'Installed and available version of every catalog app.': 'Versi\u00f3n instalada y disponible de cada app del cat\u00e1logo.', 'The report is saved as CSV and HTML in the reports folder.': 'El informe se guarda en CSV y HTML en la carpeta reports.', 'with updates': 'con actualizaciones', 'Installed': 'Instalada', 'Version': 'Versi\u00f3n', 'update available': 'actualizaci\u00f3n disponible', 'Scheduled tasks': 'Tareas programadas', 'Windows Task Scheduler: runs ITToolBox hidden with -RunTask, as you, elevated, while you are logged on.': 'Programador de tareas de Windows: ejecuta ITToolBox oculto con -RunTask, como t\u00fa, elevado, mientras tengas la sesi\u00f3n iniciada.', 'Next run': 'Pr\u00f3xima', 'Last run': '\u00daltima', 'Run now': 'Ejecutar ahora', 'No ITToolBox tasks yet.': 'A\u00fan no hay tareas de ITToolBox.', 'New task': 'Nueva tarea', 'Task': 'Tarea', 'Frequency': 'Frecuencia', 'Daily': 'Diaria', 'Weekly': 'Semanal', 'Day (weekly)': 'D\u00eda (semanal)', 'Time': 'Hora', 'Monday': 'Lunes', 'Tuesday': 'Martes', 'Wednesday': 'Mi\u00e9rcoles', 'Thursday': 'Jueves', 'Friday': 'Viernes', 'Saturday': 'S\u00e1bado', 'Sunday': 'Domingo', 'Started in the background.': 'Iniciada en segundo plano.', 'Install on other PCs (WinRM):': 'Instalar en otros PCs (WinRM):', 'Uninstall on other PCs (WinRM):': 'Desinstalar en otros PCs (WinRM):', 'Computers': 'Equipos', 'Use other credentials (asked in the next step)': 'Usar otras credenciales (se piden en el siguiente paso)', 'Needs PowerShell remoting on the targets, an admin account there and winget for Winget / Store apps. Downloads run on each PC with the SHA-256 check.': 'Requiere PowerShell remoting en los destinos, una cuenta de administrador all\u00ed y winget para apps Winget / Store. Las descargas se ejecutan en cada PC con la comprobaci\u00f3n SHA-256.', 'Install on other PCs': 'Instalar en otros PCs', 'Uninstall on other PCs': 'Desinstalar en otros PCs', 'Update all apps (winget upgrade --all)': 'Actualizar todas las apps (winget upgrade --all)', 'Catalog sync from the default source (safe changes only, https)': 'Sincronizar el cat\u00e1logo desde el origen por defecto (solo cambios seguros, https)', 'Inventory report (CSV + HTML)': 'Informe de inventario (CSV + HTML)', 'latest release': '\u00faltima versi\u00f3n publicada', 'Check it against the vendor published hash if there is one.': 'Comprueba que coincide con el hash publicado por el fabricante, si lo hay.',
+  'Remote PCs': 'PCs remotos', 'Find the PCs that run ITToolBox and send them orders (WinRM).': 'Encuentra los PCs que ejecutan ITToolBox y env\u00eda-les \u00f3rdenes (WinRM).', 'Add PC': 'A\u00f1adir PC', 'Discover': 'Descubrir', 'answers': 'responde', 'manual': 'manual', 'not seen': 'no visto',
+  'WinRM off': 'WinRM apagado', 'Last seen': '\u00daltima vez', 'Install apps': 'Instalar apps', 'Uninstall apps': 'Desinstalar apps', 'Update all apps': 'Actualizar todas las apps', 'Test connection': 'Probar conexi\u00f3n', 'Remove from list': 'Quitar de la lista',
+  'No PCs yet': 'A\u00fan no hay PCs', 'Run Discover (the PCs need agent mode ON) or add PCs by name / IP.': 'Pulsa Descubrir (los PCs necesitan el modo agente activado) o a\u00f1ade PCs por nombre / IP.', 'This PC: agent mode': 'Este PC: modo agente',
+  'Prepare this PC so another ITToolBox can find it and send it orders. Needs Administrator.': 'Prepara este PC para que otro ITToolBox lo encuentre y le env\u00ede \u00f3rdenes. Requiere Administrador.', 'Startup task': 'Tarea de inicio', 'Firewall (discovery)': 'Firewall (descubrimiento)',
+  'Answers discovery': 'Responde al descubrimiento', 'Allowed from': 'Permitido desde', 'Group': 'Grupo', 'Script copy': 'Copia del script', 'Prepare this PC': 'Preparar este PC', 'Turn off': 'Apagar', 'How it works': 'C\u00f3mo funciona',
+  'Other subnets / IPs (optional)': 'Otras subredes / IPs (opcional)', 'Group (optional)': 'Grupo (opcional)', 'Broadcasts do not cross routers: type the other subnets. The PCs must have agent mode ON.': 'Los broadcast no cruzan routers: escribe las otras subredes. Los PCs deben tener el modo agente activado.',
+  'Searching...': 'Buscando...', 'PC(s) found': 'PC(s) encontrados', 'Known PCs': 'PCs conocidos', 'Tip: the Remote PCs page finds the PCs that run ITToolBox and fills this list.': 'Consejo: la p\u00e1gina PCs remotos encuentra los PCs con ITToolBox y rellena esta lista.',
+  'Select the apps, then use "On other PCs"': 'Elige las apps y usa "En otros PCs"', 'Update': 'Actualizar', 'Prepare': 'Preparar', 'Who may connect': 'Qui\u00e9n puede conectar', 'This PC is NOT in a domain and is managed with a local administrator account': 'Este PC NO est\u00e1 en un dominio y se gestiona con una cuenta de administrador local',
+  'Enables WinRM, limits the firewall to the scope above, keeps a copy of the script and registers a hidden startup task (SYSTEM).': 'Activa WinRM, limita el firewall al \u00e1mbito indicado, guarda una copia del script y registra una tarea de inicio oculta (SYSTEM).',
+  'Removes the startup task, the discovery firewall rule and the agent folder.': 'Elimina la tarea de inicio, la regla de firewall de descubrimiento y la carpeta del agente.', 'Also turn WinRM off': 'Apagar tambi\u00e9n WinRM',
   'Results': 'Resultados', 'Type a search term': 'Escribe un t\u00e9rmino de b\u00fasqueda', 'Pick': 'Elegir', 'Source': 'Origen',
   'New name': 'Nuevo nombre', 'Delete category': 'Eliminar categor\u00eda', 'Move its apps to': 'Mover sus apps a', 'Delete its apps too': 'Eliminar tambi\u00e9n sus apps',
   'New pack': 'Nuevo pack', 'Pack name': 'Nombre del pack', 'Edit apps': 'Editar apps', 'Export': 'Exportar', 'Import': 'Importar', 'In the pack': 'En el pack', 'Catalog apps': 'Apps del cat\u00e1logo',
@@ -20801,7 +21463,7 @@ var DEF_CFG = { theme: 'system', accent: 'teal', density: 'comfortable', font: 1
   wolRefresh: 10, termKeep: false, termTs: false, termView: false, termFont: 12.5, lang: 'auto', view: 'grid', showActions: false };
 var ACCENTS = { teal: ['#14b8a6', '#0d9488'], blue: ['#3b82f6', '#2563eb'], violet: ['#8b5cf6', '#7c3aed'], amber: ['#f59e0b', '#d97706'], rose: ['#f43f5e', '#e11d48'], green: ['#22c55e', '#16a34a'], slate: ['#64748b', '#475569'] };
 var S = { state: null, seq: -1, page: '', cfg: Object.assign({}, DEF_CFG), installed: null, upgrades: null, wolLive: {}, chat: [], hist: [], busy: false, stopped: false,
-  sel: { install: {}, uninst: {}, catalog: {}, upg: {}, wol: {}, scripts: {} }, f: { q: '', cat: '', type: '', inst: '', uq: '', ucat: '', utype: '', uinst: 'yes', utab: 'apps', tab: 'apps', ctab: 'apps', dtab: 'sync', cq: '', ccat: '', sq: '', aq: '', act: '' },
+  sel: { install: {}, uninst: {}, catalog: {}, upg: {}, wol: {}, scripts: {}, fleet: {} }, f: { q: '', cat: '', type: '', inst: '', uq: '', ucat: '', utype: '', uinst: 'yes', utab: 'apps', tab: 'apps', ctab: 'apps', dtab: 'sync', cq: '', ccat: '', sq: '', aq: '', act: '' },
   online: true };
 function loadCfg() { try { var j = JSON.parse(localStorage.getItem('itb.ui') || 'null'); if (j && typeof j === 'object') { S.cfg = Object.assign({}, DEF_CFG, j); } } catch (e) { } }
 var pushCfg = debounce(function () { quiet('ui.saveConfig', { cfg: S.cfg }); }, 800);
@@ -21214,6 +21876,7 @@ var NAV = [
   { sec: 'Tools' }, { id: 'scripts', ic: 'code', l: 'Scripts', cm: 'Show-ScriptsMenu', cnt: function (s) { return arr(s.scripts).length; } },
   { id: 'wol', ic: 'power', l: 'Wake on LAN', cm: 'Show-WolMenu', cnt: function (s) { return arr(s.wol && s.wol.devices).length; } },
   { id: 'netagent', ic: 'wifi', l: 'NetAgent', cm: 'Show-NetAgentMenu' },
+  { id: 'remote', ic: 'server', l: 'Remote PCs', cm: 'Show-FleetMenu', cnt: function (s) { return fleetPcs().length; } },
   { id: 'actions', ic: 'zap', l: 'Actions', hidden: function () { return !S.cfg.showActions; }, cnt: function (s) { return arr(s.actions).length; } },
   { sec: 'System' }, { id: 'data', ic: 'db', l: 'Data and sync', cm: function () { return { sync: 'Show-SyncMenu', xfer: 'Show-DataTransferMenu', startup: 'Show-StartupSyncSettings', certs: 'Show-PinnedCertsMenu' }[S.f.dtab]; } },
   { id: 'services', ic: 'server', l: 'Services', cm: 'Show-ServicesMenu' }, { id: 'settings', ic: 'gear', l: 'Settings', cm: 'Show-SettingsMenu' },
@@ -22137,12 +22800,89 @@ A.remoteSel = function (el) {
   var verb = el.getAttribute('data-v') || 'Install', l = selectedApps();
   if (!l.length) { return; }
   var body = '<p>' + esc(verb === 'Install' ? t('Install on other PCs (WinRM):') : t('Uninstall on other PCs (WinRM):')) + '</p>' + appListHtml(l) +
-    '<label class="f mt">' + esc(t('Computers')) + '<textarea class="in mono" name="pcs" rows="3" placeholder="PC01, PC02 192.168.1.20 ..." autofocus></textarea></label>' +
+    '<label class="f mt">' + esc(t('Computers')) + '<textarea class="in mono" name="pcs" rows="3" placeholder="PC01, PC02 192.168.1.20 ..." autofocus>' + esc((S.fleetPrefill || []).join(' ')) + '</textarea></label>' +
+    (fleetPcs().length ? '<div class="row mt"><span class="muted small">' + esc(t('Known PCs')) + ':</span>' + fleetPcs().map(function (p) { return btn(p.Name, 'pcAdd', { sm: 1, data: 'data-n="' + esc(p.Target || p.Name) + '"' }); }).join('') + '</div>' : '<div class="muted small mt">' + esc(t('Tip: the Remote PCs page finds the PCs that run ITToolBox and fills this list.')) + '</div>') +
     '<label class="row mt" style="cursor:pointer"><input type="checkbox" class="chk" name="alt"><span>' + esc(t('Use other credentials (asked in the next step)')) + '</span></label>' +
     '<div class="note mt">' + esc(t('Needs PowerShell remoting on the targets, an admin account there and winget for Winget / Store apps. Downloads run on each PC with the SHA-256 check.')) + '</div>';
   formBox({ title: verb === 'Install' ? t('Install on other PCs') : t('Uninstall on other PCs'), wide: true, danger: verb !== 'Install', ok: verb === 'Install' ? t('Install') : t('Uninstall'), body: body,
     check: function (v) { return v.pcs.trim() ? '' : t('Computers') + ': ' + t('Required'); } }).then(function (v) {
     if (v) { job('remote.deploy', { ids: l.map(function (a) { return a.ID; }), computers: v.pcs, verb: verb, altcred: !!v.alt }, (verb === 'Install' ? t('Install on other PCs') : t('Uninstall on other PCs')), { keepOpen: true }); }
+  });
+};
+
+/* ------------------------------------------------------------ remote PCs --- */
+function fleetPcs() { return S.fleet ? arr(S.fleet.pcs) : []; }
+function fleetTargets() { var sel = selKeys('fleet'); return fleetPcs().filter(function (p) { return sel.indexOf(p.Name) >= 0; }).map(function (p) { return p.Target || p.Name; }); }
+function fleetYn(b) { return b ? '<span class="badge ok">OK</span>' : '<span class="badge">NO</span>'; }
+PAGES.remote = {
+  render: function () {
+    var fl = S.fleet; if (!fl) { setTimeout(A.fleetLoad, 0); }
+    var pcs = fleetPcs(), ag = (fl && fl.agent) || null, n = selKeys('fleet').length, live = S.fleetLive || {};
+    var head = hdr(t('Remote PCs'), esc(t('Find the PCs that run ITToolBox and send them orders (WinRM).')),
+      btn(t('Add PC'), 'fleetAdd', { ic: 'plus' }) + btn(t('Discover'), 'fleetDiscover', { kind: 'pri', ic: 'wifi' }));
+    var rows = pcs.map(function (p) {
+      var on = !!S.sel.fleet[p.Name];
+      return '<tr class="' + (on ? 'sel' : '') + '"><td><input type="checkbox" class="chk" data-fs="' + esc(p.Name) + '" ' + (on ? 'checked' : '') + '></td><td>' +
+        (live[p.Name] ? '<span class="badge ok">' + esc(t('answers')) + '</span>' : '<span class="badge">' + esc(p.Manual ? t('manual') : t('not seen')) + '</span>') + '</td><td><b>' + esc(p.Name) + '</b></td><td class="mono small">' + esc(p.Ip || p.Target) + '</td><td class="small">' +
+        esc(p.Version || '-') + '</td><td>' + (p.Manual ? '-' : (p.WinRM ? '<span class="badge ok">WinRM</span>' : '<span class="badge">' + esc(t('WinRM off')) + '</span>')) + '</td><td class="small hide-m">' + esc(p.LastSeen || '-') + '</td></tr>';
+    }).join('');
+    var allOn = pcs.length && pcs.every(function (p) { return S.sel.fleet[p.Name]; });
+    var bulk = n ? '<div class="bulk"><b>' + n + ' ' + esc(t('selected')) + '</b><div class="sp"></div>' + btn(t('Install apps'), 'fleetApps', { kind: 'pri', ic: 'download', data: 'data-v="Install"' }) + btn(t('Uninstall apps'), 'fleetApps', { ic: 'trash', data: 'data-v="Uninstall"' }) +
+      btn(t('Update all apps'), 'fleetUpgrade', { ic: 'refresh' }) + btn(t('Test connection'), 'fleetTest', { ic: 'zap' }) + btn(t('Remove from list'), 'fleetForget', { kind: 'danger', ic: 'trash' }) + btn(t('Clear'), 'clearSel', { kind: 'ghost', data: 'data-k="fleet"' }) + '</div>' : '';
+    var list = pcs.length ? bulk + '<div class="wrap"><table class="tbl"><thead><tr><th style="width:36px"><input type="checkbox" class="chk" id="fleetAll" ' + (allOn ? 'checked' : '') + '></th><th>' + esc(t('Status')) + '</th><th>' + esc(t('Name')) + '</th><th>IP</th><th>' + esc(t('Version')) + '</th><th>WinRM</th><th class="hide-m">' + esc(t('Last seen')) + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>' :
+      emptyBox('server', t('No PCs yet'), fl ? t('Run Discover (the PCs need agent mode ON) or add PCs by name / IP.') : t('Working...'), btn(t('Discover'), 'fleetDiscover', { kind: 'pri', ic: 'wifi' }) + btn(t('Add PC'), 'fleetAdd', { ic: 'plus' }));
+    var card = '<div class="card mt"><h3>' + ico('power') + esc(t('This PC: agent mode')) + ' ' + (ag && ag.Running ? '<span class="badge ok">ON</span>' : '<span class="badge">OFF</span>') + '</h3><div class="sub">' + esc(t('Prepare this PC so another ITToolBox can find it and send it orders. Needs Administrator.')) + '</div>' +
+      (ag ? '<dl class="kv mb"><dt>' + esc(t('Startup task')) + '</dt><dd>' + esc(ag.Task) + '</dd><dt>WinRM</dt><dd>' + fleetYn(ag.WinRM) + '</dd><dt>' + esc(t('Firewall (discovery)')) + '</dt><dd>' + fleetYn(ag.Firewall) + '</dd><dt>' + esc(t('Answers discovery')) + '</dt><dd>' + fleetYn(ag.Listening) + '</dd><dt>' + esc(t('Allowed from')) + '</dt><dd class="mono small">' + esc(ag.AllowFrom) + '</dd>' +
+        (ag.Group ? '<dt>' + esc(t('Group')) + '</dt><dd>' + esc(ag.Group) + '</dd>' : '') + (ag.Version ? '<dt>' + esc(t('Script copy')) + '</dt><dd>v' + esc(ag.Version) + '</dd>' : '') + '</dl>' : '<div class="muted mb">' + esc(t('Working...')) + '</div>') +
+      '<div class="btns">' + btn(t('Prepare this PC'), 'agentOn', { kind: 'pri', ic: 'power' }) + btn(t('Turn off'), 'agentOff', { kind: 'danger', ic: 'trash' }) + btn(t('Refresh'), 'fleetLoad', { ic: 'refresh' }) + '</div></div>';
+    var guide = '<div class="card mt"><h3>' + ico('layers') + esc(t('How it works')) + '</h3><div class="mono small" style="white-space:pre-wrap">' + esc(fl ? arr(fl.guide).join('\n') : '') + '</div></div>';
+    return head + list + card + guide;
+  },
+  mount: function () {
+    $$('[data-fs]').forEach(function (c) { c.addEventListener('change', function () { S.sel.fleet[c.getAttribute('data-fs')] = c.checked; render(true); }); });
+    var all = $('#fleetAll'); if (all) { all.addEventListener('change', function () { S.sel.fleet = {}; if (all.checked) { fleetPcs().forEach(function (d) { S.sel.fleet[d.Name] = true; }); } render(true); }); }
+  }
+};
+A.fleetLoad = function () { quick('fleet.list', {}).then(function (r) { S.fleet = r || { pcs: [] }; if (S.page === 'remote') { render(true); } }); };
+A.fleetDiscover = function () {
+  formBox({ title: t('Discover'), ok: t('Discover'), body: '<div class="form"><label class="f">' + esc(t('Other subnets / IPs (optional)')) + '<input class="in mono" name="extra" placeholder="10.0.5.0/24 192.168.2.0/24" autofocus></label>' +
+    '<label class="f">' + esc(t('Group (optional)')) + '<input class="in" name="group"></label></div><div class="note mt">' + esc(t('Broadcasts do not cross routers: type the other subnets. The PCs must have agent mode ON.')) + '</div>', check: function () { return ''; } }).then(function (v) {
+    if (!v) { return; }
+    toast(t('Searching...'));
+    quick('fleet.discover', { extra: v.extra.trim(), group: v.group.trim() }).then(function (r) {
+      var f = arr(r && r.found); S.fleetLive = {}; f.forEach(function (p) { S.fleetLive[p.Name] = true; });
+      toast(f.length + ' ' + t('PC(s) found'), f.length ? '' : 'warn'); A.fleetLoad();
+    });
+  });
+};
+A.fleetAdd = function () {
+  formBox({ title: t('Add PC'), body: '<label class="f">' + esc(t('Computers')) + '<textarea class="in mono" name="names" rows="3" placeholder="PC01 192.168.1.20 ..." autofocus></textarea></label>', check: function (v) { return v.names.trim() ? '' : t('Computers') + ': ' + t('Required'); } }).then(function (v) {
+    if (v) { quick('fleet.add', { names: v.names }, t('Saved.')).then(A.fleetLoad); }
+  });
+};
+A.fleetForget = function () {
+  var l = selKeys('fleet'); if (!l.length) { return; }
+  confirmBox(t('Remove from list'), '<p>' + esc(l.join(', ')) + '</p>', { danger: true, ok: t('Remove from list') }).then(function (ok) { if (ok) { quick('fleet.forget', { names: l }, t('Deleted.')).then(function () { S.sel.fleet = {}; A.fleetLoad(); }); } });
+};
+A.fleetTest = function () { var l = fleetTargets(); if (l.length) { job('fleet.test', { names: l }, t('Test connection'), { keepOpen: true }); } };
+A.fleetApps = function (el) { S.fleetPrefill = fleetTargets(); toast(t('Select the apps, then use "On other PCs"')); go(el.getAttribute('data-v') === 'Uninstall' ? 'uninstall' : 'install'); };
+A.pcAdd = function (el) { var ta = document.querySelector('textarea[name="pcs"]'); if (ta) { ta.value = (ta.value.trim() + ' ' + el.getAttribute('data-n')).trim(); } };
+A.fleetUpgrade = function () {
+  var l = fleetTargets(); if (!l.length) { return; }
+  formBox({ title: t('Update all apps'), ok: t('Update'), danger: true, body: '<p>' + esc(l.join(', ')) + '</p><label class="row mt" style="cursor:pointer"><input type="checkbox" class="chk" name="alt"><span>' + esc(t('Use other credentials (asked in the next step)')) + '</span></label>', check: function () { return ''; } }).then(function (v) {
+    if (v) { job('remote.deploy', { ids: [], computers: l.join(' '), verb: 'UpgradeAll', altcred: !!v.alt }, t('Update all apps'), { keepOpen: true }); }
+  });
+};
+A.agentOn = function () {
+  formBox({ title: t('Prepare this PC'), ok: t('Prepare'), wide: true, body: '<div class="form"><label class="f">' + esc(t('Who may connect')) + '<input class="in mono" name="allow" value="LocalSubnet" placeholder="LocalSubnet | Any | 10.0.0.5,10.0.1.0/24"></label>' +
+    '<label class="f">' + esc(t('Group (optional)')) + '<input class="in" name="group"></label><label class="row mt" style="cursor:pointer"><input type="checkbox" class="chk" name="wg"><span>' + esc(t('This PC is NOT in a domain and is managed with a local administrator account')) + '</span></label></div>' +
+    '<div class="note mt">' + esc(t('Enables WinRM, limits the firewall to the scope above, keeps a copy of the script and registers a hidden startup task (SYSTEM).')) + '</div>', check: function (v) { return /^(LocalSubnet|Any|[0-9.\/,\s]+)$/i.test(v.allow.trim()) ? '' : t('Who may connect') + ': LocalSubnet | Any | IP / CIDR'; } }).then(function (v) {
+    if (v) { job('agent.enable', { allow: v.allow.trim(), group: v.group.trim(), workgroup: !!v.wg }, t('Prepare this PC'), { keepOpen: true }).then(A.fleetLoad); }
+  });
+};
+A.agentOff = function () {
+  formBox({ title: t('Turn off'), ok: t('Turn off'), danger: true, body: '<p>' + esc(t('Removes the startup task, the discovery firewall rule and the agent folder.')) + '</p><label class="row mt" style="cursor:pointer"><input type="checkbox" class="chk" name="dr"><span>' + esc(t('Also turn WinRM off')) + '</span></label>', check: function () { return ''; } }).then(function (v) {
+    if (v) { job('agent.disable', { remoting: !!v.dr }, t('Turn off'), { keepOpen: true }).then(A.fleetLoad); }
   });
 };
 
@@ -22443,7 +23183,7 @@ A.naTest = function () { job('netagent.selftest', {}, 'NetAgent - ' + t('Self-te
 var MENU_INFO = {
   'Show-InstallAppsMenu': ['download', 'Install applications'], 'Show-UninstallAppsMenu': ['trash', 'Uninstall applications'], 'Invoke-WingetUpgradeAll': ['refresh', 'Update everything (classic)'],
   'Show-CatalogDataMenu': ['layers', 'Catalog'], 'Show-DataSyncMenu': ['db', 'Data and sync'], 'Show-EditAppMenu': ['edit', 'Edit apps (classic)'], 'Show-CategoryMenu': ['tag', 'Category management'], 'Show-PackManagementMenu': ['box', 'Pack management'],
-  'Show-NetAgentMenu': ['wifi', 'NetAgent'], 'Show-WolMenu': ['power', 'Wake on LAN (classic)'], 'Show-ScriptsMenu': ['code', 'PowerShell scripts'],
+  'Show-NetAgentMenu': ['wifi', 'NetAgent'], 'Show-FleetMenu': ['server', 'Remote PCs'], 'Show-FleetAgentMenu': ['power', 'Agent mode (this PC)'], 'Show-WolMenu': ['power', 'Wake on LAN (classic)'], 'Show-ScriptsMenu': ['code', 'PowerShell scripts'],
   'Show-SyncMenu': ['globe', 'Remote catalog sync'], 'Show-DataTransferMenu': ['db', 'Export / import data'], 'Show-ServicesMenu': ['server', 'Background services'], 'Show-HttpServerMenu': ['server', 'HTTP file server'],
   'Show-SettingsMenu': ['gear', 'ITToolBox settings'], 'Show-LanguageMenu': ['globe', 'Language and translation'], 'Show-AIMenu': ['spark', 'AI assistant menu'], 'Show-StartupSyncSettings': ['clock', 'Startup sync settings'],
   'Show-PinnedCertsMenu': ['shield', 'Trusted certificates'], 'Invoke-NetAgent': ['wifi', 'NetAgent'], 'AI-ManageProviders': ['cpu', 'AI providers and models'], 'AI-Start': ['spark', 'AI chat (console)']
@@ -22467,7 +23207,7 @@ A.menuRun = function (el) { var id = el.getAttribute('data-id'); var inf = MENU_
 PAGES.settings = {
   render: function () {
     var c = S.cfg, ai = st().ai || {}, w = st().webui || {}, m = st().meta || {};
-    var pages = ['dashboard', 'ai', 'install', 'uninstall', 'updates', 'catalog', 'scripts', 'wol', 'netagent', 'data', 'services'];
+    var pages = ['dashboard', 'ai', 'install', 'uninstall', 'updates', 'catalog', 'scripts', 'wol', 'netagent', 'remote', 'data', 'services'];
     return hdr(t('Settings'), '', '') + '<div class="grid g2">' +
       '<div class="card"><h3>' + ico('eye') + esc(t('Appearance')) + '</h3><div class="sub">' + esc(t('Interface')) + '</div><div class="form">' +
       '<div class="row"><span style="width:150px">' + esc(t('Theme')) + '</span>' + seg('theme', [['system', t('System')], ['light', t('Light')], ['dark', t('Dark')]], c.theme) + '</div>' +
@@ -22650,6 +23390,21 @@ if ($rtIdx -ge 0) {
     try { AI-LoadState } catch { }
     $rtKind = if ($rtIdx + 1 -lt $rtArgs.Count) { $rtArgs[$rtIdx + 1] } else { '' }
     exit (Invoke-ItbRunTask -Kind $rtKind)
+}
+
+# -- Agent mode (Module 9c): -Agent (hidden responder, started by the SYSTEM task) |
+#    -EnableAgent [-Group x] [-AllowFrom LocalSubnet|Any|IPs] [-Workgroup] | -DisableAgent [-DisableRemoting]
+$agArgs = @($script:CliArgs | ForEach-Object { "$_" })
+$agLow = @($agArgs | ForEach-Object { $_.ToLowerInvariant() })
+if ($agLow -contains '-agent') { exit (Invoke-ItbAgentMain) }
+if ($agLow -contains '-enableagent' -or $agLow -contains '-disableagent') {
+    $agOpt = { param($n) $i = [array]::IndexOf($agLow, $n); if ($i -ge 0 -and $i + 1 -lt $agArgs.Count -and -not $agArgs[$i + 1].StartsWith('-')) { $agArgs[$i + 1] } else { '' } }
+    try {
+        Initialize-WolData; Initialize-Data
+        if ($agLow -contains '-enableagent') { $agRes = Enable-ItbAgent -Group (& $agOpt '-group') -AllowFrom (& $agOpt '-allowfrom') -Workgroup:($agLow -contains '-workgroup') }
+        else { $agRes = Disable-ItbAgent -DisableRemoting:($agLow -contains '-disableremoting') }
+        exit $(if (@($agRes | Where-Object { -not $_.Ok }).Count -eq 0) { 0 } else { 1 })
+    } catch { Write-Host $_.Exception.Message -ForegroundColor Red; exit 2 }
 }
 
 Show-Header

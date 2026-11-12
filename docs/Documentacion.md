@@ -1,6 +1,6 @@
-# ITToolBox v4.15.1 - Documentacion de producto y manual de usuario
+# ITToolBox v4.16.0 - Documentacion de producto y manual de usuario
 
-> Version documentada: **4.15.1** (script `claude/ITToolBox_v4.15.1.ps1`). Este documento se actualiza en cada version nueva.
+> Version documentada: **4.16.0** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
 
 ---
 
@@ -76,6 +76,12 @@ El script es ASCII puro.
 - **Inventario** (`[8]` > `I`, web Instalar > *Informe de inventario* o Datos y sync > *Inventario*, IA `inventory_report`): instalada o no, version instalada (`winget export --include-versions` o registro) y si hay actualizacion, de cada app del catalogo. Informe CSV + HTML en `%LOCALAPPDATA%\ITToolBox\reports`.
 - **Tareas programadas** (`[9]` > `T`, web Servicios > *Tareas programadas*, IA `schedule_task` / `list_scheduled_tasks` / `delete_scheduled_task`): *UpgradeAll* (winget upgrade --all), *Sync* (catalogo desde el origen por defecto, solo cambios seguros, https) o *Inventory*, diaria o semanal a una hora. Se crean en el Programador de tareas (`\ITToolBox\`) y ejecutan el script oculto con `-RunTask`, como tu usuario, elevado y con la sesion iniciada (no se guarda contrasena). Cada ejecucion deja un log (se guardan 30) y entradas en el historial.
 - **Despliegue remoto por WinRM** (Instalar / Desinstalar > `R`, web *En otros PCs*, IA `deploy_apps` con riesgo *danger*): instala o desinstala las apps elegidas en otros equipos en paralelo. Comprueba WinRM primero, admite otras credenciales, localiza winget en el destino aunque no este en el PATH, descarga y verifica SHA-256 en cada PC y resuelve las apps GitHub localmente. Resultado por PC y app, y entradas en el historial. Las apps *Script* no se despliegan en remoto.
+
+### 3.1d PCs remotos: modo agente y orquestador (4.16.0, menu `[R]`)
+Dos papeles dentro del mismo script. Las ordenes viajan por **WinRM** (PowerShell remoting, 5985) con una cuenta de administrador de Windows; ITToolBox anade la preparacion del equipo y el descubrimiento.
+- **Agente** (*Este PC: modo agente* > Preparar; web *PCs remotos* > *Preparar este PC*; IA `agent_mode`; sin interfaz: `ITToolBox.ps1 -EnableAgent [-Group x] [-AllowFrom LocalSubnet|Any|IPs/CIDRs] [-Workgroup]` y `-DisableAgent [-DisableRemoting]`): activa WinRM, limita el firewall de WinRM y de descubrimiento (UDP 47820) al ambito elegido (por defecto **tu subred**), copia el script a `%ProgramData%\ITToolBox\Agent` y registra una tarea **SYSTEM al arrancar** (`\ITToolBox-Agent\ITToolBox Agent`) que ejecuta `ITToolBox.ps1 -Agent`: un proceso oculto que **solo responde al descubrimiento** (nombre, version, SO, IPs, estado de WinRM; no ejecuta nada). Opciones: *grupo* (el orquestador debe usar el mismo) y *grupo de trabajo* (fija `LocalAccountTokenFilterPolicy=1` para administrar con un admin local). *Apagar* lo deja todo como estaba (WinRM opcional).
+- **Orquestador** (`[R]` Remote PCs; web *PCs remotos*; IA `discover_pcs`): **Descubrir** envia un broadcast por cada subred local (y a las subredes / IPs extra que escribas, p. ej. `10.0.5.0/24`, porque los broadcast no cruzan routers), lista los PCs que ejecutan ITToolBox y los guarda en `%LOCALAPPDATA%\ITToolBox\fleet\known.json`. Con los PCs marcados: **Instalar / Desinstalar apps**, **Actualizar todo** (`winget upgrade --all`), **Probar conexion**. Tambien puedes anadir PCs a mano. Instalar / Desinstalar `[R]` y *En otros PCs* ofrecen elegir entre los PCs descubiertos.
+- **Ayuda WinRM**: el cliente arranca el servicio WinRM y, fuera de dominio, ofrece anadir los destinos a *TrustedHosts*; un fallo explica la causa probable (acceso denegado, nombre, firewall / agente apagado). Guia integrada: `[R]` > `[8]` y tarjeta *Como funciona* de la web.
 
 ### 3.2 Datos y sync (menu [8])
 - **Sincronizacion de catalogo remoto** (`[1]`): descarga el JSON, comprueba SHA-256 opcional, muestra vista previa (nuevo / cambiado / igual / solo local) y permite: *Anadir nuevos*, *Anadir + actualizar*, *Elegir uno a uno* o *Espejo* (hace el PC identico al catalogo; exige escribir MIRROR).
@@ -226,7 +232,7 @@ Mismo orden y nombres que la barra lateral de la interfaz web:
 | Grupo | Opciones |
 |---|---|
 | SOFTWARE | `[1]` Instalar aplicaciones · `[2]` Desinstalar · `[3]` Actualizar (winget upgrade) · `[4]` Catalogo (apps, categorias, packs) |
-| HERRAMIENTAS | `[5]` Scripts de PowerShell · `[6]` Wake on LAN · `[7]` NetAgent |
+| HERRAMIENTAS | `[5]` Scripts de PowerShell · `[6]` Wake on LAN · `[7]` NetAgent · `[R]` PCs remotos |
 | SISTEMA | `[8]` Datos y sync · `[9]` Servicios en segundo plano · `[S]` Ajustes |
 | INTERFACES | `[A]` Modo IA · `[W]` Interfaz web |
 | | `[Q]` Salir |
@@ -288,6 +294,8 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 | El sync rechaza apps de tipo `Apt` | Catalogo creado con 4.13.x (Linux): quita esas apps del JSON |
 | "SHA-256 NO COINCIDE" al instalar | El fabricante publico otra version en la misma URL o el archivo fue alterado: verifica el nuevo hash y actualizalo (`[8]`) |
 | Al desinstalar una app Download pregunta entre varios programas | Rellena *Uninstall match* con el nombre exacto o el `{ProductCode}` MSI |
+| PCs remotos: Descubrir no encuentra nada | En cada PC: `[R]` > `[7]` > Preparar (modo agente). Deben estar en tu LAN o en las subredes que escribas; el ambito del agente (por defecto su subred) debe incluir tu IP; si usaste *grupo*, escribe el mismo. |
+| Despliegue remoto: "Access denied" | Usuario / contrasena incorrectos o no es administrador alli: usa *otras credenciales* (`DOMINIO\usuario` o `PC\admin`). Fuera de dominio, el agente debe prepararse con la opcion *grupo de trabajo*. |
 | Despliegue remoto: "WinRM not reachable" | Activa PowerShell remoting en el destino (`Enable-PSRemoting -Force` o GPO), firewall de WinRM (5985) y que el equipo resuelva por nombre; en workgroup anade el destino a `TrustedHosts` |
 | Despliegue remoto: "winget not found on this PC" | Instala App Installer en el destino (o usa apps Download / GitHub) |
 | Tarea programada no se ejecuta | Solo corre con tu sesion iniciada; revisa `[9]` > `T` > `L` (log) y que el script siga en la misma ruta |
@@ -313,7 +321,8 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 
 | Version | Cambios principales |
 |---|---|
-| **4.15.1** | Repositorio con `src/` por modulos, pruebas Pester y **CI en GitHub Actions** (Windows, PowerShell 7 y 5.1: build, Pester, verificacion de cada ID de winget del catalogo de ejemplo, `-UISelfTest`); corregido el autotest de la interfaz web en 5.1; catalogo de ejemplo sin UltraVNC |
+| **4.16.0** | **PCs remotos**: modo **agente** (prepara el PC: WinRM + firewall acotado + tarea SYSTEM oculta que responde al descubrimiento UDP 47820; `-EnableAgent` / `-DisableAgent` sin interfaz) y **orquestador** (descubre los PCs con ITToolBox, lista conocida, instalar / desinstalar / actualizar todo, probar conexion); ayuda WinRM (servicio cliente, TrustedHosts, causas probables); menu `[R]`, web 1.8.0 (pagina *PCs remotos*), IA `discover_pcs` / `agent_mode` / `deploy_apps` con `UpdateAll` |
+| 4.15.1 | Repositorio con `src/` por modulos, pruebas Pester y **CI en GitHub Actions** (Windows, PowerShell 7 y 5.1: build, Pester, verificacion de cada ID de winget del catalogo de ejemplo, `-UISelfTest`); corregido el autotest de la interfaz web en 5.1; catalogo de ejemplo sin UltraVNC |
 | 4.15.0 | Tipo **GitHub** (ultima version, verificada con el digest); descripcion automatica desde winget; importar `winget export`; **historial**, **inventario** CSV/HTML, **tareas programadas** (`-RunTask`) y **despliegue remoto por WinRM**; interfaz web 1.7.0 con **HTTPS en LAN** |
 | 4.14.14 | Winget con `--exact` (y `--source msstore` en apps Store); desinstalacion de apps Download sin adivinar (campo `UninstallMatch`, pregunta si hay varias); verificacion **SHA-256** de instaladores Download y sus requisitos |
 | 4.14.13 | **Progreso y estado** en todo lo largo: arranque en 6 pasos con barra (sin pausa fija, idioma primero), instalar / desinstalar con `[i/N]` y barra, actualizar, consultas winget, descargas, barridos ping, herramientas de NetAgent y espera de la IA con indicador y tiempo; interfaz web 1.6.2 con barras en el panel de tarea y aviso de tareas silenciosas |

@@ -23,7 +23,7 @@
 # Pure ASCII, PS 5.1 and 7+. Internal prefix: functions UI-*, variables $script:UI_*.
 # ============================================================================
 
-$script:UI_Version    = '1.7.0'
+$script:UI_Version    = '1.8.0'
 $script:UI_Sync       = $null       # synchronized hashtable shared with the listener runspace
 $script:UI_Job        = $null       # task running on the main thread
 $script:UI_JobActive  = $false      # prompts / screen clears / output are bridged to the browser
@@ -192,7 +192,7 @@ function UI-StopTree {
 $script:UI_Menus = @(
     @('Show-InstallAppsMenu', 'Software'), @('Show-UninstallAppsMenu', 'Software'), @('Invoke-WingetUpgradeAll', 'Software'), @('Show-CatalogDataMenu', 'Software'),
     @('Show-CategoryMenu', 'Software'), @('Show-PackManagementMenu', 'Software'),
-    @('Show-NetAgentMenu', 'Tools'), @('Show-WolMenu', 'Tools'), @('Show-ScriptsMenu', 'Tools'), @('Show-AIMenu', 'Tools'),
+    @('Show-NetAgentMenu', 'Tools'), @('Show-FleetMenu', 'Tools'), @('Show-FleetAgentMenu', 'Tools'), @('Show-WolMenu', 'Tools'), @('Show-ScriptsMenu', 'Tools'), @('Show-AIMenu', 'Tools'),
     @('AI-ManageProviders', 'Tools'), @('AI-Start', 'Tools'), @('Invoke-NetAgent', 'Tools'),
     @('Show-DataSyncMenu', 'System'), @('Show-SyncMenu', 'System'), @('Show-DataTransferMenu', 'System'), @('Show-ServicesMenu', 'System'), @('Show-HttpServerMenu', 'System'),
     @('Show-SettingsMenu', 'System'), @('Show-LanguageMenu', 'System'), @('Show-StartupSyncSettings', 'System'), @('Show-PinnedCertsMenu', 'System')
@@ -737,13 +737,56 @@ function UI-BuildOps {
     }
     UI-Op 'tasks.delete' $false $true 'Delete scheduled task' { param($a) Unregister-ItbTask (UI-Str $a.name 80); Show-Message 'Deleted.' 'Success'; UI-Result 'ok' }
     UI-Op 'tasks.run' $false $false 'Run scheduled task' { param($a) Start-ItbTask (UI-Str $a.name 80); Show-Message 'Started in the background.' 'Success'; UI-Result 'ok' }
+    UI-Op 'fleet.list' $false $false 'Remote PCs' {
+        param($a)
+        $o = @{ pcs = @(Get-FleetPcs | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; Target = "$($_.Target)"; Ip = "$($_.Ip)"; Version = "$($_.Version)"; OS = "$($_.OS)"; WinRM = [bool]$_.WinRM; Group = "$($_.Group)"; LastSeen = "$($_.LastSeen)"; Manual = [bool]$_.Manual } }); guide = @(Get-FleetGuideLines) }
+        if ($a.agent -ne $false) { $o.agent = Get-ItbAgentStatus }
+        UI-Result $o
+    }
+    UI-Op 'fleet.discover' $false $true 'Discover PCs' {
+        param($a)
+        $f = @(Find-ItbPcs -Group (UI-Str $a.group 64) -Extra @((UI-Str $a.extra 500)) -Seconds 3)
+        UI-Result @{ found = @($f | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; Ip = "$($_.Ip)"; Version = "$($_.Version)" } }) }
+    }
+    UI-Op 'fleet.add' $false $true 'Add PCs' {
+        param($a)
+        $n = 0; foreach ($x in @(ConvertTo-ComputerList (UI-Str $a.names 2000))) { Add-FleetPc $x; $n++ }
+        if ($n -eq 0) { throw 'No valid computer names.' }
+        UI-Result $n
+    }
+    UI-Op 'fleet.forget' $false $true 'Remove PCs' { param($a) Remove-FleetPc -Names @(UI-Arr $a.names | ForEach-Object { "$_" }); UI-Result 'ok' }
+    UI-Op 'fleet.test' $true $false 'Test connection' {
+        param($a)
+        $pcs = @(foreach ($n in (UI-Arr $a.names)) { $x = "$n".Trim(); if ($x -match '^[A-Za-z0-9][A-Za-z0-9\.\-]{0,252}$') { $x } })
+        if ($pcs.Count -eq 0) { throw 'No PC selected.' }
+        Show-PageTitle 'TEST CONNECTION (WinRM)'
+        Initialize-FleetClient -Targets $pcs
+        $rows = @(foreach ($p in $pcs) {
+            $r = Test-FleetPc -Computer $p
+            if ($r.Ok) { Write-Host ("  [OK] {0}" -f $p) -ForegroundColor Green } else { Write-Host ("  [X]  {0}: {1}" -f $p, $r.Detail) -ForegroundColor Red; if ($r.Hint) { Write-Host ("       {0}" -f $r.Hint) -ForegroundColor Yellow } }
+            [ordered]@{ Computer = $p; Ok = $r.Ok; Detail = $r.Detail; Hint = $r.Hint }
+        })
+        UI-Result @{ rows = $rows }
+    }
+    UI-Op 'agent.enable' $true $true 'Agent mode ON' {
+        param($a)
+        Show-PageTitle 'PREPARE THIS PC TO RECEIVE ORDERS'
+        $log = @(Enable-ItbAgent -Group (UI-Str $a.group 64) -AllowFrom (UI-Str $a.allow 200) -Workgroup:([bool]$a.workgroup))
+        UI-Result @{ ok = (@($log | Where-Object { -not $_.Ok }).Count -eq 0); steps = @($log | ForEach-Object { [ordered]@{ Step = "$($_.Step)"; Ok = [bool]$_.Ok; Detail = "$($_.Detail)" } }) }
+    }
+    UI-Op 'agent.disable' $true $true 'Agent mode OFF' {
+        param($a)
+        Show-PageTitle 'AGENT MODE OFF'
+        $log = @(Disable-ItbAgent -DisableRemoting:([bool]$a.remoting))
+        UI-Result @{ ok = (@($log | Where-Object { -not $_.Ok }).Count -eq 0); steps = @($log | ForEach-Object { [ordered]@{ Step = "$($_.Step)"; Ok = [bool]$_.Ok; Detail = "$($_.Detail)" } }) }
+    }
     UI-Op 'remote.deploy' $true $false 'Remote deployment' {
         param($a)
+        $verb = switch (UI-Str $a.verb 12) { 'Uninstall' { 'Uninstall' } 'UpgradeAll' { 'UpgradeAll' } default { 'Install' } }
         $list = @(foreach ($i in (UI-Arr $a.ids)) { $x = UI-FindApp $i; if ($x) { $x } })
-        if ($list.Count -eq 0) { throw 'No app selected.' }
+        if ($list.Count -eq 0 -and $verb -ne 'UpgradeAll') { throw 'No app selected.' }
         $pcs = @(ConvertTo-ComputerList (UI-Str $a.computers 4000))
         if ($pcs.Count -eq 0) { throw 'No valid computer names.' }
-        $verb = if ((UI-Str $a.verb 10) -eq 'Uninstall') { 'Uninstall' } else { 'Install' }
         Show-PageTitle ("REMOTE {0}: {1} APP(S) ON {2} PC(S)" -f $verb.ToUpper(), $list.Count, $pcs.Count)
         $rows = @(Invoke-RemoteDeploy -Computers $pcs -Apps $list -Verb $verb -AskCredential:([bool]$a.altcred))
         UI-Result @{ rows = @($rows | ForEach-Object { [ordered]@{ Computer = "$($_.Computer)"; Name = "$($_.Name)"; Result = (Get-ExitResult $_.Code); Code = "$($_.Code)"; Detail = "$($_.Detail)" } }) }
@@ -1453,6 +1496,7 @@ function UI-OpRes {
         '^(sync\.(setDefault|resetDefault|unpin|startupSave)|ai\.prov\.(save|remove|activate)|ai\.startupMode|lang\.set|ui\.saveServer)$' { return @('cfg') }
         '^netagent\.llm$' { return @('netagent') }
         '^remote\.deploy$' { return @('remote') }
+        '^(fleet|agent)\.' { return @('fleet') }
         '^tasks\.(save|delete|run)$' { return @('tasks') }
         '^inventory\.run$' { return @('inventory') }
         '^http\.(start|stop|kill|config|setDefault)$' { return @('http') }
@@ -2488,6 +2532,16 @@ var ES = {
   'Add app': 'A\u00f1adir app', 'Search winget': 'Buscar en winget', 'Manual (URL / script)': 'Manual (URL / script)', 'Edit app': 'Editar app', 'New app': 'Nueva app',
   'Move to category': 'Mover a categor\u00eda', 'Delete selected': 'Eliminar seleccionadas', 'ID / URL': 'ID / URL', 'Installer template': 'Plantilla del instalador', 'Verify ID': 'Verificar ID',
   'Prerequisite type': 'Tipo de prerrequisito', 'Prerequisite ID / URL': 'ID / URL del prerrequisito', 'Prerequisite parameters': 'Par\u00e1metros del prerrequisito', 'What the app does or what it is for': 'Qu\u00e9 hace la app o para qu\u00e9 sirve', 'Prerequisite SHA-256': 'SHA-256 del prerrequisito', 'optional - Download prerequisite only': 'opcional - solo prerrequisito Download', 'Installer SHA-256': 'SHA-256 del instalador', 'optional - the installer only runs if it matches': 'opcional - el instalador solo se ejecuta si coincide', 'Compute': 'Calcular', 'Uninstall match': 'Coincidencia para desinstalar', 'exact name in Apps and Features (* ? allowed) or MSI {ProductCode}': 'nombre exacto en Aplicaciones (* ? permitidos) o {ProductCode} MSI', 'On other PCs': 'En otros PCs', 'Inventory report': 'Informe de inventario', 'History': 'Historial', 'Inventory': 'Inventario', 'Filter (app, action, result, PC, date)': 'Filtrar (app, accion, resultado, PC, fecha)', 'Export CSV': 'Exportar CSV', 'Date': 'Fecha', 'Action': 'Acci\u00f3n', 'Result': 'Resultado', 'Source': 'Origen', 'Detail': 'Detalle', 'No entries yet.': 'A\u00fan no hay entradas.', 'Installs, uninstalls and updates are recorded here.': 'Aqu\u00ed se registran instalaciones, desinstalaciones y actualizaciones.', 'Exported': 'Exportado', 'Delete the whole history?': '\u00bfBorrar todo el historial?', 'Run inventory': 'Hacer inventario', 'Open HTML': 'Abrir HTML', 'Open CSV': 'Abrir CSV', 'Installed and available version of every catalog app.': 'Versi\u00f3n instalada y disponible de cada app del cat\u00e1logo.', 'The report is saved as CSV and HTML in the reports folder.': 'El informe se guarda en CSV y HTML en la carpeta reports.', 'with updates': 'con actualizaciones', 'Installed': 'Instalada', 'Version': 'Versi\u00f3n', 'update available': 'actualizaci\u00f3n disponible', 'Scheduled tasks': 'Tareas programadas', 'Windows Task Scheduler: runs ITToolBox hidden with -RunTask, as you, elevated, while you are logged on.': 'Programador de tareas de Windows: ejecuta ITToolBox oculto con -RunTask, como t\u00fa, elevado, mientras tengas la sesi\u00f3n iniciada.', 'Next run': 'Pr\u00f3xima', 'Last run': '\u00daltima', 'Run now': 'Ejecutar ahora', 'No ITToolBox tasks yet.': 'A\u00fan no hay tareas de ITToolBox.', 'New task': 'Nueva tarea', 'Task': 'Tarea', 'Frequency': 'Frecuencia', 'Daily': 'Diaria', 'Weekly': 'Semanal', 'Day (weekly)': 'D\u00eda (semanal)', 'Time': 'Hora', 'Monday': 'Lunes', 'Tuesday': 'Martes', 'Wednesday': 'Mi\u00e9rcoles', 'Thursday': 'Jueves', 'Friday': 'Viernes', 'Saturday': 'S\u00e1bado', 'Sunday': 'Domingo', 'Started in the background.': 'Iniciada en segundo plano.', 'Install on other PCs (WinRM):': 'Instalar en otros PCs (WinRM):', 'Uninstall on other PCs (WinRM):': 'Desinstalar en otros PCs (WinRM):', 'Computers': 'Equipos', 'Use other credentials (asked in the next step)': 'Usar otras credenciales (se piden en el siguiente paso)', 'Needs PowerShell remoting on the targets, an admin account there and winget for Winget / Store apps. Downloads run on each PC with the SHA-256 check.': 'Requiere PowerShell remoting en los destinos, una cuenta de administrador all\u00ed y winget para apps Winget / Store. Las descargas se ejecutan en cada PC con la comprobaci\u00f3n SHA-256.', 'Install on other PCs': 'Instalar en otros PCs', 'Uninstall on other PCs': 'Desinstalar en otros PCs', 'Update all apps (winget upgrade --all)': 'Actualizar todas las apps (winget upgrade --all)', 'Catalog sync from the default source (safe changes only, https)': 'Sincronizar el cat\u00e1logo desde el origen por defecto (solo cambios seguros, https)', 'Inventory report (CSV + HTML)': 'Informe de inventario (CSV + HTML)', 'latest release': '\u00faltima versi\u00f3n publicada', 'Check it against the vendor published hash if there is one.': 'Comprueba que coincide con el hash publicado por el fabricante, si lo hay.',
+  'Remote PCs': 'PCs remotos', 'Find the PCs that run ITToolBox and send them orders (WinRM).': 'Encuentra los PCs que ejecutan ITToolBox y env\u00eda-les \u00f3rdenes (WinRM).', 'Add PC': 'A\u00f1adir PC', 'Discover': 'Descubrir', 'answers': 'responde', 'manual': 'manual', 'not seen': 'no visto',
+  'WinRM off': 'WinRM apagado', 'Last seen': '\u00daltima vez', 'Install apps': 'Instalar apps', 'Uninstall apps': 'Desinstalar apps', 'Update all apps': 'Actualizar todas las apps', 'Test connection': 'Probar conexi\u00f3n', 'Remove from list': 'Quitar de la lista',
+  'No PCs yet': 'A\u00fan no hay PCs', 'Run Discover (the PCs need agent mode ON) or add PCs by name / IP.': 'Pulsa Descubrir (los PCs necesitan el modo agente activado) o a\u00f1ade PCs por nombre / IP.', 'This PC: agent mode': 'Este PC: modo agente',
+  'Prepare this PC so another ITToolBox can find it and send it orders. Needs Administrator.': 'Prepara este PC para que otro ITToolBox lo encuentre y le env\u00ede \u00f3rdenes. Requiere Administrador.', 'Startup task': 'Tarea de inicio', 'Firewall (discovery)': 'Firewall (descubrimiento)',
+  'Answers discovery': 'Responde al descubrimiento', 'Allowed from': 'Permitido desde', 'Group': 'Grupo', 'Script copy': 'Copia del script', 'Prepare this PC': 'Preparar este PC', 'Turn off': 'Apagar', 'How it works': 'C\u00f3mo funciona',
+  'Other subnets / IPs (optional)': 'Otras subredes / IPs (opcional)', 'Group (optional)': 'Grupo (opcional)', 'Broadcasts do not cross routers: type the other subnets. The PCs must have agent mode ON.': 'Los broadcast no cruzan routers: escribe las otras subredes. Los PCs deben tener el modo agente activado.',
+  'Searching...': 'Buscando...', 'PC(s) found': 'PC(s) encontrados', 'Known PCs': 'PCs conocidos', 'Tip: the Remote PCs page finds the PCs that run ITToolBox and fills this list.': 'Consejo: la p\u00e1gina PCs remotos encuentra los PCs con ITToolBox y rellena esta lista.',
+  'Select the apps, then use "On other PCs"': 'Elige las apps y usa "En otros PCs"', 'Update': 'Actualizar', 'Prepare': 'Preparar', 'Who may connect': 'Qui\u00e9n puede conectar', 'This PC is NOT in a domain and is managed with a local administrator account': 'Este PC NO est\u00e1 en un dominio y se gestiona con una cuenta de administrador local',
+  'Enables WinRM, limits the firewall to the scope above, keeps a copy of the script and registers a hidden startup task (SYSTEM).': 'Activa WinRM, limita el firewall al \u00e1mbito indicado, guarda una copia del script y registra una tarea de inicio oculta (SYSTEM).',
+  'Removes the startup task, the discovery firewall rule and the agent folder.': 'Elimina la tarea de inicio, la regla de firewall de descubrimiento y la carpeta del agente.', 'Also turn WinRM off': 'Apagar tambi\u00e9n WinRM',
   'Results': 'Resultados', 'Type a search term': 'Escribe un t\u00e9rmino de b\u00fasqueda', 'Pick': 'Elegir', 'Source': 'Origen',
   'New name': 'Nuevo nombre', 'Delete category': 'Eliminar categor\u00eda', 'Move its apps to': 'Mover sus apps a', 'Delete its apps too': 'Eliminar tambi\u00e9n sus apps',
   'New pack': 'Nuevo pack', 'Pack name': 'Nombre del pack', 'Edit apps': 'Editar apps', 'Export': 'Exportar', 'Import': 'Importar', 'In the pack': 'En el pack', 'Catalog apps': 'Apps del cat\u00e1logo',
@@ -2610,7 +2664,7 @@ var DEF_CFG = { theme: 'system', accent: 'teal', density: 'comfortable', font: 1
   wolRefresh: 10, termKeep: false, termTs: false, termView: false, termFont: 12.5, lang: 'auto', view: 'grid', showActions: false };
 var ACCENTS = { teal: ['#14b8a6', '#0d9488'], blue: ['#3b82f6', '#2563eb'], violet: ['#8b5cf6', '#7c3aed'], amber: ['#f59e0b', '#d97706'], rose: ['#f43f5e', '#e11d48'], green: ['#22c55e', '#16a34a'], slate: ['#64748b', '#475569'] };
 var S = { state: null, seq: -1, page: '', cfg: Object.assign({}, DEF_CFG), installed: null, upgrades: null, wolLive: {}, chat: [], hist: [], busy: false, stopped: false,
-  sel: { install: {}, uninst: {}, catalog: {}, upg: {}, wol: {}, scripts: {} }, f: { q: '', cat: '', type: '', inst: '', uq: '', ucat: '', utype: '', uinst: 'yes', utab: 'apps', tab: 'apps', ctab: 'apps', dtab: 'sync', cq: '', ccat: '', sq: '', aq: '', act: '' },
+  sel: { install: {}, uninst: {}, catalog: {}, upg: {}, wol: {}, scripts: {}, fleet: {} }, f: { q: '', cat: '', type: '', inst: '', uq: '', ucat: '', utype: '', uinst: 'yes', utab: 'apps', tab: 'apps', ctab: 'apps', dtab: 'sync', cq: '', ccat: '', sq: '', aq: '', act: '' },
   online: true };
 function loadCfg() { try { var j = JSON.parse(localStorage.getItem('itb.ui') || 'null'); if (j && typeof j === 'object') { S.cfg = Object.assign({}, DEF_CFG, j); } } catch (e) { } }
 var pushCfg = debounce(function () { quiet('ui.saveConfig', { cfg: S.cfg }); }, 800);
@@ -3023,6 +3077,7 @@ var NAV = [
   { sec: 'Tools' }, { id: 'scripts', ic: 'code', l: 'Scripts', cm: 'Show-ScriptsMenu', cnt: function (s) { return arr(s.scripts).length; } },
   { id: 'wol', ic: 'power', l: 'Wake on LAN', cm: 'Show-WolMenu', cnt: function (s) { return arr(s.wol && s.wol.devices).length; } },
   { id: 'netagent', ic: 'wifi', l: 'NetAgent', cm: 'Show-NetAgentMenu' },
+  { id: 'remote', ic: 'server', l: 'Remote PCs', cm: 'Show-FleetMenu', cnt: function (s) { return fleetPcs().length; } },
   { id: 'actions', ic: 'zap', l: 'Actions', hidden: function () { return !S.cfg.showActions; }, cnt: function (s) { return arr(s.actions).length; } },
   { sec: 'System' }, { id: 'data', ic: 'db', l: 'Data and sync', cm: function () { return { sync: 'Show-SyncMenu', xfer: 'Show-DataTransferMenu', startup: 'Show-StartupSyncSettings', certs: 'Show-PinnedCertsMenu' }[S.f.dtab]; } },
   { id: 'services', ic: 'server', l: 'Services', cm: 'Show-ServicesMenu' }, { id: 'settings', ic: 'gear', l: 'Settings', cm: 'Show-SettingsMenu' },
@@ -3946,12 +4001,89 @@ A.remoteSel = function (el) {
   var verb = el.getAttribute('data-v') || 'Install', l = selectedApps();
   if (!l.length) { return; }
   var body = '<p>' + esc(verb === 'Install' ? t('Install on other PCs (WinRM):') : t('Uninstall on other PCs (WinRM):')) + '</p>' + appListHtml(l) +
-    '<label class="f mt">' + esc(t('Computers')) + '<textarea class="in mono" name="pcs" rows="3" placeholder="PC01, PC02 192.168.1.20 ..." autofocus></textarea></label>' +
+    '<label class="f mt">' + esc(t('Computers')) + '<textarea class="in mono" name="pcs" rows="3" placeholder="PC01, PC02 192.168.1.20 ..." autofocus>' + esc((S.fleetPrefill || []).join(' ')) + '</textarea></label>' +
+    (fleetPcs().length ? '<div class="row mt"><span class="muted small">' + esc(t('Known PCs')) + ':</span>' + fleetPcs().map(function (p) { return btn(p.Name, 'pcAdd', { sm: 1, data: 'data-n="' + esc(p.Target || p.Name) + '"' }); }).join('') + '</div>' : '<div class="muted small mt">' + esc(t('Tip: the Remote PCs page finds the PCs that run ITToolBox and fills this list.')) + '</div>') +
     '<label class="row mt" style="cursor:pointer"><input type="checkbox" class="chk" name="alt"><span>' + esc(t('Use other credentials (asked in the next step)')) + '</span></label>' +
     '<div class="note mt">' + esc(t('Needs PowerShell remoting on the targets, an admin account there and winget for Winget / Store apps. Downloads run on each PC with the SHA-256 check.')) + '</div>';
   formBox({ title: verb === 'Install' ? t('Install on other PCs') : t('Uninstall on other PCs'), wide: true, danger: verb !== 'Install', ok: verb === 'Install' ? t('Install') : t('Uninstall'), body: body,
     check: function (v) { return v.pcs.trim() ? '' : t('Computers') + ': ' + t('Required'); } }).then(function (v) {
     if (v) { job('remote.deploy', { ids: l.map(function (a) { return a.ID; }), computers: v.pcs, verb: verb, altcred: !!v.alt }, (verb === 'Install' ? t('Install on other PCs') : t('Uninstall on other PCs')), { keepOpen: true }); }
+  });
+};
+
+/* ------------------------------------------------------------ remote PCs --- */
+function fleetPcs() { return S.fleet ? arr(S.fleet.pcs) : []; }
+function fleetTargets() { var sel = selKeys('fleet'); return fleetPcs().filter(function (p) { return sel.indexOf(p.Name) >= 0; }).map(function (p) { return p.Target || p.Name; }); }
+function fleetYn(b) { return b ? '<span class="badge ok">OK</span>' : '<span class="badge">NO</span>'; }
+PAGES.remote = {
+  render: function () {
+    var fl = S.fleet; if (!fl) { setTimeout(A.fleetLoad, 0); }
+    var pcs = fleetPcs(), ag = (fl && fl.agent) || null, n = selKeys('fleet').length, live = S.fleetLive || {};
+    var head = hdr(t('Remote PCs'), esc(t('Find the PCs that run ITToolBox and send them orders (WinRM).')),
+      btn(t('Add PC'), 'fleetAdd', { ic: 'plus' }) + btn(t('Discover'), 'fleetDiscover', { kind: 'pri', ic: 'wifi' }));
+    var rows = pcs.map(function (p) {
+      var on = !!S.sel.fleet[p.Name];
+      return '<tr class="' + (on ? 'sel' : '') + '"><td><input type="checkbox" class="chk" data-fs="' + esc(p.Name) + '" ' + (on ? 'checked' : '') + '></td><td>' +
+        (live[p.Name] ? '<span class="badge ok">' + esc(t('answers')) + '</span>' : '<span class="badge">' + esc(p.Manual ? t('manual') : t('not seen')) + '</span>') + '</td><td><b>' + esc(p.Name) + '</b></td><td class="mono small">' + esc(p.Ip || p.Target) + '</td><td class="small">' +
+        esc(p.Version || '-') + '</td><td>' + (p.Manual ? '-' : (p.WinRM ? '<span class="badge ok">WinRM</span>' : '<span class="badge">' + esc(t('WinRM off')) + '</span>')) + '</td><td class="small hide-m">' + esc(p.LastSeen || '-') + '</td></tr>';
+    }).join('');
+    var allOn = pcs.length && pcs.every(function (p) { return S.sel.fleet[p.Name]; });
+    var bulk = n ? '<div class="bulk"><b>' + n + ' ' + esc(t('selected')) + '</b><div class="sp"></div>' + btn(t('Install apps'), 'fleetApps', { kind: 'pri', ic: 'download', data: 'data-v="Install"' }) + btn(t('Uninstall apps'), 'fleetApps', { ic: 'trash', data: 'data-v="Uninstall"' }) +
+      btn(t('Update all apps'), 'fleetUpgrade', { ic: 'refresh' }) + btn(t('Test connection'), 'fleetTest', { ic: 'zap' }) + btn(t('Remove from list'), 'fleetForget', { kind: 'danger', ic: 'trash' }) + btn(t('Clear'), 'clearSel', { kind: 'ghost', data: 'data-k="fleet"' }) + '</div>' : '';
+    var list = pcs.length ? bulk + '<div class="wrap"><table class="tbl"><thead><tr><th style="width:36px"><input type="checkbox" class="chk" id="fleetAll" ' + (allOn ? 'checked' : '') + '></th><th>' + esc(t('Status')) + '</th><th>' + esc(t('Name')) + '</th><th>IP</th><th>' + esc(t('Version')) + '</th><th>WinRM</th><th class="hide-m">' + esc(t('Last seen')) + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>' :
+      emptyBox('server', t('No PCs yet'), fl ? t('Run Discover (the PCs need agent mode ON) or add PCs by name / IP.') : t('Working...'), btn(t('Discover'), 'fleetDiscover', { kind: 'pri', ic: 'wifi' }) + btn(t('Add PC'), 'fleetAdd', { ic: 'plus' }));
+    var card = '<div class="card mt"><h3>' + ico('power') + esc(t('This PC: agent mode')) + ' ' + (ag && ag.Running ? '<span class="badge ok">ON</span>' : '<span class="badge">OFF</span>') + '</h3><div class="sub">' + esc(t('Prepare this PC so another ITToolBox can find it and send it orders. Needs Administrator.')) + '</div>' +
+      (ag ? '<dl class="kv mb"><dt>' + esc(t('Startup task')) + '</dt><dd>' + esc(ag.Task) + '</dd><dt>WinRM</dt><dd>' + fleetYn(ag.WinRM) + '</dd><dt>' + esc(t('Firewall (discovery)')) + '</dt><dd>' + fleetYn(ag.Firewall) + '</dd><dt>' + esc(t('Answers discovery')) + '</dt><dd>' + fleetYn(ag.Listening) + '</dd><dt>' + esc(t('Allowed from')) + '</dt><dd class="mono small">' + esc(ag.AllowFrom) + '</dd>' +
+        (ag.Group ? '<dt>' + esc(t('Group')) + '</dt><dd>' + esc(ag.Group) + '</dd>' : '') + (ag.Version ? '<dt>' + esc(t('Script copy')) + '</dt><dd>v' + esc(ag.Version) + '</dd>' : '') + '</dl>' : '<div class="muted mb">' + esc(t('Working...')) + '</div>') +
+      '<div class="btns">' + btn(t('Prepare this PC'), 'agentOn', { kind: 'pri', ic: 'power' }) + btn(t('Turn off'), 'agentOff', { kind: 'danger', ic: 'trash' }) + btn(t('Refresh'), 'fleetLoad', { ic: 'refresh' }) + '</div></div>';
+    var guide = '<div class="card mt"><h3>' + ico('layers') + esc(t('How it works')) + '</h3><div class="mono small" style="white-space:pre-wrap">' + esc(fl ? arr(fl.guide).join('\n') : '') + '</div></div>';
+    return head + list + card + guide;
+  },
+  mount: function () {
+    $$('[data-fs]').forEach(function (c) { c.addEventListener('change', function () { S.sel.fleet[c.getAttribute('data-fs')] = c.checked; render(true); }); });
+    var all = $('#fleetAll'); if (all) { all.addEventListener('change', function () { S.sel.fleet = {}; if (all.checked) { fleetPcs().forEach(function (d) { S.sel.fleet[d.Name] = true; }); } render(true); }); }
+  }
+};
+A.fleetLoad = function () { quick('fleet.list', {}).then(function (r) { S.fleet = r || { pcs: [] }; if (S.page === 'remote') { render(true); } }); };
+A.fleetDiscover = function () {
+  formBox({ title: t('Discover'), ok: t('Discover'), body: '<div class="form"><label class="f">' + esc(t('Other subnets / IPs (optional)')) + '<input class="in mono" name="extra" placeholder="10.0.5.0/24 192.168.2.0/24" autofocus></label>' +
+    '<label class="f">' + esc(t('Group (optional)')) + '<input class="in" name="group"></label></div><div class="note mt">' + esc(t('Broadcasts do not cross routers: type the other subnets. The PCs must have agent mode ON.')) + '</div>', check: function () { return ''; } }).then(function (v) {
+    if (!v) { return; }
+    toast(t('Searching...'));
+    quick('fleet.discover', { extra: v.extra.trim(), group: v.group.trim() }).then(function (r) {
+      var f = arr(r && r.found); S.fleetLive = {}; f.forEach(function (p) { S.fleetLive[p.Name] = true; });
+      toast(f.length + ' ' + t('PC(s) found'), f.length ? '' : 'warn'); A.fleetLoad();
+    });
+  });
+};
+A.fleetAdd = function () {
+  formBox({ title: t('Add PC'), body: '<label class="f">' + esc(t('Computers')) + '<textarea class="in mono" name="names" rows="3" placeholder="PC01 192.168.1.20 ..." autofocus></textarea></label>', check: function (v) { return v.names.trim() ? '' : t('Computers') + ': ' + t('Required'); } }).then(function (v) {
+    if (v) { quick('fleet.add', { names: v.names }, t('Saved.')).then(A.fleetLoad); }
+  });
+};
+A.fleetForget = function () {
+  var l = selKeys('fleet'); if (!l.length) { return; }
+  confirmBox(t('Remove from list'), '<p>' + esc(l.join(', ')) + '</p>', { danger: true, ok: t('Remove from list') }).then(function (ok) { if (ok) { quick('fleet.forget', { names: l }, t('Deleted.')).then(function () { S.sel.fleet = {}; A.fleetLoad(); }); } });
+};
+A.fleetTest = function () { var l = fleetTargets(); if (l.length) { job('fleet.test', { names: l }, t('Test connection'), { keepOpen: true }); } };
+A.fleetApps = function (el) { S.fleetPrefill = fleetTargets(); toast(t('Select the apps, then use "On other PCs"')); go(el.getAttribute('data-v') === 'Uninstall' ? 'uninstall' : 'install'); };
+A.pcAdd = function (el) { var ta = document.querySelector('textarea[name="pcs"]'); if (ta) { ta.value = (ta.value.trim() + ' ' + el.getAttribute('data-n')).trim(); } };
+A.fleetUpgrade = function () {
+  var l = fleetTargets(); if (!l.length) { return; }
+  formBox({ title: t('Update all apps'), ok: t('Update'), danger: true, body: '<p>' + esc(l.join(', ')) + '</p><label class="row mt" style="cursor:pointer"><input type="checkbox" class="chk" name="alt"><span>' + esc(t('Use other credentials (asked in the next step)')) + '</span></label>', check: function () { return ''; } }).then(function (v) {
+    if (v) { job('remote.deploy', { ids: [], computers: l.join(' '), verb: 'UpgradeAll', altcred: !!v.alt }, t('Update all apps'), { keepOpen: true }); }
+  });
+};
+A.agentOn = function () {
+  formBox({ title: t('Prepare this PC'), ok: t('Prepare'), wide: true, body: '<div class="form"><label class="f">' + esc(t('Who may connect')) + '<input class="in mono" name="allow" value="LocalSubnet" placeholder="LocalSubnet | Any | 10.0.0.5,10.0.1.0/24"></label>' +
+    '<label class="f">' + esc(t('Group (optional)')) + '<input class="in" name="group"></label><label class="row mt" style="cursor:pointer"><input type="checkbox" class="chk" name="wg"><span>' + esc(t('This PC is NOT in a domain and is managed with a local administrator account')) + '</span></label></div>' +
+    '<div class="note mt">' + esc(t('Enables WinRM, limits the firewall to the scope above, keeps a copy of the script and registers a hidden startup task (SYSTEM).')) + '</div>', check: function (v) { return /^(LocalSubnet|Any|[0-9.\/,\s]+)$/i.test(v.allow.trim()) ? '' : t('Who may connect') + ': LocalSubnet | Any | IP / CIDR'; } }).then(function (v) {
+    if (v) { job('agent.enable', { allow: v.allow.trim(), group: v.group.trim(), workgroup: !!v.wg }, t('Prepare this PC'), { keepOpen: true }).then(A.fleetLoad); }
+  });
+};
+A.agentOff = function () {
+  formBox({ title: t('Turn off'), ok: t('Turn off'), danger: true, body: '<p>' + esc(t('Removes the startup task, the discovery firewall rule and the agent folder.')) + '</p><label class="row mt" style="cursor:pointer"><input type="checkbox" class="chk" name="dr"><span>' + esc(t('Also turn WinRM off')) + '</span></label>', check: function () { return ''; } }).then(function (v) {
+    if (v) { job('agent.disable', { remoting: !!v.dr }, t('Turn off'), { keepOpen: true }).then(A.fleetLoad); }
   });
 };
 
@@ -4252,7 +4384,7 @@ A.naTest = function () { job('netagent.selftest', {}, 'NetAgent - ' + t('Self-te
 var MENU_INFO = {
   'Show-InstallAppsMenu': ['download', 'Install applications'], 'Show-UninstallAppsMenu': ['trash', 'Uninstall applications'], 'Invoke-WingetUpgradeAll': ['refresh', 'Update everything (classic)'],
   'Show-CatalogDataMenu': ['layers', 'Catalog'], 'Show-DataSyncMenu': ['db', 'Data and sync'], 'Show-EditAppMenu': ['edit', 'Edit apps (classic)'], 'Show-CategoryMenu': ['tag', 'Category management'], 'Show-PackManagementMenu': ['box', 'Pack management'],
-  'Show-NetAgentMenu': ['wifi', 'NetAgent'], 'Show-WolMenu': ['power', 'Wake on LAN (classic)'], 'Show-ScriptsMenu': ['code', 'PowerShell scripts'],
+  'Show-NetAgentMenu': ['wifi', 'NetAgent'], 'Show-FleetMenu': ['server', 'Remote PCs'], 'Show-FleetAgentMenu': ['power', 'Agent mode (this PC)'], 'Show-WolMenu': ['power', 'Wake on LAN (classic)'], 'Show-ScriptsMenu': ['code', 'PowerShell scripts'],
   'Show-SyncMenu': ['globe', 'Remote catalog sync'], 'Show-DataTransferMenu': ['db', 'Export / import data'], 'Show-ServicesMenu': ['server', 'Background services'], 'Show-HttpServerMenu': ['server', 'HTTP file server'],
   'Show-SettingsMenu': ['gear', 'ITToolBox settings'], 'Show-LanguageMenu': ['globe', 'Language and translation'], 'Show-AIMenu': ['spark', 'AI assistant menu'], 'Show-StartupSyncSettings': ['clock', 'Startup sync settings'],
   'Show-PinnedCertsMenu': ['shield', 'Trusted certificates'], 'Invoke-NetAgent': ['wifi', 'NetAgent'], 'AI-ManageProviders': ['cpu', 'AI providers and models'], 'AI-Start': ['spark', 'AI chat (console)']
@@ -4276,7 +4408,7 @@ A.menuRun = function (el) { var id = el.getAttribute('data-id'); var inf = MENU_
 PAGES.settings = {
   render: function () {
     var c = S.cfg, ai = st().ai || {}, w = st().webui || {}, m = st().meta || {};
-    var pages = ['dashboard', 'ai', 'install', 'uninstall', 'updates', 'catalog', 'scripts', 'wol', 'netagent', 'data', 'services'];
+    var pages = ['dashboard', 'ai', 'install', 'uninstall', 'updates', 'catalog', 'scripts', 'wol', 'netagent', 'remote', 'data', 'services'];
     return hdr(t('Settings'), '', '') + '<div class="grid g2">' +
       '<div class="card"><h3>' + ico('eye') + esc(t('Appearance')) + '</h3><div class="sub">' + esc(t('Interface')) + '</div><div class="form">' +
       '<div class="row"><span style="width:150px">' + esc(t('Theme')) + '</span>' + seg('theme', [['system', t('System')], ['light', t('Light')], ['dark', t('Dark')]], c.theme) + '</div>' +

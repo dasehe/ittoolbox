@@ -23,6 +23,21 @@ if ($rtIdx -ge 0) {
     exit (Invoke-ItbRunTask -Kind $rtKind)
 }
 
+# -- Agent mode (Module 9c): -Agent (hidden responder, started by the SYSTEM task) |
+#    -EnableAgent [-Group x] [-AllowFrom LocalSubnet|Any|IPs] [-Workgroup] | -DisableAgent [-DisableRemoting]
+$agArgs = @($script:CliArgs | ForEach-Object { "$_" })
+$agLow = @($agArgs | ForEach-Object { $_.ToLowerInvariant() })
+if ($agLow -contains '-agent') { exit (Invoke-ItbAgentMain) }
+if ($agLow -contains '-enableagent' -or $agLow -contains '-disableagent') {
+    $agOpt = { param($n) $i = [array]::IndexOf($agLow, $n); if ($i -ge 0 -and $i + 1 -lt $agArgs.Count -and -not $agArgs[$i + 1].StartsWith('-')) { $agArgs[$i + 1] } else { '' } }
+    try {
+        Initialize-WolData; Initialize-Data
+        if ($agLow -contains '-enableagent') { $agRes = Enable-ItbAgent -Group (& $agOpt '-group') -AllowFrom (& $agOpt '-allowfrom') -Workgroup:($agLow -contains '-workgroup') }
+        else { $agRes = Disable-ItbAgent -DisableRemoting:($agLow -contains '-disableremoting') }
+        exit $(if (@($agRes | Where-Object { -not $_.Ok }).Count -eq 0) { 0 } else { 1 })
+    } catch { Write-Host $_.Exception.Message -ForegroundColor Red; exit 2 }
+}
+
 Show-Header
 Write-Host " Starting ITToolBox v$SCRIPT_VERSION..." -ForegroundColor Cyan
 Write-Host " PowerShell $($PSVersionTable.PSVersion)" -ForegroundColor DarkGray

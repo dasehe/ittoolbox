@@ -1090,6 +1090,7 @@ function Show-MainMenu {
         Write-Host "   [5] PowerShell scripts  (library | run from URL / file / paste)" -ForegroundColor Yellow
         Write-Host "   [6] Wake on LAN  ($(@($script:WolDevices).Count) device(s), $(@($script:WolPacks).Count) pack(s))" -ForegroundColor Yellow
         Write-Host "   [7] NetAgent  (AI network agent)" -ForegroundColor Yellow
+        Write-Host "   [R] Remote PCs  (find PCs running ITToolBox | deploy | agent mode on this PC)" -ForegroundColor Yellow
         Write-Host " SYSTEM" -ForegroundColor DarkGray
         Write-Host "   [8] Data and sync  (remote sync | export / import | sync at startup | reset)" -ForegroundColor Cyan
         Write-Host "   [9] Background services  (HTTP file server)" -ForegroundColor DarkCyan
@@ -1097,7 +1098,7 @@ function Show-MainMenu {
         Write-Host " INTERFACES" -ForegroundColor DarkGray
         Write-Host "   [A] AI mode  (natural language | Ollama / LM Studio / network)" -ForegroundColor Cyan
         Write-Host "   [W] Web interface  (browser: the whole program in one modern screen)" -ForegroundColor Green
-        Show-PageFooter "[1-9 / S / A / W] Choose`n[Q] Quit"
+        Show-PageFooter "[1-9 / R / S / A / W] Choose`n[Q] Quit"
 
         switch ((Read-Host).Trim().ToUpper()) {
             "1" { Show-InstallAppsMenu }
@@ -1107,6 +1108,7 @@ function Show-MainMenu {
             "5" { Show-ScriptsMenu }
             "6" { Show-WolMenu }
             "7" { Show-NetAgentMenu }
+            "R" { Show-FleetMenu }
             "8" { Show-DataSyncMenu }
             "9" { Show-ServicesMenu }
             "S" { Show-SettingsMenu }
