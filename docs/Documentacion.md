@@ -1,6 +1,6 @@
-# ITToolBox v4.19.0 - Documentacion de producto y manual de usuario
+# ITToolBox v4.20.0 - Documentacion de producto y manual de usuario
 
-> Version documentada: **4.19.0** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
+> Version documentada: **4.20.0** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
 
 ---
 
@@ -86,6 +86,9 @@ Dos papeles dentro del mismo script. Las ordenes viajan por **WinRM** (PowerShel
 - **Energia (4.18.0):** `[5]` Energia / web (botones por PC y barra masiva) / IA `remote_power`: **Encender** (Wake on LAN con la MAC guardada), **Apagar**, **Reiniciar**, **Reinicio / apagado programado** (`30s`, `30m`, `2h`, `1d` o `HH:mm`; maximo 30 dias) y **Cancelar** el programado; mensaje al usuario y `Forzar` opcionales. Apagar / reiniciar / cancelar usan `shutdown.exe` por WinRM (`Invoke-FleetPower`, `Invoke-FleetJob`); queda en el historial por PC.
 - **Wake on LAN automatico (4.18.0):** el agente (4.18+) incluye en su respuesta `Mac` y `Bcast` de su NIC principal; el orquestador los guarda en `known.json`. `[W]` / *Anadir a Wake on LAN* / IA `pcs_to_wol` (`Add-FleetPcToWol`) crean el dispositivo WoL; si falta la MAC se obtiene por WinRM y, como ultimo recurso, de la cache ARP (`Resolve-FleetMac`). Tras *Descubrir* se ofrece anadir los PCs encontrados.
 - **Enviar archivos (4.19.0):** `[F]` / web *Enviar archivos* (barra masiva) / IA `send_files`: copia archivos o carpetas de este PC (rutas locales) a una carpeta absoluta de los PCs remotos por una sesion WinRM (`Send-FleetFiles`: crea la carpeta, sobrescribe, maximo 2 GB). Resultado por PC en el historial.
+- **Explorador remoto (4.20.0):** `[E]` / web *Archivos remotos* (boton de la tarjeta del PC) / IA `remote_files`: examina unidades y carpetas del PC remoto, crea carpetas y archivos, edita texto (max 512 KB), renombra, elimina (rechaza raices y carpetas del sistema: Windows, Program Files, ProgramData, Users), sube (`Send-FleetFiles`) y descarga (`Receive-FleetFile`, max 2 GB). Todo con los permisos de la cuenta elegida (`Invoke-FleetFs`, bloque `$script:RemoteFsSb`). Operaciones mutantes quedan en el historial.
+- **Gestor de credenciales (4.20.0):** `[C]` / tarjeta *Credenciales* de la web / IA `list_credentials` (nunca devuelve contrasenas). Cada credencial = nombre, usuario, contrasena protegida con **DPAPI** de Windows (solo este usuario en este PC puede usarla), nota y lista de PCs (`*` = todos, incluido este). Fichero `%LOCALAPPDATA%\ITToolBox\fleet\creds.json`. Requiere Windows.
+- **Ejecutar con (4.20.0):** toda accion remota (instalar, scripts, energia, enviar archivos, explorador, probar conexion) acepta `-Auth`: `current` (permisos del propio script, p. ej. admin; por defecto), `ask` (usuario y contrasena en consola), `auto` (la credencial asignada a cada PC; sin asignar = actual) o el nombre de una credencial guardada. Los PCs se agrupan por credencial (`Split-FleetAuth`, `Invoke-FleetAuthSplit`). IA: parametro `credential`.
 - **Ayuda WinRM**: el cliente arranca el servicio WinRM y, fuera de dominio, ofrece anadir los destinos a *TrustedHosts*; un fallo explica la causa probable (acceso denegado, nombre, firewall / agente apagado). Guia integrada: `[R]` > `[8]` y tarjeta *Como funciona* de la web.
 - **Modo de inicio "Modo Agente" (4.17.0):** opcion `[4]` de la pantalla de inicio (o *Ajustes > Modo de inicio*, tambien en los ajustes de la web). Activa directamente el modo agente (reutiliza el ambito / grupo guardados; fuera de dominio permite administradores locales remotos, y *Apagar* lo revierte) y muestra el estado: `LISTO` = este PC puede ser descubierto y controlado desde el orquestador. `[R]` refrescar, `[O]` apagar, `[M]` menu principal, `[Q]` salir (el agente sigue en segundo plano).
 
@@ -327,7 +330,8 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 
 | Version | Cambios principales |
 |---|---|
-| **4.19.0** | **Enviar archivos** a PCs remotos desde el orquestador (consola `[F]`, web, IA `send_files`). |
+| **4.20.0** | **Explorador remoto** de archivos (crear / editar / renombrar / eliminar / subir / descargar), **gestor de credenciales** (DPAPI, asignables a uno o varios PCs) y selector **Ejecutar con** (cuenta actual / otro usuario / guardada / automatica) en todas las acciones remotas. |
+| 4.19.0 | **Enviar archivos** a PCs remotos desde el orquestador (consola `[F]`, web, IA `send_files`). |
 | 4.18.0 | **Remote Box**: renombrado y en Tools; rol Orquestador / Agente excluyentes; instalacion remota de apps, packs y scripts; energia (encender por WoL, apagar, reiniciar, programado, cancelar); alta automatica en Wake on LAN (MAC por beacon / WinRM / ARP); pagina web redisenada; IA `remote_power`, `orchestrator_mode`, `pcs_to_wol`. |
 | 4.17.0 | Modo de inicio **Modo Agente**: activa directamente el modo agente al arrancar y muestra su estado (pantalla de inicio `[4]`, Ajustes, web 1.9.0) |
 | 4.16.1 | Interfaz web 1.8.1 sin informacion repetida: la barra lateral muestra programa, version / SO, nombre del equipo y version de PowerShell; la barra superior solo el nombre de la pagina; las paginas ya no repiten su titulo (el Dashboard empieza directamente por su contenido) |

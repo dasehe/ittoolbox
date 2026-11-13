@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.19.0
+    ITToolBox v4.20.0
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -62,6 +62,17 @@
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
 
+    CHANGELOG v4.20.0:
+      NEW   REMOTE FILE EXPLORER (orchestrator -> agent PCs, WinRM): browse drives / folders, create
+            folders and files, edit text files (max 512 KB), rename, delete (system folders refused),
+            upload and download, with the permissions of the account chosen. Console [E], Web UI page
+            "Remote files" (PC card button), AI remote_files.
+      NEW   CREDENTIALS MANAGER (Remote Box): saved logins (DOMAIN\user + password protected with
+            Windows DPAPI, fleet\creds.json) assigned to one, several or all PCs (also this one).
+            Console [C], Web UI card, AI list_credentials (never passwords).
+      NEW   "RUN WITH" on every remote action (install, scripts, power, send files, explorer): current
+            account (this script's permissions, e.g. admin), another user (asked), saved: automatic per
+            PC, or a saved credential. Actions are grouped per credential. AI: credential parameter.
     CHANGELOG v4.19.0:
       NEW   REMOTE BOX: SEND FILES. Copies files / folders from the orchestrator to a folder on the
             remote PCs over WinRM (Copy-Item -ToSession, creates the folder, overwrites, max 2 GB).
@@ -567,7 +578,7 @@ try {
 try { $Host.UI.RawUI.BackgroundColor = "Black" } catch {}
 Clear-Host
 
-$SCRIPT_VERSION    = "4.19.0"
+$SCRIPT_VERSION    = "4.20.0"
 $script:CliArgs    = @($args)                # command line (-UI -Port N -Lan -NoBrowser -UISelfTest), read by Module 16
 $ScriptPath        = $PSCommandPath          # Path to this script (for self-modification)
 $script:AppsConfig = @()                     # App database (in memory)
@@ -3381,7 +3392,8 @@ function ConvertTo-ComputerList {
 # Deploys apps to remote PCs over WinRM. Asks for alternate credentials when -AskCredential
 # (Read-Host, so it also works from the Web UI). Returns the result rows.
 function Invoke-RemoteDeploy {
-    param([string[]]$Computers, [object[]]$Apps, [ValidateSet('Install', 'Uninstall', 'UpgradeAll')][string]$Verb = 'Install', [switch]$AskCredential, [pscredential]$Credential)
+    param([string[]]$Computers, [object[]]$Apps, [ValidateSet('Install', 'Uninstall', 'UpgradeAll')][string]$Verb = 'Install', [switch]$AskCredential, [pscredential]$Credential, [string]$Auth = '')
+    if ($Auth) { return (Invoke-FleetAuthSplit -Cmd 'Invoke-RemoteDeploy' -Params $PSBoundParameters -Auth $Auth) }
     $pcs = @($Computers | Where-Object { $_ }); $apps = @($Apps | Where-Object { $_ })
     if ($pcs.Count -eq 0 -or ($apps.Count -eq 0 -and $Verb -ne 'UpgradeAll')) { Show-Message "Nothing to deploy (no computers or no apps)." "Warning"; return @() }
     $cred = $Credential
@@ -3459,9 +3471,9 @@ function Show-RemoteDeployMenu {
     if (-not $t) { $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { return } }
     else { $pcs = @(ConvertTo-ComputerList $t) }
     if ($pcs.Count -eq 0) { Show-Message "No valid computer names." "Error"; Wait-KeyPress; return }
-    $ac = ((Read-Host " Use other credentials? (Y/N, N = your current account)").Trim().ToUpper() -in @('Y', 'S'))
+    $ac = Read-FleetAuthChoice
     if ((Read-Host (" {0} {1} app(s) on {2} PC(s). Type YES to continue" -f $Verb, @($Apps).Count, $pcs.Count)).Trim().ToUpper() -ne 'YES') { return }
-    [void](Invoke-RemoteDeploy -Computers $pcs -Apps $Apps -Verb $Verb -AskCredential:$ac)
+    [void](Invoke-RemoteDeploy -Computers $pcs -Apps $Apps -Verb $Verb -Auth $ac)
     Wait-KeyPress
 }
 
@@ -3941,7 +3953,8 @@ function Write-FleetRows {
 
 # Power control on remote PCs: Shutdown | Restart | Cancel (scheduled). -DelaySec 0 = now; > 0 = scheduled restart / shutdown.
 function Invoke-FleetPower {
-    param([string[]]$Computers, [ValidateSet('Shutdown', 'Restart', 'Cancel')][string]$Action, [int]$DelaySec = 0, [string]$Message = '', [switch]$Force, [pscredential]$Credential, [switch]$AskCredential)
+    param([string[]]$Computers, [ValidateSet('Shutdown', 'Restart', 'Cancel')][string]$Action, [int]$DelaySec = 0, [string]$Message = '', [switch]$Force, [pscredential]$Credential, [switch]$AskCredential, [string]$Auth = '')
+    if ($Auth) { return (Invoke-FleetAuthSplit -Cmd 'Invoke-FleetPower' -Params $PSBoundParameters -Auth $Auth) }
     $pcs = @($Computers | Where-Object { $_ })
     if ($pcs.Count -eq 0) { Show-Message "No computers selected." "Warning"; return @() }
     if ($AskCredential -and -not $Credential) { $Credential = Read-FleetCredential }
@@ -3955,7 +3968,8 @@ function Invoke-FleetPower {
 
 # Runs library scripts ({Name; Engine; Source; Url; Code; Params}) on remote PCs. Link scripts are downloaded here once.
 function Invoke-RemoteScripts {
-    param([string[]]$Computers, [object[]]$Scripts, [pscredential]$Credential, [switch]$AskCredential)
+    param([string[]]$Computers, [object[]]$Scripts, [pscredential]$Credential, [switch]$AskCredential, [string]$Auth = '')
+    if ($Auth) { return (Invoke-FleetAuthSplit -Cmd 'Invoke-RemoteScripts' -Params $PSBoundParameters -Auth $Auth) }
     $pcs = @($Computers | Where-Object { $_ }); $items = @()
     if ($pcs.Count -eq 0 -or @($Scripts).Count -eq 0) { Show-Message "Nothing to run (no computers or no scripts)." "Warning"; return @() }
     if ($AskCredential -and -not $Credential) { $Credential = Read-FleetCredential }
@@ -4234,7 +4248,8 @@ function Select-RemoteInstallItems {
 # Returns rows { Computer; Name; ID; Code; Detail } (Code 0 = OK). Destination must be an absolute path on the target.
 function Test-FleetDestPath { param([string]$Path) return [bool]("$Path".Trim() -match '^([A-Za-z]:\\|\\\\[^\\]+\\[^\\]+)[^<>"|?*]*$') }
 function Send-FleetFiles {
-    param([string[]]$Computers, [string[]]$Paths, [string]$Dest, [pscredential]$Credential, [switch]$AskCredential)
+    param([string[]]$Computers, [string[]]$Paths, [string]$Dest, [pscredential]$Credential, [switch]$AskCredential, [string]$Auth = '')
+    if ($Auth) { return (Invoke-FleetAuthSplit -Cmd 'Send-FleetFiles' -Params $PSBoundParameters -Auth $Auth) }
     $pcs = @($Computers | Where-Object { $_ }); $src = @(); $dst = "$Dest".Trim().TrimEnd('\')
     if ($pcs.Count -eq 0) { Show-Message "No computers selected." "Warning"; return @() }
     if (-not (Test-FleetDestPath "$dst\")) { Show-Message "Destination must be an absolute path on the remote PC (C:\Folder or \\server\share)." "Error"; return @() }
@@ -4267,14 +4282,267 @@ function Send-FleetFiles {
     return @($rows)
 }
 
+# ---- Credential manager (v4.20.0) -----------------------------------------------------------------
+# Saved logins for remote / local PCs. The password is protected with DPAPI (Windows: only this user on this
+# PC can read it). File: fleet\creds.json. Auth specs: 'current' (this script's permissions) | 'ask' |
+# 'auto' (the credential assigned to each PC) | a saved credential name.
+function Get-FleetCredFile { return (Join-Path (Get-ItbSubDir 'fleet') 'creds.json') }
+function Protect-FleetSecret {
+    param([securestring]$Secret)
+    if (-not (($PSVersionTable.PSVersion.Major -lt 6) -or $IsWindows)) { throw 'Saved credentials need Windows (DPAPI).' }
+    return (ConvertFrom-SecureString -SecureString $Secret)
+}
+function Unprotect-FleetSecret {
+    param([string]$Text)
+    return (ConvertTo-SecureString -String $Text)
+}
+function Get-FleetCreds {
+    try {
+        $f = Get-FleetCredFile
+        if (Test-Path -LiteralPath $f) {
+            $j = Get-Content -LiteralPath $f -Raw | ConvertFrom-Json
+            return @(@($j) | Where-Object { $_ -and $_.Name } | ForEach-Object { [pscustomobject]@{ Name = "$($_.Name)"; User = "$($_.User)"; Secret = "$($_.Secret)"; Pcs = @(@($_.Pcs) | Where-Object { $_ } | ForEach-Object { "$_" }); Note = "$($_.Note)" } })
+        }
+    } catch { }
+    return @()
+}
+function Save-FleetCreds {
+    param([object[]]$All)
+    $arr = @(@($All) | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; User = "$($_.User)"; Secret = "$($_.Secret)"; Pcs = @($_.Pcs); Note = "$($_.Note)" } })
+    [IO.File]::WriteAllText((Get-FleetCredFile), (ConvertTo-Json -InputObject @($arr) -Depth 4), (New-Object Text.UTF8Encoding($false)))
+}
+function Test-FleetCredName { param([string]$Name) return [bool]("$Name" -match '^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$' -and "$Name".ToLowerInvariant() -notin @('current', 'ask', 'auto')) }
+# Adds or updates a credential. An empty password on an existing one keeps the saved password. Returns $null or the error.
+function Set-FleetCred {
+    param([string]$Name, [string]$User, [securestring]$Password, [string[]]$Pcs = @(), [string]$Note = '')
+    $Name = "$Name".Trim(); $User = "$User".Trim()
+    if (-not (Test-FleetCredName $Name)) { return 'Name: 1-40 letters, digits, space . _ - (not current / ask / auto).' }
+    if (-not $User -or $User.Length -gt 128 -or $User -match '[\x00-\x1F"<>|*?]') { return 'User: DOMAIN\user or user@domain (max 128).' }
+    $all = @(Get-FleetCreds); $old = $all | Where-Object { $_.Name -ieq $Name } | Select-Object -First 1
+    $sec = $null
+    if ($Password -and $Password.Length -gt 0) { try { $sec = Protect-FleetSecret $Password } catch { return "$($_.Exception.Message)" } }
+    elseif ($old) { $sec = $old.Secret } else { return 'Password required for a new credential.' }
+    $pl = @($Pcs | ForEach-Object { "$_".Trim() } | Where-Object { $_ -and ($_ -eq '*' -or $_ -match '^[A-Za-z0-9][A-Za-z0-9\.\-]{0,252}$') } | Select-Object -Unique)
+    $rec = [pscustomobject]@{ Name = $Name; User = $User; Secret = $sec; Pcs = $pl; Note = "$Note".Trim() }
+    Save-FleetCreds (@($all | Where-Object { $_.Name -ine $Name }) + $rec)
+    Write-ItbHistory -Action 'Credential saved' -Result 'OK' -Target $Name -Detail $User
+    return $null
+}
+function Remove-FleetCred {
+    param([string[]]$Names)
+    Save-FleetCreds @(Get-FleetCreds | Where-Object { $Names -inotcontains $_.Name })
+    Write-ItbHistory -Action 'Credential removed' -Result 'OK' -Target ($Names -join ', ')
+}
+function Get-FleetCredential {
+    param([string]$Name)
+    $c = Get-FleetCreds | Where-Object { $_.Name -ieq "$Name".Trim() } | Select-Object -First 1
+    if (-not $c) { return $null }
+    try { return (New-Object System.Management.Automation.PSCredential($c.User, (Unprotect-FleetSecret $c.Secret))) } catch { return $null }
+}
+# Credential for ONE PC. $null = use this script's own (current) permissions.
+function Resolve-FleetAuthFor {
+    param([string]$Computer, [string]$Auth, [pscredential]$AskedCred)
+    $a = "$Auth".Trim()
+    if (-not $a -or $a -ieq 'current') { return $null }
+    if ($a -ieq 'ask') { return $AskedCred }
+    if ($a -ieq 'auto') {
+        $cs = @(Get-FleetCreds)
+        $c = $cs | Where-Object { @($_.Pcs) -icontains $Computer } | Select-Object -First 1
+        if (-not $c) { $c = $cs | Where-Object { @($_.Pcs) -contains '*' } | Select-Object -First 1 }
+        if ($c) { return (Get-FleetCredential $c.Name) }
+        return $null
+    }
+    $cr = Get-FleetCredential $a
+    if (-not $cr) { throw "Saved credential '$a' not found (or it cannot be read by this user)." }
+    return $cr
+}
+# Groups computers by the credential they use: @{ Cred; Pcs }.
+function Split-FleetAuth {
+    param([string[]]$Computers, [string]$Auth)
+    $asked = $null; if ("$Auth".Trim() -ieq 'ask') { $asked = Read-FleetCredential }
+    $groups = @{}; $order = @()
+    foreach ($pc in @($Computers | Where-Object { $_ })) {
+        $c = Resolve-FleetAuthFor -Computer $pc -Auth $Auth -AskedCred $asked
+        $k = if ($c) { $c.UserName } else { '' }
+        if (-not $groups.ContainsKey($k)) { $groups[$k] = @{ Cred = $c; Pcs = @() }; $order += $k }
+        $groups[$k].Pcs += $pc
+    }
+    return @($order | ForEach-Object { $groups[$_] })
+}
+# Runs a fleet function once per credential group (used when -Auth is given).
+function Invoke-FleetAuthSplit {
+    param([string]$Cmd, [hashtable]$Params, [string]$Auth)
+    $rows = @()
+    foreach ($g in @(Split-FleetAuth -Computers $Params.Computers -Auth $Auth)) {
+        $p = @{} + $Params; $p.Computers = @($g.Pcs); [void]$p.Remove('Auth'); [void]$p.Remove('AskCredential')
+        if ($g.Cred) { $p.Credential = $g.Cred }
+        $rows += @(& $Cmd @p)
+    }
+    return @($rows)
+}
+
+# ---- Remote file explorer (v4.20.0) ------------------------------------------------------------
+# Runs with the permissions of the account used for the connection (agent PCs: whatever it may access).
+$script:RemoteFsSb = {
+    param($Op, $Path, $Arg)
+    $r = [ordered]@{ Ok = $true; Detail = ''; Path = "$Path"; Items = @(); Text = '' }
+    try {
+        $leaf = { param($n) if ("$n" -match '[\\/:*?"<>|]' -or "$n" -in @('', '.', '..')) { throw "Invalid name: $n" } }
+        switch ($Op) {
+            'List' {
+                if (-not "$Path") {
+                    $r.Items = @([IO.DriveInfo]::GetDrives() | Where-Object { $_.IsReady } | ForEach-Object { [ordered]@{ Name = $_.Name; IsDir = $true; Size = [int64]$_.TotalSize; Modified = ("{0:N0} GB free" -f ($_.AvailableFreeSpace / 1GB)); Attr = 'Drive' } })
+                } else {
+                    $all = @(Get-ChildItem -LiteralPath $Path -Force -ErrorAction Stop)
+                    $r.Detail = if ($all.Count -gt 2000) { "Showing 2000 of $($all.Count)" } else { '' }
+                    $r.Items = @($all | Sort-Object @{ e = { -not $_.PSIsContainer } }, Name | Select-Object -First 2000 | ForEach-Object { [ordered]@{ Name = $_.Name; IsDir = [bool]$_.PSIsContainer; Size = $(if ($_.PSIsContainer) { [int64]0 } else { [int64]$_.Length }); Modified = $_.LastWriteTime.ToString('yyyy-MM-dd HH:mm'); Attr = "$($_.Attributes)" } })
+                }
+            }
+            'Mkdir' { & $leaf $Arg; $np = Join-Path $Path $Arg; if (Test-Path -LiteralPath $np) { throw 'Already exists.' }; [void](New-Item -ItemType Directory -Path $np -ErrorAction Stop); $r.Detail = "Folder created: $np" }
+            'NewFile' { & $leaf $Arg; $np = Join-Path $Path $Arg; if (Test-Path -LiteralPath $np) { throw 'Already exists.' }; [IO.File]::WriteAllText($np, '', (New-Object Text.UTF8Encoding($false))); $r.Detail = "File created: $np" }
+            'ReadText' {
+                $it = Get-Item -LiteralPath $Path -ErrorAction Stop
+                if ($it.PSIsContainer) { throw 'It is a folder.' }; if ($it.Length -gt 524288) { throw 'Too large to edit here (max 512 KB). Download it instead.' }
+                $r.Text = [IO.File]::ReadAllText($it.FullName)
+            }
+            'WriteText' {
+                $it = Get-Item -LiteralPath $Path -ErrorAction Stop; if ($it.PSIsContainer) { throw 'It is a folder.' }
+                [IO.File]::WriteAllText($it.FullName, [string]$Arg, (New-Object Text.UTF8Encoding($false))); $r.Detail = "Saved: $($it.FullName)"
+            }
+            'Rename' { & $leaf $Arg; $it = Get-Item -LiteralPath $Path -ErrorAction Stop; Rename-Item -LiteralPath $it.FullName -NewName $Arg -ErrorAction Stop; $r.Detail = "Renamed to $Arg" }
+            'Delete' {
+                $it = Get-Item -LiteralPath $Path -Force -ErrorAction Stop; $fp = $it.FullName.TrimEnd('\')
+                $prot = @($env:SystemRoot, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData, $(if ($env:SystemDrive) { "$($env:SystemDrive)\Users" })) | Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\') }
+                if ($fp.Length -le 3 -or ($prot -icontains $fp)) { throw "Refused: system location ($fp)." }
+                Remove-Item -LiteralPath $it.FullName -Recurse -Force -ErrorAction Stop; $r.Detail = "Deleted: $fp"
+            }
+            'Size' { $it = Get-Item -LiteralPath $Path -ErrorAction Stop; $r.Detail = "$(if ($it.PSIsContainer) { [int64](Get-ChildItem -LiteralPath $it.FullName -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum } else { $it.Length })" }
+            default { throw "Unknown operation: $Op" }
+        }
+    } catch { $r.Ok = $false; $r.Detail = "$($_.Exception.Message)".Split("`n")[0] }
+    [pscustomobject]$r
+}
+# One explorer operation on one PC. Returns the remote result { Ok; Detail; Path; Items; Text }.
+function Invoke-FleetFs {
+    param([string]$Computer, [ValidateSet('List', 'Mkdir', 'NewFile', 'ReadText', 'WriteText', 'Rename', 'Delete', 'Size')][string]$Op, [string]$Path = '', [string]$Arg = '', [pscredential]$Credential, [string]$Auth = '')
+    if ("$Path" -and -not (Test-FleetDestPath "$Path")) { throw "Path must be absolute on the remote PC (C:\Folder or \\server\share): $Path" }
+    if ($Op -ne 'List' -and -not "$Path") { throw 'A path is required.' }
+    if (-not $Credential -and $Auth) { $Credential = Resolve-FleetAuthFor -Computer $Computer -Auth $Auth }
+    Initialize-FleetClient -Targets @($Computer)
+    $ia = @{ ComputerName = $Computer; ScriptBlock = $script:RemoteFsSb; ArgumentList = @($Op, $Path, $Arg); ErrorAction = 'Stop' }; if ($Credential) { $ia.Credential = $Credential }
+    try { $res = Invoke-Command @ia } catch { $em = "$($_.Exception.Message)".Split("`n")[0]; $h = Get-WinrmHint $em; throw $(if ($h) { "$em -> $h" } else { $em }) }
+    if ($Op -notin @('List', 'ReadText', 'Size')) { Write-ItbHistory -Action "Remote file: $Op" -Result $(if ($res.Ok) { 'OK' } else { 'FAILED' }) -Target $Computer -Detail "$Path $Arg".Trim() }
+    return $res
+}
+# Copies a remote file / folder to a LOCAL folder (WinRM session, max 2 GB). Returns $null or the error.
+function Receive-FleetFile {
+    param([string]$Computer, [string]$RemotePath, [string]$LocalDir, [pscredential]$Credential, [string]$Auth = '')
+    if (-not (Test-FleetDestPath "$RemotePath")) { return 'Remote path must be absolute.' }
+    if (-not (Test-Path -LiteralPath $LocalDir -PathType Container)) { try { [void](New-Item -ItemType Directory -Path $LocalDir -Force -ErrorAction Stop) } catch { return "Cannot create local folder: $LocalDir" } }
+    if (-not $Credential -and $Auth) { $Credential = Resolve-FleetAuthFor -Computer $Computer -Auth $Auth }
+    $sess = $null
+    try {
+        $sz = Invoke-FleetFs -Computer $Computer -Op Size -Path $RemotePath -Credential $Credential
+        if (-not $sz.Ok) { return $sz.Detail }; if ([int64]$sz.Detail -gt 2GB) { return 'Too large (max 2 GB).' }
+        $sa = @{ ComputerName = $Computer; ErrorAction = 'Stop' }; if ($Credential) { $sa.Credential = $Credential }
+        $sess = New-PSSession @sa
+        Copy-Item -LiteralPath $RemotePath -Destination $LocalDir -FromSession $sess -Recurse -Force -ErrorAction Stop
+        Write-ItbHistory -Action 'Remote file: Download' -Result 'OK' -Target $Computer -Detail "$RemotePath -> $LocalDir"
+        return $null
+    } catch { return "$($_.Exception.Message)".Split("`n")[0] } finally { if ($sess) { Remove-PSSession $sess -ErrorAction SilentlyContinue } }
+}
+function Join-RemotePath { param([string]$Dir, [string]$Name) return ("$Dir".TrimEnd('\') + '\' + $Name) }
+function Get-RemoteParent { param([string]$Path) $p = "$Path".TrimEnd('\'); if ($p -match '^[A-Za-z]:$') { return '' }; $i = $p.LastIndexOf('\'); if ($i -lt 0) { return '' }; $r = $p.Substring(0, $i); if ($r -match '^[A-Za-z]:$') { return $r + '\' }; return $r }
+
+# Basic console explorer for one remote PC.
+function Show-FleetExplorer {
+    param([string]$Computer, [string]$Auth = '')
+    $path = ''; $cred = $null
+    try { if ($Auth -ieq 'ask') { $cred = Read-FleetCredential; $Auth = '' } } catch { }
+    do {
+        try { $res = Invoke-FleetFs -Computer $Computer -Op List -Path $path -Credential $cred -Auth $Auth } catch { Show-Message "$($_.Exception.Message)" "Error"; Wait-KeyPress; return }
+        if (-not $res.Ok) { Show-Message $res.Detail "Error"; $path = Get-RemoteParent $path; if (-not $path -and $res.Detail) { Wait-KeyPress }; continue }
+        $items = @($res.Items)
+        Show-Header; Show-PageTitle ("FILES: {0}" -f $Computer)
+        Write-Host (" Folder: {0}" -f $(if ($path) { $path } else { '(drives)' })) -ForegroundColor Cyan
+        for ($i = 0; $i -lt $items.Count; $i++) { $it = $items[$i]; Write-Host ("  {0,3}. {1,-44} {2,12} {3}" -f ($i + 1), $(if ($it.IsDir) { "[$($it.Name)]" } else { $it.Name }), $(if ($it.IsDir) { '<dir>' } else { '{0:N0} KB' -f ([math]::Ceiling($it.Size / 1KB)) }), $it.Modified) -ForegroundColor $(if ($it.IsDir) { 'Yellow' } else { 'White' }) }
+        if ($res.Detail) { Write-Host " $($res.Detail)" -ForegroundColor DarkGray }
+        Write-Host "`n  [number] open folder / file menu   [..] up   [N] new folder   [F] new file   [U] upload   [B] back" -ForegroundColor Green
+        $c = (Read-Host " Option").Trim()
+        if ($c -in @('b', 'B')) { return }
+        if ($c -eq '..') { $path = Get-RemoteParent $path; continue }
+        $act = $null; $target = $null
+        if ($c -match '^\d+$' -and [int]$c -ge 1 -and [int]$c -le $items.Count) {
+            $it = $items[[int]$c - 1]; $full = if ($path) { Join-RemotePath $path $it.Name } else { $it.Name }
+            if ($it.IsDir) { $path = $full; continue }
+            $a = (Read-Host (" {0}: [V] view / edit text  [G] download  [R] rename  [D] delete  [ENTER] cancel" -f $it.Name)).Trim().ToUpper()
+            $act = $a; $target = $full; $tname = $it.Name
+        } elseif ($c.ToUpper() -in @('N', 'F', 'U')) { $act = $c.ToUpper() } else { continue }
+        try {
+            switch ($act) {
+                'N' { $n = (Read-Host " Folder name").Trim(); if ($n -and $path) { $r = Invoke-FleetFs -Computer $Computer -Op Mkdir -Path $path -Arg $n -Credential $cred -Auth $Auth; Show-Message $r.Detail $(if ($r.Ok) { 'Success' } else { 'Error' }); Wait-KeyPress } }
+                'F' { $n = (Read-Host " File name").Trim(); if ($n -and $path) { $r = Invoke-FleetFs -Computer $Computer -Op NewFile -Path $path -Arg $n -Credential $cred -Auth $Auth; Show-Message $r.Detail $(if ($r.Ok) { 'Success' } else { 'Error' }); Wait-KeyPress } }
+                'U' { if ($path) { $lp = @((Read-Host " Local files / folders (full paths, separated by ;)") -split ';' | ForEach-Object { $_.Trim().Trim('"') } | Where-Object { $_ }); if ($lp.Count) { [void](Send-FleetFiles -Computers @($Computer) -Paths $lp -Dest $path -Credential $cred -Auth $Auth); Wait-KeyPress } } }
+                'G' { $ld = (Read-Host " Local folder to save into").Trim(); if ($ld) { $e = Receive-FleetFile -Computer $Computer -RemotePath $target -LocalDir $ld -Credential $cred -Auth $Auth; Show-Message $(if ($e) { $e } else { "Downloaded to $ld" }) $(if ($e) { 'Error' } else { 'Success' }); Wait-KeyPress } }
+                'R' { $n = (Read-Host " New name").Trim(); if ($n) { $r = Invoke-FleetFs -Computer $Computer -Op Rename -Path $target -Arg $n -Credential $cred -Auth $Auth; Show-Message $r.Detail $(if ($r.Ok) { 'Success' } else { 'Error' }); Wait-KeyPress } }
+                'D' { if ((Read-Host " Delete $target on $Computer? Type YES").Trim().ToUpper() -eq 'YES') { $r = Invoke-FleetFs -Computer $Computer -Op Delete -Path $target -Credential $cred -Auth $Auth; Show-Message $r.Detail $(if ($r.Ok) { 'Success' } else { 'Error' }); Wait-KeyPress } }
+                'V' {
+                    $r = Invoke-FleetFs -Computer $Computer -Op ReadText -Path $target -Credential $cred -Auth $Auth
+                    if (-not $r.Ok) { Show-Message $r.Detail "Error"; Wait-KeyPress } else {
+                        Write-Host ("`n----- {0} -----" -f $tname) -ForegroundColor Cyan; Write-Host $r.Text; Write-Host "-----"
+                        if ((Read-Host " Replace the content? [Y] type new text (single line, \n = new line)  [ENTER] no").Trim().ToUpper() -in @('Y', 'S')) {
+                            $nt = (Read-Host " New content").Replace('\n', "`n"); $w = Invoke-FleetFs -Computer $Computer -Op WriteText -Path $target -Arg $nt -Credential $cred -Auth $Auth; Show-Message $w.Detail $(if ($w.Ok) { 'Success' } else { 'Error' })
+                        }
+                        Wait-KeyPress
+                    }
+                }
+            }
+        } catch { Show-Message "$($_.Exception.Message)" "Error"; Wait-KeyPress }
+    } while ($true)
+}
+
+# Credential manager menu (console).
+function Show-FleetCredMenu {
+    do {
+        Show-Header; Show-PageTitle "REMOTE BOX: CREDENTIALS"
+        $cs = @(Get-FleetCreds)
+        if ($cs.Count -eq 0) { Write-Host "  (no saved credentials)" -ForegroundColor DarkGray }
+        $i = 0; foreach ($c in $cs) { $i++; Write-Host ("  {0,2}. {1,-22} {2,-30} PCs: {3}" -f $i, $c.Name, $c.User, $(if (@($c.Pcs).Count) { @($c.Pcs) -join ', ' } else { '(none)' })) -ForegroundColor White }
+        Write-Host "`n  Passwords are protected with Windows DPAPI (only this user on this PC can use them)." -ForegroundColor DarkGray
+        Write-Host "  [A] Add / update   [D] Delete   [B] Back" -ForegroundColor Green
+        switch ((Read-Host " Option").Trim().ToUpper()) {
+            'A' {
+                $n = (Read-Host " Name").Trim(); if (-not $n) { break }
+                $u = (Read-Host " User (DOMAIN\user)").Trim(); $pw = Read-Host " Password (ENTER = keep the saved one)" -AsSecureString
+                $pl = @((Read-Host " PCs that use it (names separated by space, * = all, ENTER = none)") -split '[,;\s]+' | Where-Object { $_ })
+                $e = Set-FleetCred -Name $n -User $u -Password $pw -Pcs $pl; Show-Message $(if ($e) { $e } else { 'Saved.' }) $(if ($e) { 'Error' } else { 'Success' }); Wait-KeyPress
+            }
+            'D' { $n = (Read-Host " Name to delete").Trim(); if ($n) { Remove-FleetCred -Names @($n); Show-Message 'Deleted.' 'Success'; Wait-KeyPress } }
+            'B' { return }
+        }
+    } while ($true)
+}
+
+
+function Read-FleetAuthChoice {
+    $cs = @(Get-FleetCreds)
+    Write-Host "  Run with: [ENTER] current account (this script's permissions)  [A] ask user/password  [U] saved, automatic per PC" -ForegroundColor DarkGray
+    if ($cs.Count) { Write-Host ("  Saved credentials: " + (($cs | ForEach-Object { $_.Name }) -join ', ') + "  (type a name)") -ForegroundColor DarkGray }
+    $x = (Read-Host " Credential").Trim()
+    if (-not $x) { return 'current' }
+    if ($x.ToUpper() -eq 'A') { return 'ask' }
+    if ($x.ToUpper() -eq 'U') { return 'auto' }
+    if (-not (Get-FleetCreds | Where-Object { $_.Name -ieq $x })) { Show-Message "Credential '$x' not found: using the current account." 'Warning'; return 'current' }
+    return $x
+}
+
 function Show-RemoteInstallMenu {
     $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { return }
     $sel = Select-RemoteInstallItems; if (-not $sel) { return }
-    $ac = ((Read-Host " Use other credentials? (Y/N, N = your current account)").Trim().ToUpper() -in @('Y', 'S'))
+    $ac = Read-FleetAuthChoice
     if ((Read-Host (" Install {0} app(s) and run {1} script(s) on {2} PC(s). Type YES to continue" -f @($sel.Apps).Count, @($sel.Scripts).Count, $pcs.Count)).Trim().ToUpper() -ne 'YES') { return }
-    $cred = $null; if ($ac) { $cred = Read-FleetCredential }
-    if (@($sel.Apps).Count -gt 0) { [void](Invoke-RemoteDeploy -Computers $pcs -Apps $sel.Apps -Verb Install -Credential $cred) }
-    if (@($sel.Scripts).Count -gt 0) { [void](Invoke-RemoteScripts -Computers $pcs -Scripts $sel.Scripts -Credential $cred) }
+    if (@($sel.Apps).Count -gt 0) { [void](Invoke-RemoteDeploy -Computers $pcs -Apps $sel.Apps -Verb Install -Auth $ac) }
+    if (@($sel.Scripts).Count -gt 0) { [void](Invoke-RemoteScripts -Computers $pcs -Scripts $sel.Scripts -Auth $ac) }
     Wait-KeyPress
 }
 
@@ -4306,9 +4574,9 @@ function Show-FleetPowerMenu {
             if ($delay -le 0) { Show-Message "Invalid time." "Error"; Wait-KeyPress; continue }
         }
         if ($act -ne 'Cancel') { $msg = (Read-Host " Message shown to the user (ENTER = none)").Trim() }
-        $ac = ((Read-Host " Use other credentials? (Y/N)").Trim().ToUpper() -in @('Y', 'S'))
+        $ac = Read-FleetAuthChoice
         if ((Read-Host (" {0} {1} PC(s). Type YES to continue" -f $act, $pcs.Count)).Trim().ToUpper() -ne 'YES') { continue }
-        [void](Invoke-FleetPower -Computers $pcs -Action $act -DelaySec $delay -Message $msg -AskCredential:$ac)
+        [void](Invoke-FleetPower -Computers $pcs -Action $act -DelaySec $delay -Message $msg -Auth $ac)
         Wait-KeyPress
     } while ($true)
 }
@@ -4350,10 +4618,12 @@ function Show-FleetMenu {
         Write-Host "   [6] Test connection (WinRM) to PCs" -ForegroundColor Yellow
         Write-Host "   [7] Add / remove PCs in the list" -ForegroundColor Yellow
         Write-Host "   [F] Send files / folders to PCs" -ForegroundColor Cyan
+        Write-Host "   [E] Explore files of a PC  (create / rename / delete / upload / download)" -ForegroundColor Cyan
+        Write-Host "   [C] Credentials manager  (saved logins for one or several PCs)" -ForegroundColor Cyan
         Write-Host "   [W] Add PCs to Wake on LAN  (MAC detected automatically)" -ForegroundColor Cyan
         Write-Host "   [8] How it works / setup guide" -ForegroundColor White
         Write-Host "   [O] Turn Orchestrator off  (to use this PC as an Agent)" -ForegroundColor DarkGray
-        Show-PageFooter "[1-8, F, W, O] Choose`n[B] Back"
+        Show-PageFooter "[1-8, F, E, C, W, O] Choose`n[B] Back"
         switch ((Read-Host).Trim().ToUpper()) {
             '1' {
                 $g = (Read-Host " Group (ENTER = none)").Trim()
@@ -4372,16 +4642,16 @@ function Show-FleetMenu {
                 if ($items.Count -eq 0) { Show-Message "The catalog is empty." "Warning"; Wait-KeyPress; break }
                 $res = Invoke-SelectionMenu -Title ("UNINSTALL ON {0} PC(S): CHOOSE APPS" -f $pcs.Count) -Items $items -Actions @(@{ Key = 'G'; Text = "Uninstall on the selected PCs" }) -GroupByTag
                 if (-not $res -or $res.Action -ne 'G' -or @($res.Items).Count -eq 0) { break }
-                $ac = ((Read-Host " Use other credentials? (Y/N, N = your current account)").Trim().ToUpper() -in @('Y', 'S'))
+                $ac = Read-FleetAuthChoice
                 if ((Read-Host (" Uninstall {0} app(s) on {1} PC(s). Type YES to continue" -f @($res.Items).Count, $pcs.Count)).Trim().ToUpper() -ne 'YES') { break }
-                [void](Invoke-RemoteDeploy -Computers $pcs -Apps $res.Items -Verb Uninstall -AskCredential:$ac)
+                [void](Invoke-RemoteDeploy -Computers $pcs -Apps $res.Items -Verb Uninstall -Auth $ac)
                 Wait-KeyPress
             }
             '4' {
                 $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { break }
-                $ac = ((Read-Host " Use other credentials? (Y/N, N = your current account)").Trim().ToUpper() -in @('Y', 'S'))
+                $ac = Read-FleetAuthChoice
                 if ((Read-Host (" Update ALL apps on {0} PC(s). Type YES to continue" -f $pcs.Count)).Trim().ToUpper() -ne 'YES') { break }
-                [void](Invoke-RemoteDeploy -Computers $pcs -Apps @() -Verb UpgradeAll -AskCredential:$ac)
+                [void](Invoke-RemoteDeploy -Computers $pcs -Apps @() -Verb UpgradeAll -Auth $ac)
                 Wait-KeyPress
             }
             '5' { Show-FleetPowerMenu }
@@ -4402,13 +4672,18 @@ function Show-FleetMenu {
                     }
                 }
             }
+            'E' {
+                $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { break }
+                Show-FleetExplorer -Computer $pcs[0] -Auth (Read-FleetAuthChoice)
+            }
+            'C' { Show-FleetCredMenu }
             'F' {
                 $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { break }
                 $fp = @((Read-Host " Files / folders to send (full paths, separated by ;)") -split ';' | ForEach-Object { $_.Trim().Trim('"') } | Where-Object { $_ }); if ($fp.Count -eq 0) { break }
                 $dd = (Read-Host " Destination folder on the remote PCs (e.g. C:\Temp\ITB)").Trim(); if (-not $dd) { break }
-                $ac = ((Read-Host " Use other credentials? (Y/N)").Trim().ToUpper() -in @('Y', 'S'))
+                $ac = Read-FleetAuthChoice
                 if ((Read-Host (" Send {0} item(s) to {1} PC(s). Type YES to continue" -f $fp.Count, $pcs.Count)).Trim().ToUpper() -ne 'YES') { break }
-                [void](Send-FleetFiles -Computers $pcs -Paths $fp -Dest $dd -AskCredential:$ac)
+                [void](Send-FleetFiles -Computers $pcs -Paths $fp -Dest $dd -Auth $ac)
                 Wait-KeyPress
             }
             'W' {
@@ -16378,14 +16653,13 @@ function AI-BuildActionsExtra {
     }
     AI-Def 'deploy_apps' 'install' 'danger' 'Installs or uninstalls catalog apps on OTHER PCs over WinRM (PowerShell remoting), or updates everything there (verb UpdateAll, names may be empty). Needs remoting enabled on the targets (agent mode) and an admin account there. Use discover_pcs to get the computer names.' ([ordered]@{
         names = (AI-PA 'Catalog app names (empty for UpdateAll)'); packs = (AI-PA 'Pack names: their apps are installed (Install only)'); scripts = (AI-PA 'Script library names to run on the PCs (Install only)'); computers = (AI-PS 'Computer names or IPs, separated by commas or spaces')
-        verb = (AI-PE 'Install, Uninstall or UpdateAll (winget upgrade --all)' @('Install', 'Uninstall', 'UpdateAll')); other_credentials = (AI-PB 'true to ask for another user / password')
+        verb = (AI-PE 'Install, Uninstall or UpdateAll (winget upgrade --all)' @('Install', 'Uninstall', 'UpdateAll')); credential = (AI-PS 'Credential to use: current (default = this script permissions), ask, auto (saved per PC) or the NAME of a saved credential')
     }) @('computers') {
         param($a, $ctx)
         Assert-ItbOrchestrator
-        $cred = $null; if ([bool]$a.other_credentials) { $cred = Read-FleetCredential }
         $rows = @()
-        if (@($ctx.Apps).Count -gt 0 -or $ctx.Verb -eq 'UpgradeAll') { $rows += @(Invoke-RemoteDeploy -Computers $ctx.Pcs -Apps $ctx.Apps -Verb $ctx.Verb -Credential $cred) }
-        if (@($ctx.Scripts).Count -gt 0) { $rows += @(Invoke-RemoteScripts -Computers $ctx.Pcs -Scripts $ctx.Scripts -Credential $cred) }
+        if (@($ctx.Apps).Count -gt 0 -or $ctx.Verb -eq 'UpgradeAll') { $rows += @(Invoke-RemoteDeploy -Computers $ctx.Pcs -Apps $ctx.Apps -Verb $ctx.Verb -Auth ([string]$a.credential)) }
+        if (@($ctx.Scripts).Count -gt 0) { $rows += @(Invoke-RemoteScripts -Computers $ctx.Pcs -Scripts $ctx.Scripts -Auth ([string]$a.credential)) }
         $l = @($rows | ForEach-Object { "$($_.Computer) | $($_.Name) | $(Get-ExitResult $_.Code)$(if ($null -ne $_.Code) { ' (code ' + $_.Code + ')' }) $($_.Detail)" })
         return "REAL result per PC (do not invent causes):`n" + ($l -join "`n")
     } {
@@ -16407,7 +16681,7 @@ function AI-BuildActionsExtra {
     }
     AI-Def 'remote_power' 'services' 'danger' 'Remote Box power control of OTHER PCs: Wake (Wake on LAN to turn on saved PCs), Shutdown, Restart, or Cancel a scheduled restart / shutdown. A scheduled restart = Restart with when (30m, 2h, 22:30). Shutdown / Restart / Cancel use WinRM (admin account on the targets).' ([ordered]@{
         action = (AI-PE 'Wake, Shutdown, Restart or Cancel' @('Wake', 'Shutdown', 'Restart', 'Cancel')); computers = (AI-PS 'Computer names (known PCs), separated by commas or spaces')
-        when = (AI-PS 'Optional delay: 30s, 30m, 2h, 1d or HH:mm (scheduled)'); message = (AI-PS 'Optional message shown to the user'); force = (AI-PB 'true to close apps without asking'); other_credentials = (AI-PB 'true to ask for another user / password')
+        when = (AI-PS 'Optional delay: 30s, 30m, 2h, 1d or HH:mm (scheduled)'); message = (AI-PS 'Optional message shown to the user'); force = (AI-PB 'true to close apps without asking'); credential = (AI-PS 'Credential to use: current (default = this script permissions), ask, auto (saved per PC) or the NAME of a saved credential')
     }) @('action', 'computers') {
         param($a, $ctx)
         Assert-ItbOrchestrator
@@ -16415,7 +16689,7 @@ function AI-BuildActionsExtra {
             $rows = @(Invoke-FleetWake -Names $ctx.Pcs)
             return "REAL result per PC (do not invent causes):`n" + ((@($rows | ForEach-Object { "$($_.Name) | $($_.Mac) | $($_.Detail)" })) -join "`n")
         }
-        $rows = @(Invoke-FleetPower -Computers $ctx.Pcs -Action $ctx.Act -DelaySec $ctx.Delay -Message $ctx.Msg -Force:$ctx.Force -AskCredential:([bool]$a.other_credentials))
+        $rows = @(Invoke-FleetPower -Computers $ctx.Pcs -Action $ctx.Act -DelaySec $ctx.Delay -Message $ctx.Msg -Force:$ctx.Force -Auth ([string]$a.credential))
         return "REAL result per PC (do not invent causes):`n" + ((@($rows | ForEach-Object { "$($_.Computer) | $($_.Name) | $(Get-ExitResult $_.Code) $($_.Detail)" })) -join "`n")
     } {
         param($a)
@@ -16436,11 +16710,11 @@ function AI-BuildActionsExtra {
         return @{ Ctx = @{ Op = $op }; Risk = $(if ($op -eq 'status') { 'safe' } else { 'confirm' }); Lines = @("ORCHESTRATOR $($op.ToUpper())") }
     }
     AI-Def 'send_files' 'services' 'danger' 'Remote Box: copies files or folders from THIS PC to a folder on other PCs over WinRM (orchestrator only). Paths must exist on this PC; destination is an absolute path on the targets.' ([ordered]@{
-        paths = (AI-PA 'Full paths of files / folders on this PC'); destination = (AI-PS 'Absolute destination folder on the remote PCs, e.g. C:\\Temp\\ITB'); computers = (AI-PS 'Computer names, separated by commas or spaces'); other_credentials = (AI-PB 'true to ask for another user / password')
+        paths = (AI-PA 'Full paths of files / folders on this PC'); destination = (AI-PS 'Absolute destination folder on the remote PCs, e.g. C:\\Temp\\ITB'); computers = (AI-PS 'Computer names, separated by commas or spaces'); credential = (AI-PS 'Credential to use: current (default = this script permissions), ask, auto (saved per PC) or the NAME of a saved credential')
     }) @('paths', 'destination', 'computers') {
         param($a, $ctx)
         Assert-ItbOrchestrator
-        $rows = @(Send-FleetFiles -Computers $ctx.Pcs -Paths $ctx.Paths -Dest $ctx.Dest -AskCredential:([bool]$a.other_credentials))
+        $rows = @(Send-FleetFiles -Computers $ctx.Pcs -Paths $ctx.Paths -Dest $ctx.Dest -Auth ([string]$a.credential))
         return "REAL result per PC (do not invent causes):`n" + ((@($rows | ForEach-Object { "$($_.Computer) | $(Get-ExitResult $_.Code) $($_.Detail)" })) -join "`n")
     } {
         param($a)
@@ -16448,6 +16722,32 @@ function AI-BuildActionsExtra {
         $paths = @($a.paths | Where-Object { $_ }); if ($paths.Count -eq 0) { return @{ Error = 'Give the file paths.' } }
         if (-not (Test-FleetDestPath ("$($a.destination)".Trim().TrimEnd('\') + '\'))) { return @{ Error = 'Destination must be an absolute path (C:\\Folder or \\\\server\\share).' } }
         return @{ Ctx = @{ Pcs = $pcs; Paths = $paths; Dest = "$($a.destination)".Trim() }; Risk = 'danger'; Lines = @("SEND FILES to $($pcs.Count) PC(s): $($pcs -join ', ')", "   -> $($a.destination)") + @($paths | ForEach-Object { "   $_" }) }
+    }
+    AI-Def 'list_credentials' 'services' 'safe' 'Lists the saved Remote Box credentials (names, users, PCs; never passwords). Use a name in the credential parameter of the remote actions.' ([ordered]@{}) @() {
+        param($a, $ctx)
+        $c = @(Get-FleetCreds); if ($c.Count -eq 0) { return 'No saved credentials (remote actions use the current account).' }
+        return ((@($c | ForEach-Object { "$($_.Name) | $($_.User) | PCs: $(@($_.Pcs) -join ', ')" })) -join "`n")
+    } { param($a) return @{ Ctx = @{}; Risk = 'safe'; Lines = @('LIST CREDENTIALS') } }
+    AI-Def 'remote_files' 'services' 'danger' 'Remote Box file explorer on ONE PC (orchestrator only): List a folder, Mkdir, NewFile, Rename, Delete, or Download a remote file / folder to a local folder. Remote paths are absolute (C:\\Folder). Uses the credential given (default = this script permissions).' ([ordered]@{
+        operation = (AI-PE 'List, Mkdir, NewFile, Rename, Delete or Download' @('List', 'Mkdir', 'NewFile', 'Rename', 'Delete', 'Download')); computer = (AI-PS 'Remote PC name'); path = (AI-PS 'Absolute remote path (folder for List / Mkdir / NewFile; the item for Rename / Delete / Download; empty List = drives)')
+        name = (AI-PS 'New folder / file name, or the new name for Rename'); local_folder = (AI-PS 'Local folder for Download'); credential = (AI-PS 'current (default), auto, or the name of a saved credential')
+    }) @('operation', 'computer') {
+        param($a, $ctx)
+        Assert-ItbOrchestrator
+        if ($ctx.Op -eq 'Download') { $e = Receive-FleetFile -Computer $ctx.Pc -RemotePath $ctx.Path -LocalDir $ctx.Local -Auth $ctx.Auth; return $(if ($e) { "FAILED: $e" } else { "Downloaded to $($ctx.Local)" }) }
+        $r = Invoke-FleetFs -Computer $ctx.Pc -Op $ctx.Op -Path $ctx.Path -Arg $ctx.Name -Auth $ctx.Auth
+        if (-not $r.Ok) { return "FAILED: $($r.Detail)" }
+        if ($ctx.Op -eq 'List') { return "$($ctx.Path)`n" + ((@($r.Items | ForEach-Object { "$(if ($_.IsDir) { '[dir] ' } else { '      ' })$($_.Name)  $($_.Size)  $($_.Modified)" })) -join "`n") }
+        return $r.Detail
+    } {
+        param($a)
+        $op = switch -regex ([string]$a.operation) { '^(?i)list|ls|lista' { 'List' } '^(?i)mkdir|carpeta|folder' { 'Mkdir' } '^(?i)new|crea' { 'NewFile' } '^(?i)ren' { 'Rename' } '^(?i)del|elim|borr' { 'Delete' } '^(?i)down|desc' { 'Download' } default { 'List' } }
+        $pc = @(ConvertTo-ComputerList ([string]$a.computer)) | Select-Object -First 1; if (-not $pc) { return @{ Error = 'Give a valid computer name.' } }
+        $path = "$($a.path)".Trim(); if ($path -and -not (Test-FleetDestPath $path)) { return @{ Error = 'The path must be absolute (C:\Folder).' } }
+        if ($op -ne 'List' -and -not $path) { return @{ Error = 'Give the remote path.' } }
+        if ($op -in @('Mkdir', 'NewFile', 'Rename') -and -not "$($a.name)".Trim()) { return @{ Error = 'Give the name.' } }
+        if ($op -eq 'Download' -and -not "$($a.local_folder)".Trim()) { return @{ Error = 'Give the local folder.' } }
+        return @{ Ctx = @{ Op = $op; Pc = $pc; Path = $path; Name = "$($a.name)".Trim(); Local = "$($a.local_folder)".Trim(); Auth = [string]$a.credential }; Risk = $(if ($op -in @('List', 'Download')) { 'confirm' } else { 'danger' }); Lines = @("REMOTE FILES on ${pc}: $op $path $("$($a.name)".Trim())") }
     }
     AI-Def 'pcs_to_wol' 'services' 'confirm' 'Adds known Remote Box PCs to Wake on LAN; the MAC / broadcast are obtained automatically (from discovery, WinRM or the ARP cache).' ([ordered]@{
         computers = (AI-PS 'Known PC names, separated by commas or spaces')
@@ -17364,7 +17664,7 @@ function AI-SelectTools([string]$UserText) {
         @{ re = 'actualiz|upgrade|update|forzad|force'; add = @('pending_upgrades', 'upgrade_all', 'upgrade_apps') },
         @{ re = 'instal|descarg|pon(er|me)|quiero|necesito|winget|busca|desinstal|quita|elimin|borra|remove|uninstall|install|download|need|want|search|find|delete|get'; add = @('install_apps', 'uninstall_apps', 'install_category', 'search_winget', 'pending_upgrades', 'upgrade_all', 'upgrade_apps', 'add_app', 'run_script_source') },
         @{ re = 'pack|lista|grupo|conjunto'; add = @('install_pack', 'uninstall_pack', 'create_pack', 'add_to_pack', 'remove_from_pack', 'delete_pack', 'rename_pack', 'export_data', 'import_data') },
-        @{ re = 'histor|registro|log\b|inventar|inventory|versi[oo]n|programad|schedul|tarea|task|remot|otros (pc|equipos)|other pcs|equipos|winrm|deploy|desplieg|nocturn|nightly|agente|agent|orquest|descubr|discover|fleet|flota|apag|reinici|envia.*archiv|send.*file|copia.*archiv|shutdown|restart|reboot|wake|encend|enciende|remote box'; add = @('show_history', 'inventory_report', 'list_scheduled_tasks', 'schedule_task', 'delete_scheduled_task', 'deploy_apps', 'discover_pcs', 'agent_mode', 'remote_power', 'orchestrator_mode', 'pcs_to_wol', 'send_files') },
+        @{ re = 'histor|registro|log\b|inventar|inventory|versi[oo]n|programad|schedul|tarea|task|remot|otros (pc|equipos)|other pcs|equipos|winrm|deploy|desplieg|nocturn|nightly|agente|agent|orquest|descubr|discover|fleet|flota|apag|reinici|credencial|credential|explor|carpeta|folder|envia.*archiv|send.*file|copia.*archiv|shutdown|restart|reboot|wake|encend|enciende|remote box'; add = @('show_history', 'inventory_report', 'list_scheduled_tasks', 'schedule_task', 'delete_scheduled_task', 'deploy_apps', 'discover_pcs', 'agent_mode', 'remote_power', 'orchestrator_mode', 'pcs_to_wol', 'send_files', 'list_credentials', 'remote_files') },
         @{ re = 'cat[a]?logo|categor|a[nn]ad|agreg|edit|cambi|modific|renombr|mueve|mover|borra|elimin|url|exe|msi|requisito|prerequisito|argumento|par[a]?metro|depend|reset|vaciar|catalog|add|change|modify|rename|move|delete|requirement|prereq|argument|param|empty'; add = @('add_app', 'search_winget', 'edit_app', 'delete_apps', 'move_apps', 'rename_category', 'delete_category', 'reset_database') },
         @{ re = 'export|import|json|copia|backup|sincron|sync|base de datos|archivo|fichero|espejo|fusion|merge|database|file|mirror'; add = @('export_data', 'import_data', 'sync_catalog', 'get_sync_settings', 'set_sync_settings') },
         @{ re = 'wol|wake|enciende|despierta|arranca|lan|mac|dispositivo|device|turn on|power on'; add = @('list_wol', 'wake_devices', 'add_wol_device', 'edit_wol_device', 'delete_wol_devices', 'edit_wol_pack', 'export_data', 'import_data') },
@@ -19362,7 +19662,7 @@ function Show-MainMenu {
 # Pure ASCII, PS 5.1 and 7+. Internal prefix: functions UI-*, variables $script:UI_*.
 # ============================================================================
 
-$script:UI_Version    = '1.11.0'
+$script:UI_Version    = '1.12.0'
 $script:UI_Sync       = $null       # synchronized hashtable shared with the listener runspace
 $script:UI_Job        = $null       # task running on the main thread
 $script:UI_JobActive  = $false      # prompts / screen clears / output are bridged to the browser
@@ -20078,7 +20378,7 @@ function UI-BuildOps {
     UI-Op 'tasks.run' $false $false 'Run scheduled task' { param($a) Start-ItbTask (UI-Str $a.name 80); Show-Message 'Started in the background.' 'Success'; UI-Result 'ok' }
     UI-Op 'fleet.list' $false $false 'Remote Box' {
         param($a)
-        $o = @{ pcs = @(Get-FleetPcs | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; Target = "$($_.Target)"; Ip = "$($_.Ip)"; Version = "$($_.Version)"; OS = "$($_.OS)"; WinRM = [bool]$_.WinRM; Group = "$($_.Group)"; LastSeen = "$($_.LastSeen)"; Manual = [bool]$_.Manual; Mac = "$($_.Mac)"; InWol = [bool]($_.Mac -and (Get-WolDeviceByMac (ConvertTo-WolMac "$($_.Mac)"))) } }); guide = @(Get-FleetGuideLines); role = (Get-ItbRole) }
+        $o = @{ pcs = @(Get-FleetPcs | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; Target = "$($_.Target)"; Ip = "$($_.Ip)"; Version = "$($_.Version)"; OS = "$($_.OS)"; WinRM = [bool]$_.WinRM; Group = "$($_.Group)"; LastSeen = "$($_.LastSeen)"; Manual = [bool]$_.Manual; Mac = "$($_.Mac)"; InWol = [bool]($_.Mac -and (Get-WolDeviceByMac (ConvertTo-WolMac "$($_.Mac)"))) } }); guide = @(Get-FleetGuideLines); role = (Get-ItbRole); creds = @(Get-FleetCreds | ForEach-Object { [ordered]@{ Name = $_.Name; User = $_.User; Pcs = @($_.Pcs); Note = $_.Note } }) }
         if ($a.agent -ne $false) { $o.agent = Get-ItbAgentStatus }
         UI-Result $o
     }
@@ -20109,7 +20409,7 @@ function UI-BuildOps {
         Show-PageTitle 'TEST CONNECTION (WinRM)'
         Initialize-FleetClient -Targets $pcs
         $rows = @(foreach ($p in $pcs) {
-            $r = Test-FleetPc -Computer $p
+            $r = Test-FleetPc -Computer $p -Credential (Resolve-FleetAuthFor -Computer $p -Auth (UI-Str $a.auth 60))
             if ($r.Ok) { Write-Host ("  [OK] {0}" -f $p) -ForegroundColor Green } else { Write-Host ("  [X]  {0}: {1}" -f $p, $r.Detail) -ForegroundColor Red; if ($r.Hint) { Write-Host ("       {0}" -f $r.Hint) -ForegroundColor Yellow } }
             [ordered]@{ Computer = $p; Ok = $r.Ok; Detail = $r.Detail; Hint = $r.Hint }
         })
@@ -20129,6 +20429,47 @@ function UI-BuildOps {
         if ($rows.Count -eq 0) { throw 'No PC selected.' }
         UI-Result @{ rows = @($rows | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; Mac = "$($_.Mac)"; Ok = ($_.Sent -gt 0); Detail = "$($_.Detail)" } }) }
     }
+    UI-Op 'cred.save' $false $true 'Save credential' {
+        param($a)
+        Assert-ItbOrchestrator
+        $pw = $null; if ("$($a.password)") { $pw = ConvertTo-SecureString -String "$($a.password)" -AsPlainText -Force }
+        $e = Set-FleetCred -Name (UI-Str $a.name 40) -User (UI-Str $a.user 128) -Password $pw -Pcs @((UI-Str $a.pcs 2000) -split '[,;\s]+' | Where-Object { $_ }) -Note (UI-Str $a.note 80)
+        if ($e) { throw $e }
+        UI-Result 'ok'
+    }
+    UI-Op 'cred.delete' $false $true 'Delete credential' {
+        param($a)
+        Assert-ItbOrchestrator
+        Remove-FleetCred -Names @(UI-Arr $a.names); UI-Result 'ok'
+    }
+    UI-Op 'rfs.list' $false $false 'Remote files' {
+        param($a)
+        Assert-ItbOrchestrator
+        $au = UI-Str $a.auth 60; if ($au -ieq 'ask') { throw "'Another user' is only available in the console explorer." }
+        UI-Result (Invoke-FleetFs -Computer (UI-Str $a.pc 253) -Op List -Path (UI-Str $a.path 1000) -Auth $au)
+    }
+    UI-Op 'rfs.read' $false $false 'Read remote file' {
+        param($a)
+        Assert-ItbOrchestrator
+        $au = UI-Str $a.auth 60; if ($au -ieq 'ask') { throw "'Another user' is only available in the console explorer." }
+        UI-Result (Invoke-FleetFs -Computer (UI-Str $a.pc 253) -Op ReadText -Path (UI-Str $a.path 1000) -Auth $au)
+    }
+    UI-Op 'rfs.act' $false $false 'Remote file change' {
+        param($a)
+        Assert-ItbOrchestrator
+        $au = UI-Str $a.auth 60; if ($au -ieq 'ask') { throw "'Another user' is only available in the console explorer." }
+        $op = switch (UI-Str $a.op 12) { 'Mkdir' { 'Mkdir' } 'NewFile' { 'NewFile' } 'WriteText' { 'WriteText' } 'Rename' { 'Rename' } 'Delete' { 'Delete' } default { throw 'Unknown operation.' } }
+        $arg = if ($op -eq 'WriteText') { "$($a.arg)" } else { UI-Str $a.arg 255 }
+        if ($op -eq 'WriteText' -and $arg.Length -gt 524288) { throw 'Content too large (max 512 KB).' }
+        UI-Result (Invoke-FleetFs -Computer (UI-Str $a.pc 253) -Op $op -Path (UI-Str $a.path 1000) -Arg $arg -Auth $au)
+    }
+    UI-Op 'rfs.get' $false $false 'Download remote file' {
+        param($a)
+        Assert-ItbOrchestrator
+        $au = UI-Str $a.auth 60; if ($au -ieq 'ask') { throw "'Another user' is only available in the console explorer." }
+        $e = Receive-FleetFile -Computer (UI-Str $a.pc 253) -RemotePath (UI-Str $a.path 1000) -LocalDir (UI-Str $a.dir 500) -Auth $au
+        UI-Result ([ordered]@{ Ok = (-not $e); Detail = "$e" })
+    }
     UI-Op 'fleet.send' $true $false 'Send files' {
         param($a)
         Assert-ItbOrchestrator
@@ -20138,7 +20479,7 @@ function UI-BuildOps {
         if ($paths.Count -eq 0) { throw 'Give at least one file or folder path (on this PC).' }
         if (-not (Test-FleetDestPath "$dest\")) { throw 'Destination must be an absolute path on the remote PC (C:\Folder or \\server\share).' }
         Show-PageTitle ("SEND {0} ITEM(S) TO {1} PC(S)" -f $paths.Count, $pcs.Count)
-        $rows = @(Send-FleetFiles -Computers $pcs -Paths $paths -Dest $dest -AskCredential:([bool]$a.altcred))
+        $rows = @(Send-FleetFiles -Computers $pcs -Paths $paths -Dest $dest -Auth (UI-Str $a.auth 60))
         UI-Result @{ rows = @($rows | ForEach-Object { [ordered]@{ Computer = "$($_.Computer)"; Name = "$($_.Name)"; Result = (Get-ExitResult $_.Code); Code = "$($_.Code)"; Detail = "$($_.Detail)" } }) }
     }
     UI-Op 'fleet.power' $true $false 'Remote power' {
@@ -20148,7 +20489,7 @@ function UI-BuildOps {
         $pcs = @(ConvertTo-ComputerList (UI-Str $a.computers 4000)); if ($pcs.Count -eq 0) { throw 'No valid computer names.' }
         $d = 0; if ($act -ne 'Cancel' -and (UI-Str $a.delay 12)) { $d = ConvertTo-DelaySeconds (UI-Str $a.delay 12); if ($d -lt 0) { throw 'Invalid time (use 30s, 30m, 2h, 1d or HH:mm).' } }
         Show-PageTitle ("REMOTE {0}: {1} PC(S)" -f $act.ToUpper(), $pcs.Count)
-        $rows = @(Invoke-FleetPower -Computers $pcs -Action $act -DelaySec $d -Message (UI-Str $a.message 200) -Force:([bool]$a.force) -AskCredential:([bool]$a.altcred))
+        $rows = @(Invoke-FleetPower -Computers $pcs -Action $act -DelaySec $d -Message (UI-Str $a.message 200) -Force:([bool]$a.force) -Auth (UI-Str $a.auth 60))
         UI-Result @{ rows = @($rows | ForEach-Object { [ordered]@{ Computer = "$($_.Computer)"; Name = "$($_.Name)"; Result = (Get-ExitResult $_.Code); Code = "$($_.Code)"; Detail = "$($_.Detail)" } }) }
     }
     UI-Op 'agent.enable' $true $true 'Agent mode ON' {
@@ -20175,10 +20516,10 @@ function UI-BuildOps {
         $pcs = @(ConvertTo-ComputerList (UI-Str $a.computers 4000))
         if ($pcs.Count -eq 0) { throw 'No valid computer names.' }
         Show-PageTitle ("REMOTE {0}: {1} APP(S), {2} SCRIPT(S) ON {3} PC(S)" -f $verb.ToUpper(), $list.Count, $scr.Count, $pcs.Count)
-        $cred = $null; if ([bool]$a.altcred) { $cred = Read-FleetCredential }
+        $au = UI-Str $a.auth 60
         $rows = @()
-        if ($list.Count -gt 0 -or $verb -eq 'UpgradeAll') { $rows += @(Invoke-RemoteDeploy -Computers $pcs -Apps $list -Verb $verb -Credential $cred) }
-        if ($scr.Count -gt 0) { $rows += @(Invoke-RemoteScripts -Computers $pcs -Scripts $scr -Credential $cred) }
+        if ($list.Count -gt 0 -or $verb -eq 'UpgradeAll') { $rows += @(Invoke-RemoteDeploy -Computers $pcs -Apps $list -Verb $verb -Auth $au) }
+        if ($scr.Count -gt 0) { $rows += @(Invoke-RemoteScripts -Computers $pcs -Scripts $scr -Auth $au) }
         UI-Result @{ rows = @($rows | ForEach-Object { [ordered]@{ Computer = "$($_.Computer)"; Name = "$($_.Name)"; Result = (Get-ExitResult $_.Code); Code = "$($_.Code)"; Detail = "$($_.Detail)" } }) }
     }
     UI-Op 'download.sha256' $true $false 'Compute SHA-256' {
@@ -21732,6 +22073,9 @@ textarea.code{font:12.5px/1.5 var(--mono);min-height:260px;white-space:pre;tab-s
 .rb-pc .tags{display:flex;gap:5px;flex-wrap:wrap}
 .rb-pc .qa{display:flex;gap:6px;border-top:1px solid var(--line);padding-top:8px;margin-top:2px}
 .rb-pc .qa .btn{flex:1;justify-content:center}
+.rb-crumbs{font-size:13px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.rb-ent svg{width:15px;height:15px;vertical-align:-2px;margin-right:4px}
+.rb-crumbs a{color:var(--acc);text-decoration:none;font-weight:600}
 .rb-guide summary{cursor:pointer;display:flex;gap:8px;align-items:center;font-weight:600;font-size:14px}
 .rb-guide summary svg{width:17px;height:17px;color:var(--acc)}
 .rb-guide[open] summary{margin-bottom:10px}
@@ -21924,6 +22268,36 @@ function debounce(fn, ms) { var t; return function () { var a = arguments, th = 
 
 /* ---------------------------------------------------------------- i18n --- */
 var ES = {
+  'Run with': 'Ejecutar con',
+  'Current account (this script\'s permissions)': 'Cuenta actual (permisos de este script)',
+  'Saved: automatic per PC': 'Guardada: autom\u00e1tica por PC',
+  'Saved': 'Guardada',
+  'Another user (asked in the console)': 'Otro usuario (se pide en la consola)',
+  'Credentials': 'Credenciales',
+  'Add credential': 'A\u00f1adir credencial',
+  'Edit credential': 'Editar credencial',
+  'Saved logins to use on one or several PCs (also this one). Passwords are protected with Windows DPAPI: only you, on this PC, can use them.': 'Accesos guardados para usar en uno o varios PCs (tambi\u00e9n este). Las contrase\u00f1as se protegen con DPAPI de Windows: solo t\u00fa, en este PC, puedes usarlas.',
+  'No saved credentials. Without one the script uses its own (current) permissions.': 'No hay credenciales guardadas. Sin ellas el script usa sus propios permisos (actuales).',
+  'User': 'Usuario',
+  'Password': 'Contrase\u00f1a',
+  'empty = keep': 'vac\u00edo = mantener',
+  'PCs that use it (names separated by space, * = all)': 'PCs que la usan (nombres separados por espacio, * = todos)',
+  'Note': 'Nota',
+  'Remote files': 'Archivos remotos',
+  'Back to Remote Box': 'Volver a Remote Box',
+  'Up': 'Subir',
+  'New folder': 'Nueva carpeta',
+  'New file': 'Nuevo archivo',
+  'Downloaded.': 'Descargado.',
+  'View / edit text': 'Ver / editar texto',
+  'Files': 'Archivos',
+  'Modified': 'Modificado',
+  'Empty folder.': 'Carpeta vac\u00eda.',
+  'Browse and change files on the remote PC with the permissions of the account you choose.': 'Explora y cambia archivos del PC remoto con los permisos de la cuenta que elijas.',
+  'The folder and everything inside it will be deleted.': 'Se borrar\u00e1 la carpeta y todo su contenido.',
+  'Local folder to save into (on this PC)': 'Carpeta local donde guardar (en este PC)',
+  'this PC name': 'nombre de este PC',
+  'Done.': 'Hecho.',
   'Send files': 'Enviar archivos',
   'Files / folders on this PC (one path per line)': 'Archivos / carpetas de este PC (una ruta por l\u00ednea)',
   'Destination folder on the remote PCs': 'Carpeta de destino en los PCs remotos',
@@ -22571,7 +22945,7 @@ function buildNav() {
   $('#brandSub').innerHTML = [('v' + (m.version || '?') + ' \u00b7 ' + (m.platform || '')), (m.machine || ''), (m.ps ? 'PowerShell ' + m.ps : '')].filter(Boolean).map(function (x) { return '<span title="' + esc(x) + '">' + esc(x) + '</span>'; }).join('');
   $('#searchTxt').textContent = t('Search');
 }
-function navLabel(id) { var n = NAV.filter(function (x) { return x.id === id; })[0]; return n ? t(n.l) : id; }
+function navLabel(id) { if (id === 'rfiles') { return t('Remote files'); } var n = NAV.filter(function (x) { return x.id === id; })[0]; return n ? t(n.l) : id; }
 function go(p, force) {
   if (!PAGES[p]) { p = 'dashboard'; }
   if (S.page === p && !force) { return; }
@@ -23469,11 +23843,11 @@ A.remoteSel = function (el) {
   var body = '<p>' + esc(verb === 'Install' ? t('Install on other PCs (WinRM):') : t('Uninstall on other PCs (WinRM):')) + '</p>' + appListHtml(l) +
     '<label class="f mt">' + esc(t('Computers')) + '<textarea class="in mono" name="pcs" rows="3" placeholder="PC01, PC02 192.168.1.20 ..." autofocus>' + esc((S.fleetPrefill || []).join(' ')) + '</textarea></label>' +
     (fleetPcs().length ? '<div class="row mt"><span class="muted small">' + esc(t('Known PCs')) + ':</span>' + fleetPcs().map(function (p) { return btn(p.Name, 'pcAdd', { sm: 1, data: 'data-n="' + esc(p.Target || p.Name) + '"' }); }).join('') + '</div>' : '<div class="muted small mt">' + esc(t('Tip: the Remote Box page finds the PCs that run ITToolBox and fills this list.')) + '</div>') +
-    '<label class="row mt" style="cursor:pointer"><input type="checkbox" class="chk" name="alt"><span>' + esc(t('Use other credentials (asked in the next step)')) + '</span></label>' +
+    '' + authSel() + '' +
     '<div class="note mt">' + esc(t('Needs PowerShell remoting on the targets, an admin account there and winget for Winget / Store apps. Downloads run on each PC with the SHA-256 check.')) + '</div>';
   formBox({ title: verb === 'Install' ? t('Install on other PCs') : t('Uninstall on other PCs'), wide: true, danger: verb !== 'Install', ok: verb === 'Install' ? t('Install') : t('Uninstall'), body: body,
     check: function (v) { return v.pcs.trim() ? '' : t('Computers') + ': ' + t('Required'); } }).then(function (v) {
-    if (v) { job('remote.deploy', { ids: l.map(function (a) { return a.ID; }), computers: v.pcs, verb: verb, altcred: !!v.alt }, (verb === 'Install' ? t('Install on other PCs') : t('Uninstall on other PCs')), { keepOpen: true }); }
+    if (v) { job('remote.deploy', { ids: l.map(function (a) { return a.ID; }), computers: v.pcs, verb: verb, auth: v.auth }, (verb === 'Install' ? t('Install on other PCs') : t('Uninstall on other PCs')), { keepOpen: true }); }
   });
 };
 
@@ -23519,7 +23893,7 @@ PAGES.remote = {
         return '<div class="rb-pc' + (on ? ' sel' : '') + '"><div class="hd"><input type="checkbox" class="chk" data-fs="' + esc(p.Name) + '" ' + (on ? 'checked' : '') + '><div class="av" style="background:' + hashCol(p.Name) + '">' + esc(initials(p.Name)) + '</div><div class="tx"><div class="nm"><span class="led ' + (isLive ? 'ok' : (p.WinRM ? 'warn' : '')) + '"></span>' + nm + '</div><div class="ds mono">' + esc(p.Ip || p.Target || '-') + '</div></div></div>' +
           '<div class="meta"><span class="mono">' + esc(p.Mac || t('MAC unknown')) + '</span></div>' +
           '<div class="tags">' + (p.Version ? '<span class="badge">v' + esc(p.Version) + '</span>' : '') + (p.Manual ? '<span class="badge">' + esc(t('manual')) + '</span>' : (p.WinRM ? '<span class="badge ok">WinRM</span>' : '<span class="badge warn">' + esc(t('WinRM off')) + '</span>')) + (p.InWol ? '<span class="badge info">WoL</span>' : '') + '</div>' +
-          '<div class="qa">' + q('Wake', 'play', t('Wake on LAN')) + q('Restart', 'refresh', t('Restart')) + q('Shutdown', 'power', t('Shut down')) + '</div></div>';
+          '<div class="qa">' + q('Wake', 'play', t('Wake on LAN')) + q('Restart', 'refresh', t('Restart')) + q('Shutdown', 'power', t('Shut down')) + '<button class="btn sm ghost" data-a="rfOpen" data-n="' + esc(p.Target || p.Name) + '" title="' + esc(t('Files')) + '">' + ico('server') + '</button></div></div>';
       }).join('');
       var allOn = pcs.length && pcs.every(function (p) { return S.sel.fleet[p.Name]; });
       var bulk = n ? '<div class="bulk"><b>' + n + ' ' + esc(t('selected')) + '</b><div class="sp"></div>' + btn(t('Install'), 'fleetDeploy', { kind: 'pri', ic: 'download', data: 'data-v="Install"' }) + btn(t('Uninstall'), 'fleetDeploy', { ic: 'trash', data: 'data-v="Uninstall"' }) +
@@ -23529,6 +23903,7 @@ PAGES.remote = {
         '<div class="mt">' + emptyBox('server', t('No PCs yet'), fl ? t('Run Discover (the PCs need agent mode ON) or add PCs by name / IP.') : t('Working...'), btn(t('Discover'), 'fleetDiscover', { kind: 'pri', ic: 'wifi' }) + btn(t('Add PC'), 'fleetAdd', { ic: 'plus' })) + '</div>';
     }
     if (role === 'None' && fl) { out += '<div class="note mt">' + esc(t('Choose a role for this PC. A PC is either Orchestrator or Agent, never both.')) + '</div>'; }
+    if (role === 'Orchestrator') { out += credCard(); }
     out += '<details class="card mt rb-guide"><summary>' + ico('layers') + esc(t('How it works')) + '</summary><div class="mono small" style="white-space:pre-wrap">' + esc(fl ? arr(fl.guide).join('\n') : '') + '</div></details>';
     return out;
   },
@@ -23570,10 +23945,10 @@ A.fleetSend = function () {
   formBox({ title: t('Send files'), ok: t('Send'), wide: true, body: '<label class="f">' + esc(t('Computers')) + '<textarea class="in mono" name="pcs" rows="2">' + esc(l.join(' ')) + '</textarea></label>' +
     '<label class="f mt">' + esc(t('Files / folders on this PC (one path per line)')) + '<textarea class="in mono" name="paths" rows="4" placeholder="C:\\Installers\\app.msi" autofocus></textarea></label>' +
     '<label class="f mt">' + esc(t('Destination folder on the remote PCs')) + '<input class="in mono" name="dest" placeholder="C:\\Temp\\ITB"></label>' +
-    '<label class="row mt" style="cursor:pointer"><input type="checkbox" class="chk" name="alt"><span>' + esc(t('Use other credentials (asked in the next step)')) + '</span></label>' +
+    '' + authSel() + '' +
     '<div class="note mt">' + esc(t('Copies over WinRM (max 2 GB). Existing files with the same name are overwritten.')) + '</div>',
     check: function (v) { if (!v.pcs.trim()) { return t('Computers') + ': ' + t('Required'); } if (!v.paths.trim()) { return t('Files / folders on this PC (one path per line)'); } return /^([A-Za-z]:\\|\\\\[^\\]+\\[^\\]+)/.test(v.dest.trim()) ? '' : t('Destination folder on the remote PCs') + ': C:\\Folder'; } }).then(function (v) {
-    if (v) { job('fleet.send', { computers: v.pcs, paths: v.paths, dest: v.dest.trim(), altcred: !!v.alt }, t('Send files'), { keepOpen: true }); }
+    if (v) { job('fleet.send', { computers: v.pcs, paths: v.paths, dest: v.dest.trim(), auth: v.auth }, t('Send files'), { keepOpen: true }); }
   });
 };
 A.fleetWol = function () {
@@ -23583,8 +23958,8 @@ A.fleetWol = function () {
 A.pcAdd = function (el) { var ta = document.querySelector('textarea[name="pcs"]'); if (ta) { ta.value = (ta.value.trim() + ' ' + el.getAttribute('data-n')).trim(); } };
 A.fleetUpgrade = function () {
   var l = fleetTargets(); if (!l.length) { return; }
-  formBox({ title: t('Update all apps'), ok: t('Update'), danger: true, body: '<p>' + esc(l.join(', ')) + '</p><label class="row mt" style="cursor:pointer"><input type="checkbox" class="chk" name="alt"><span>' + esc(t('Use other credentials (asked in the next step)')) + '</span></label>', check: function () { return ''; } }).then(function (v) {
-    if (v) { job('remote.deploy', { ids: [], computers: l.join(' '), verb: 'UpgradeAll', altcred: !!v.alt }, t('Update all apps'), { keepOpen: true }); }
+  formBox({ title: t('Update all apps'), ok: t('Update'), danger: true, body: '<p>' + esc(l.join(', ')) + '</p>' + authSel() + '', check: function () { return ''; } }).then(function (v) {
+    if (v) { job('remote.deploy', { ids: [], computers: l.join(' '), verb: 'UpgradeAll', auth: v.auth }, t('Update all apps'), { keepOpen: true }); }
   });
 };
 // Install / uninstall: apps, packs and scripts in one dialog
@@ -23597,7 +23972,7 @@ A.fleetDeploy = function (el) {
     '<input class="in mt" id="rbFilter" placeholder="' + esc(t('Filter...')) + '">' +
     list('a', apps().map(function (a) { return { v: a.ID, n: a.Name, d: a.Category }; }), t('Applications')) +
     (inst ? list('p', packs().map(function (p) { return { v: p.Name, n: p.Name, d: arr(p.Apps).length + ' ' + t('apps') }; }), t('Packs')) + list('s', sc.map(function (s) { return { v: s.Name, n: s.Name, d: s.Category }; }), t('Scripts')) : '') +
-    '<label class="row mt" style="cursor:pointer"><input type="checkbox" class="chk" name="alt"><span>' + esc(t('Use other credentials (asked in the next step)')) + '</span></label>' +
+    '' + authSel() + '' +
     '<div class="note mt">' + esc(t('Needs PowerShell remoting on the targets and an admin account there. Scripts run on each PC with its own PowerShell.')) + '</div>';
   var picked = { a: [], p: [], s: [] };
   formBox({ title: inst ? t('Install on PCs') : t('Uninstall on PCs'), wide: true, danger: !inst, ok: inst ? t('Install') : t('Uninstall'), body: body,
@@ -23611,7 +23986,7 @@ A.fleetDeploy = function (el) {
       if (!v.pcs.trim()) { return t('Computers') + ': ' + t('Required'); }
       return picked.a.length + picked.p.length + picked.s.length ? '' : t('Select at least one application, pack or script.');
     } }).then(function (v) {
-    if (v) { job('remote.deploy', { ids: picked.a, packs: picked.p, scripts: picked.s, computers: v.pcs, verb: verb, altcred: !!v.alt }, inst ? t('Install on PCs') : t('Uninstall on PCs'), { keepOpen: true }); }
+    if (v) { job('remote.deploy', { ids: picked.a, packs: picked.p, scripts: picked.s, computers: v.pcs, verb: verb, auth: v.auth }, inst ? t('Install on PCs') : t('Uninstall on PCs'), { keepOpen: true }); }
   });
 };
 // Power: Wake | Restart | Shutdown | Sched (scheduled restart / shutdown) | Cancel
@@ -23627,10 +24002,10 @@ A.fleetPower = function (el) {
   var body = '<p class="mono small">' + esc(l.join(', ')) + '</p>' +
     (sched ? '<div class="form c2"><label class="f">' + esc(t('Action')) + '<select class="in" name="what"><option value="Restart">' + esc(t('Restart')) + '</option><option value="Shutdown">' + esc(t('Shut down')) + '</option></select></label><label class="f">' + esc(t('When')) + '<input class="in mono" name="delay" value="30m" placeholder="30s | 30m | 2h | 22:30"></label></div>' : '') +
     (!cancel ? '<label class="f mt">' + esc(t('Message for the user (optional)')) + '<input class="in" name="msg" maxlength="200"></label>' + (!sched ? '<label class="f mt">' + esc(t('Delay (optional)')) + '<input class="in mono" name="delay" placeholder="0 | 30s | 5m"></label>' : '') + '<label class="row mt" style="cursor:pointer"><input type="checkbox" class="chk" name="force"><span>' + esc(t('Force: close apps without asking')) + '</span></label>' : '') +
-    '<label class="row mt" style="cursor:pointer"><input type="checkbox" class="chk" name="alt"><span>' + esc(t('Use other credentials (asked in the next step)')) + '</span></label>';
+    '' + authSel() + '';
   formBox({ title: title, ok: title, danger: act === 'Shutdown' || (sched), body: body, check: function (v) { return sched && !/^(\d{1,7}\s*[smhd]?|([01]?\d|2[0-3]):[0-5]\d)$/i.test((v.delay || '').trim()) ? t('When') + ': 30s | 30m | 2h | 22:30' : ''; } }).then(function (v) {
     if (!v) { return; }
-    job('fleet.power', { computers: l.join(' '), action: cancel ? 'Cancel' : (sched ? v.what : act), delay: (v.delay || '').trim(), message: (v.msg || '').trim(), force: !!v.force, altcred: !!v.alt }, title, { keepOpen: true });
+    job('fleet.power', { computers: l.join(' '), action: cancel ? 'Cancel' : (sched ? v.what : act), delay: (v.delay || '').trim(), message: (v.msg || '').trim(), force: !!v.force, auth: v.auth }, title, { keepOpen: true });
   });
 };
 A.agentOn = function () {
@@ -23643,6 +24018,113 @@ A.agentOn = function () {
 A.agentOff = function () {
   formBox({ title: t('Turn off'), ok: t('Turn off'), danger: true, body: '<p>' + esc(t('Removes the startup task, the discovery firewall rule and the agent folder.')) + '</p><label class="row mt" style="cursor:pointer"><input type="checkbox" class="chk" name="dr"><span>' + esc(t('Also turn WinRM off')) + '</span></label>', check: function () { return ''; } }).then(function (v) {
     if (v) { job('agent.disable', { remoting: !!v.dr }, t('Turn off'), { keepOpen: true }).then(A.fleetLoad); }
+  });
+};
+
+/* ------------------------------------------------- credentials + remote files --- */
+function authSel() {
+  var cs = arr(S.fleet && S.fleet.creds);
+  return '<label class="f mt">' + esc(t('Run with')) + '<select class="in" name="auth"><option value="current">' + esc(t("Current account (this script's permissions)")) + '</option><option value="auto">' + esc(t('Saved: automatic per PC')) + '</option>' +
+    cs.map(function (c) { return '<option value="' + esc(c.Name) + '">' + esc(t('Saved') + ': ' + c.Name + ' (' + c.User + ')') + '</option>'; }).join('') + '<option value="ask">' + esc(t('Another user (asked in the console)')) + '</option></select></label>';
+}
+function credCard() {
+  var cs = arr(S.fleet && S.fleet.creds);
+  var rows = cs.map(function (c) {
+    return '<tr><td><b>' + esc(c.Name) + '</b></td><td class="mono small">' + esc(c.User) + '</td><td class="small">' + (arr(c.Pcs).length ? esc(arr(c.Pcs).join(', ')) : '<span class="muted">' + esc(t('none')) + '</span>') + '</td><td class="small">' + esc(c.Note || '') + '</td><td style="text-align:right;white-space:nowrap">' +
+      '<button class="btn sm ghost" data-a="credEdit" data-n="' + esc(c.Name) + '" title="' + esc(t('Edit')) + '">' + ico('edit') + '</button><button class="btn sm ghost" data-a="credDel" data-n="' + esc(c.Name) + '" title="' + esc(t('Delete')) + '">' + ico('trash') + '</button></td></tr>';
+  }).join('');
+  return '<div class="card mt"><div class="row" style="justify-content:space-between"><h3>' + ico('lock') + esc(t('Credentials')) + '</h3>' + btn(t('Add credential'), 'credEdit', { ic: 'plus', kind: 'pri' }) + '</div>' +
+    '<div class="sub">' + esc(t('Saved logins to use on one or several PCs (also this one). Passwords are protected with Windows DPAPI: only you, on this PC, can use them.')) + '</div>' +
+    (cs.length ? '<div class="wrap mt"><table class="tbl"><thead><tr><th>' + esc(t('Name')) + '</th><th>' + esc(t('User')) + '</th><th>PCs</th><th>' + esc(t('Note')) + '</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<div class="muted mt">' + esc(t('No saved credentials. Without one the script uses its own (current) permissions.')) + '</div>') + '</div>';
+}
+A.credEdit = function (el) {
+  var n = el.getAttribute('data-n') || '', c = arr(S.fleet && S.fleet.creds).filter(function (x) { return x.Name === n; })[0] || {};
+  formBox({ title: n ? t('Edit credential') : t('Add credential'), ok: t('Save'), body: '<div class="form c2"><label class="f">' + esc(t('Name')) + '<input class="in" name="name" value="' + esc(c.Name || '') + '" ' + (n ? 'readonly' : 'autofocus') + ' maxlength="40"></label>' +
+    '<label class="f">' + esc(t('User')) + '<input class="in mono" name="user" value="' + esc(c.User || '') + '" placeholder="DOMAIN\\user" autocomplete="off"></label></div>' +
+    '<label class="f mt">' + esc(t('Password')) + (n ? ' (' + esc(t('empty = keep')) + ')' : '') + '<input class="in" type="password" name="pw" autocomplete="new-password"></label>' +
+    '<label class="f mt">' + esc(t('PCs that use it (names separated by space, * = all)')) + '<input class="in mono" name="pcs" value="' + esc(arr(c.Pcs).join(' ')) + '" placeholder="PC01 SRV-FILES ' + esc(t('this PC name')) + '"></label>' +
+    '<label class="f mt">' + esc(t('Note')) + '<input class="in" name="note" value="' + esc(c.Note || '') + '" maxlength="80"></label>',
+    check: function (v) { if (!v.name.trim() || !v.user.trim()) { return t('Name') + ' / ' + t('User') + ': ' + t('Required'); } if (!n && !v.pw) { return t('Password') + ': ' + t('Required'); } return ''; } }).then(function (v) {
+    if (v) { quick('cred.save', { name: v.name.trim(), user: v.user.trim(), password: v.pw, pcs: v.pcs, note: v.note }, t('Saved.')).then(A.fleetLoad); }
+  });
+};
+A.credDel = function (el) {
+  var n = el.getAttribute('data-n');
+  confirmBox(t('Delete'), '<p>' + esc(n) + '</p>', { danger: true, ok: t('Delete') }).then(function (ok) { if (ok) { quick('cred.delete', { names: [n] }, t('Deleted.')).then(A.fleetLoad); } });
+};
+/* ---- remote file explorer (page 'rfiles') ---- */
+function rfJoin(d, n) { return d.replace(/\\+$/, '') + '\\' + n; }
+function rfParent(p) { p = p.replace(/\\+$/, ''); if (/^[A-Za-z]:$/.test(p)) { return ''; } var i = p.lastIndexOf('\\'); if (i < 0) { return ''; } var r = p.substring(0, i); return /^[A-Za-z]:$/.test(r) ? r + '\\' : r; }
+function rfSize(n) { if (n >= 1073741824) { return (n / 1073741824).toFixed(1) + ' GB'; } if (n >= 1048576) { return (n / 1048576).toFixed(1) + ' MB'; } return Math.max(1, Math.ceil(n / 1024)) + ' KB'; }
+A.rfOpen = function (el) {
+  S.rf = { pc: el.getAttribute('data-n'), path: '', items: [], auth: 'current', err: '', note: '' };
+  go('rfiles', true); A.rfLoad();
+};
+A.rfLoad = function (path) {
+  var r = S.rf; if (!r) { return; }
+  if (typeof path === 'string') { r.path = path; }
+  r.err = ''; r.busy = true; render(true);
+  api('rfs.list', { pc: r.pc, path: r.path, auth: r.auth }).then(function (j) {
+    r.busy = false;
+    if (!j.ok) { r.err = j.error || t('Error'); r.items = []; }
+    else if (j.result && j.result.Ok === false) { r.err = j.result.Detail; r.items = []; }
+    else { r.items = arr(j.result.Items); r.note = j.result.Detail || ''; }
+    if (S.page === 'rfiles') { render(true); }
+  });
+};
+function rfCall(op, path, arg, msg) {
+  var r = S.rf;
+  return quick('rfs.act', { pc: r.pc, op: op, path: path, arg: arg || '', auth: r.auth }).then(function (x) {
+    if (x && x.Ok === false) { toast(x.Detail, 'err', 7000); } else { toast(msg || (x && x.Detail) || t('Done.'), 'ok'); }
+    A.rfLoad();
+  });
+}
+PAGES.rfiles = {
+  render: function () {
+    var r = S.rf; if (!r) { setTimeout(function () { go('remote', true); }, 0); return ''; }
+    var cs = arr(S.fleet && S.fleet.creds);
+    var crumbs = '<a href="#" data-a="rfGo" data-p="">' + esc(r.pc) + '</a>';
+    if (r.path) { var acc = ''; r.path.split('\\').filter(Boolean).forEach(function (seg, i) { acc += (i ? '\\' : '') + seg; var full = i === 0 && /:$/.test(seg) ? seg + '\\' : acc; crumbs += ' <span class="muted">/</span> <a href="#" data-a="rfGo" data-p="' + esc(full) + '">' + esc(seg) + '</a>'; }); }
+    var tb = '<div class="row" style="gap:8px;flex-wrap:wrap">' + btn(t('Back to Remote Box'), 'rfBack', { ic: 'x' }) + btn(t('Up'), 'rfUp', { ic: 'refresh', dis: !r.path }) + btn(t('Refresh'), 'rfRefresh', { ic: 'refresh' }) +
+      btn(t('New folder'), 'rfMkdir', { ic: 'plus', dis: !r.path }) + btn(t('New file'), 'rfNewFile', { ic: 'plus', dis: !r.path }) + btn(t('Upload'), 'rfUpload', { ic: 'upload', kind: 'pri', dis: !r.path }) +
+      '<div class="sp"></div><select class="in" id="rfAuth" style="max-width:300px"><option value="current">' + esc(t("Current account (this script's permissions)")) + '</option><option value="auto">' + esc(t('Saved: automatic per PC')) + '</option>' +
+      cs.map(function (c) { return '<option value="' + esc(c.Name) + '"' + (r.auth === c.Name ? ' selected' : '') + '>' + esc(t('Saved') + ': ' + c.Name) + '</option>'; }).join('') + '</select></div>';
+    var rows = r.items.map(function (it, i) {
+      var act = it.IsDir ? '' : '<button class="btn sm ghost" data-a="rfEdit" data-i="' + i + '" title="' + esc(t('View / edit text')) + '">' + ico('code') + '</button><button class="btn sm ghost" data-a="rfGet" data-i="' + i + '" title="' + esc(t('Download')) + '">' + ico('download') + '</button>';
+      if (r.path) { act += '<button class="btn sm ghost" data-a="rfRen" data-i="' + i + '" title="' + esc(t('Rename')) + '">' + ico('edit') + '</button><button class="btn sm ghost" data-a="rfDel" data-i="' + i + '" title="' + esc(t('Delete')) + '">' + ico('trash') + '</button>'; }
+      return '<tr><td>' + (it.IsDir ? '<a href="#" data-a="rfGo" data-p="' + esc(r.path ? rfJoin(r.path, it.Name) : it.Name) + '"><b class="rb-ent">' + ico('layers') + ' ' + esc(it.Name) + '</b></a>' : esc(it.Name)) + '</td><td class="small">' + (it.IsDir ? (r.path ? '' : esc(it.Modified)) : esc(rfSize(it.Size))) + '</td><td class="small">' + (r.path ? esc(it.Modified) : '') + '</td><td style="text-align:right;white-space:nowrap">' + act + '</td></tr>';
+    }).join('');
+    return hdr('', esc(t('Browse and change files on the remote PC with the permissions of the account you choose.'))) + '<div class="card">' + tb + '<div class="mt rb-crumbs">' + crumbs + '</div>' +
+      (r.err ? '<div class="note err mt">' + esc(r.err) + '</div>' : '') + (r.busy ? '<div class="muted mt">' + esc(t('Working...')) + '</div>' : '') +
+      (r.items.length ? '<div class="wrap mt"><table class="tbl"><thead><tr><th>' + esc(t('Name')) + '</th><th>' + esc(t('Size')) + '</th><th>' + esc(t('Modified')) + '</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>' : (!r.busy && !r.err ? '<div class="muted mt">' + esc(t('Empty folder.')) + '</div>' : '')) +
+      (r.note ? '<div class="muted small mt">' + esc(r.note) + '</div>' : '') + '</div>';
+  },
+  mount: function () { var s = $('#rfAuth'); if (s) { s.value = S.rf.auth; s.addEventListener('change', function () { S.rf.auth = s.value; A.rfLoad(''); }); } }
+};
+A.rfBack = function () { go('remote', true); };
+A.rfGo = function (el) { A.rfLoad(el.getAttribute('data-p') || ''); };
+A.rfUp = function () { A.rfLoad(rfParent(S.rf.path)); };
+A.rfRefresh = function () { A.rfLoad(); };
+A.rfMkdir = function () { formBox({ title: t('New folder'), body: '<label class="f">' + esc(t('Name')) + '<input class="in" name="n" autofocus></label>', check: function (v) { return v.n.trim() ? '' : t('Name') + ': ' + t('Required'); } }).then(function (v) { if (v) { rfCall('Mkdir', S.rf.path, v.n.trim()); } }); };
+A.rfNewFile = function () { formBox({ title: t('New file'), body: '<label class="f">' + esc(t('Name')) + '<input class="in" name="n" autofocus></label>', check: function (v) { return v.n.trim() ? '' : t('Name') + ': ' + t('Required'); } }).then(function (v) { if (v) { rfCall('NewFile', S.rf.path, v.n.trim()); } }); };
+A.rfRen = function (el) { var it = S.rf.items[+el.getAttribute('data-i')]; formBox({ title: t('Rename'), body: '<label class="f">' + esc(t('New name')) + '<input class="in" name="n" value="' + esc(it.Name) + '" autofocus></label>', check: function (v) { return v.n.trim() ? '' : t('Name') + ': ' + t('Required'); } }).then(function (v) { if (v) { rfCall('Rename', rfJoin(S.rf.path, it.Name), v.n.trim()); } }); };
+A.rfDel = function (el) { var it = S.rf.items[+el.getAttribute('data-i')], p = rfJoin(S.rf.path, it.Name); confirmBox(t('Delete'), '<p class="mono small">' + esc(S.rf.pc + ': ' + p) + '</p>' + (it.IsDir ? '<p>' + esc(t('The folder and everything inside it will be deleted.')) + '</p>' : ''), { danger: true, ok: t('Delete') }).then(function (ok) { if (ok) { rfCall('Delete', p, '', t('Deleted.')); } }); };
+A.rfEdit = function (el) {
+  var it = S.rf.items[+el.getAttribute('data-i')], p = rfJoin(S.rf.path, it.Name);
+  quick('rfs.read', { pc: S.rf.pc, path: p, auth: S.rf.auth }).then(function (x) {
+    if (!x || x.Ok === false) { toast((x && x.Detail) || t('Error'), 'err', 7000); return; }
+    formBox({ title: it.Name, ok: t('Save'), wide: true, body: '<textarea class="in mono" name="txt" rows="18" style="width:100%;white-space:pre" spellcheck="false">' + esc(x.Text) + '</textarea>', check: function () { return ''; } }).then(function (v) { if (v) { rfCall('WriteText', p, v.txt, t('Saved.')); } });
+  });
+};
+A.rfGet = function (el) {
+  var it = S.rf.items[+el.getAttribute('data-i')], p = rfJoin(S.rf.path, it.Name);
+  formBox({ title: t('Download'), ok: t('Download'), body: '<p class="mono small">' + esc(S.rf.pc + ': ' + p) + '</p><label class="f">' + esc(t('Local folder to save into (on this PC)')) + '<input class="in mono" name="d" placeholder="C:\\Downloads" autofocus></label>', check: function (v) { return v.d.trim() ? '' : t('Required'); } }).then(function (v) {
+    if (v) { quick('rfs.get', { pc: S.rf.pc, path: p, dir: v.d.trim(), auth: S.rf.auth }).then(function (x) { toast(x && x.Ok ? t('Downloaded.') : ((x && x.Detail) || t('Error')), x && x.Ok ? 'ok' : 'err', 7000); }); }
+  });
+};
+A.rfUpload = function () {
+  formBox({ title: t('Upload'), ok: t('Upload'), wide: true, body: '<p class="mono small">' + esc(S.rf.pc + ': ' + S.rf.path) + '</p><label class="f">' + esc(t('Files / folders on this PC (one path per line)')) + '<textarea class="in mono" name="paths" rows="4" autofocus></textarea></label>', check: function (v) { return v.paths.trim() ? '' : t('Required'); } }).then(function (v) {
+    if (v) { job('fleet.send', { computers: S.rf.pc, paths: v.paths, dest: S.rf.path, auth: S.rf.auth }, t('Upload'), { keepOpen: true }).then(function () { A.rfLoad(); }); }
   });
 };
 

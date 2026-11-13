@@ -164,9 +164,9 @@ Check 'fleet: agent beacon answers discovery (UDP round trip, group filter, save
 Check 'fleet: agent needs Administrator / ps1 file' { if ($isWin) { $true } else { $r = $false; try { [void](Enable-ItbAgent) } catch { $r = ("$($_.Exception.Message)" -match 'Administrator') }; $r } }
 Check 'fleet: Web UI operations and AI actions exist' {
     UI-BuildOps
-    $ops = @('fleet.list', 'fleet.discover', 'fleet.add', 'fleet.forget', 'fleet.test', 'agent.enable', 'agent.disable', 'remote.deploy', 'role.set', 'fleet.wol', 'fleet.wake', 'fleet.power', 'fleet.send') | Where-Object { -not $script:UI_Ops.ContainsKey($_) }
+    $ops = @('fleet.list', 'fleet.discover', 'fleet.add', 'fleet.forget', 'fleet.test', 'agent.enable', 'agent.disable', 'remote.deploy', 'role.set', 'fleet.wol', 'fleet.wake', 'fleet.power', 'fleet.send', 'cred.save', 'cred.delete', 'rfs.list', 'rfs.read', 'rfs.act', 'rfs.get') | Where-Object { -not $script:UI_Ops.ContainsKey($_) }
     AI-BuildActions
-    $ai = @('discover_pcs', 'agent_mode', 'deploy_apps', 'remote_power', 'orchestrator_mode', 'pcs_to_wol', 'send_files') | Where-Object { -not $script:AI_Actions.Contains($_) }
+    $ai = @('discover_pcs', 'agent_mode', 'deploy_apps', 'remote_power', 'orchestrator_mode', 'pcs_to_wol', 'send_files', 'list_credentials', 'remote_files') | Where-Object { -not $script:AI_Actions.Contains($_) }
     @($ops).Count -eq 0 -and @($ai).Count -eq 0 -and ($text -match "id: 'remote'") -and ($text -match 'PAGES\.remote') -and $text.Contains('Show-FleetMenu')
 }
 
@@ -244,6 +244,53 @@ Check 'remote box: send files (destination check, WinRM session mocked)' {
     } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
 }
 
+Check 'remote box: credential manager (store, assignment, per-PC resolution)' {
+    $cf = Get-FleetCredFile; $bak = $null; if (Test-Path -LiteralPath $cf) { $bak = [IO.File]::ReadAllText($cf) }
+    function Protect-FleetSecret { param($Secret) return 'ENC:' + [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($Secret)) }
+    function Unprotect-FleetSecret { param($Text) return (ConvertTo-SecureString -String ($Text -replace '^ENC:', '') -AsPlainText -Force) }
+    function Write-ItbHistory { param($Action, $Result, $Target, $Detail) }
+    try {
+        Remove-Item -LiteralPath $cf -Force -ErrorAction SilentlyContinue
+        $pw = ConvertTo-SecureString 'S3cret!' -AsPlainText -Force
+        $e1 = Set-FleetCred -Name 'Dom Admin' -User 'CORP\adm' -Password $pw -Pcs @('PC1', 'pc2')
+        $e2 = Set-FleetCred -Name 'Local' -User '.\admin' -Password $pw -Pcs @('*')
+        $bad1 = Set-FleetCred -Name 'ask' -User 'x\y' -Password $pw; $bad2 = Set-FleetCred -Name 'New' -User 'x\y' -Password $null
+        $e3 = Set-FleetCred -Name 'dom admin' -User 'CORP\adm2' -Password $null -Pcs @('PC1')
+        $all = @(Get-FleetCreds); $raw = [IO.File]::ReadAllText($cf)
+        $c = Get-FleetCredential 'Dom Admin'
+        $okStore = $null -eq $e1 -and $null -eq $e2 -and $bad1 -and $bad2 -and $null -eq $e3 -and $all.Count -eq 2 -and ($all | Where-Object Name -eq 'Dom Admin').User -eq 'CORP\adm2' -and $c.UserName -eq 'CORP\adm2' -and $c.GetNetworkCredential().Password -eq 'S3cret!' -and $raw -match 'ENC:'
+        $r1 = (Resolve-FleetAuthFor -Computer 'PC1' -Auth 'auto').UserName; $r2 = (Resolve-FleetAuthFor -Computer 'OTHER' -Auth 'auto').UserName
+        $r3 = $null -eq (Resolve-FleetAuthFor -Computer 'PC1' -Auth 'current'); $r4 = (Resolve-FleetAuthFor -Computer 'PC1' -Auth 'Local').UserName
+        $r5 = $false; try { [void](Resolve-FleetAuthFor -Computer 'PC1' -Auth 'nope') } catch { $r5 = $true }
+        $g = @(Split-FleetAuth -Computers @('PC1', 'PC9', 'PC1b') -Auth 'auto')
+        $script:got = @(); function Fake-Cmd { param($Computers, $Credential, $Auth) $script:got += "$(@($Computers) -join ',')|$($Credential.UserName)"; return @([pscustomobject]@{ Computer = 'x'; Code = 0 }) }
+        $rows = @(Invoke-FleetAuthSplit -Cmd 'Fake-Cmd' -Params @{ Computers = @('PC1', 'PC9'); Auth = 'auto' } -Auth 'auto')
+        Remove-FleetCred -Names @('Local')
+        if (-not $okStore) { throw ("e1=$e1 e2=$e2 bad1=$bad1 bad2=$bad2 e3=$e3 n=$($all.Count) u=$(($all | Where-Object Name -eq 'Dom Admin').User) c=$($c.UserName) pw=$($c.GetNetworkCredential().Password) raw=$raw") }
+        $okStore -and $r1 -eq 'CORP\adm2' -and $r2 -eq '.\admin' -and $r3 -and $r4 -eq '.\admin' -and $r5 -and $g.Count -eq 2 -and $rows.Count -eq 2 -and ($script:got -contains 'PC1|CORP\adm2') -and ($script:got -contains 'PC9|.\admin') -and @(Get-FleetCreds).Count -eq 1
+    } finally { if ($null -ne $bak) { [IO.File]::WriteAllText($cf, $bak) } else { Remove-Item -LiteralPath $cf -Force -ErrorAction SilentlyContinue } }
+}
+Check 'remote box: file explorer operations (remote block run locally)' {
+    $d = Join-Path ([IO.Path]::GetTempPath()) ('itb_fs_' + [Guid]::NewGuid().ToString('N')); [void](New-Item -ItemType Directory -Path $d)
+    try {
+        $fs = $script:RemoteFsSb
+        $a = & $fs 'Mkdir' $d 'sub'; $b = & $fs 'NewFile' $d 'a.txt'; $b2 = & $fs 'NewFile' $d 'a.txt'; $bad = & $fs 'Mkdir' $d '..\x'
+        $w = & $fs 'WriteText' (Join-Path $d 'a.txt') "hello`nworld"; $rd = & $fs 'ReadText' (Join-Path $d 'a.txt') ''
+        $rn = & $fs 'Rename' (Join-Path $d 'a.txt') 'b.txt'; $l = & $fs 'List' $d ''
+        $dl = & $fs 'Delete' (Join-Path $d 'sub') ''; $l2 = & $fs 'List' $d ''; $root = & $fs 'Delete' ([IO.Path]::GetPathRoot($d)) ''
+        $a.Ok -and $b.Ok -and -not $b2.Ok -and -not $bad.Ok -and $w.Ok -and $rd.Text -eq "hello`nworld" -and $rn.Ok -and @($l.Items).Count -eq 2 -and $l.Items[0].IsDir -and $dl.Ok -and @($l2.Items).Count -eq 1 -and $l2.Items[0].Name -eq 'b.txt' -and -not $root.Ok
+    } finally { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }
+}
+Check 'remote box: Invoke-FleetFs validates paths and goes through WinRM (mocked)' {
+    $script:cap = $null
+    function Initialize-FleetClient { param($Targets) }
+    function Write-ItbHistory { param($Action, $Result, $Target, $Detail) }
+    function Invoke-Command { param($ComputerName, $ScriptBlock, $ArgumentList, $ErrorAction, $Credential) $script:cap = @{ Pc = $ComputerName; Args = @($ArgumentList) }; return [pscustomobject]@{ Ok = $true; Detail = 'x'; Items = @() } }
+    $r = Invoke-FleetFs -Computer 'PC1' -Op Rename -Path 'C:\Temp\a.txt' -Arg 'b.txt'
+    $e = $false; try { [void](Invoke-FleetFs -Computer 'PC1' -Op Delete -Path 'relative\x') } catch { $e = $true }
+    $e2 = $false; try { [void](Invoke-FleetFs -Computer 'PC1' -Op Delete -Path '') } catch { $e2 = $true }
+    $r.Ok -and $script:cap.Pc -eq 'PC1' -and ($script:cap.Args -join '|') -eq 'Rename|C:\Temp\a.txt|b.txt' -and $e -and $e2 -and ((Get-RemoteParent 'C:\a\b') -eq 'C:\a') -and ((Get-RemoteParent 'C:\a') -eq 'C:\') -and ((Get-RemoteParent 'C:\') -eq '')
+}
 Check 'start mode: Agent Mode wired (selector, setting, web, dispatch)' {
     $text.Contains("'4' { `$script:ItbAgentStart = `$true; return }") -and $text.Contains("'Classic', 'AI', 'UI', 'Agent') -notcontains") -and $text.Contains("'AI', 'Classic', 'UI', 'Agent') | Where-Object") -and $text.Contains('Show-ItbAgentMode') -and $text.Contains("['Agent', t('Agent Mode (receive orders)')]")
 }

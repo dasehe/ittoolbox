@@ -3,6 +3,17 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.20.0:
+  NEW   REMOTE FILE EXPLORER (orchestrator -> agent PCs, WinRM): browse drives / folders, create
+        folders and files, edit text files (max 512 KB), rename, delete (system folders refused),
+        upload and download, with the permissions of the account chosen. Console [E], Web UI page
+        "Remote files" (PC card button), AI remote_files.
+  NEW   CREDENTIALS MANAGER (Remote Box): saved logins (DOMAIN\user + password protected with
+        Windows DPAPI, fleet\creds.json) assigned to one, several or all PCs (also this one).
+        Console [C], Web UI card, AI list_credentials (never passwords).
+  NEW   "RUN WITH" on every remote action (install, scripts, power, send files, explorer): current
+        account (this script's permissions, e.g. admin), another user (asked), saved: automatic per
+        PC, or a saved credential. Actions are grouped per credential. AI: credential parameter.
 CHANGELOG v4.19.0:
   NEW   REMOTE BOX: SEND FILES. Copies files / folders from the orchestrator to a folder on the
         remote PCs over WinRM (Copy-Item -ToSession, creates the folder, overwrites, max 2 GB).

@@ -4226,14 +4226,13 @@ function AI-BuildActionsExtra {
     }
     AI-Def 'deploy_apps' 'install' 'danger' 'Installs or uninstalls catalog apps on OTHER PCs over WinRM (PowerShell remoting), or updates everything there (verb UpdateAll, names may be empty). Needs remoting enabled on the targets (agent mode) and an admin account there. Use discover_pcs to get the computer names.' ([ordered]@{
         names = (AI-PA 'Catalog app names (empty for UpdateAll)'); packs = (AI-PA 'Pack names: their apps are installed (Install only)'); scripts = (AI-PA 'Script library names to run on the PCs (Install only)'); computers = (AI-PS 'Computer names or IPs, separated by commas or spaces')
-        verb = (AI-PE 'Install, Uninstall or UpdateAll (winget upgrade --all)' @('Install', 'Uninstall', 'UpdateAll')); other_credentials = (AI-PB 'true to ask for another user / password')
+        verb = (AI-PE 'Install, Uninstall or UpdateAll (winget upgrade --all)' @('Install', 'Uninstall', 'UpdateAll')); credential = (AI-PS 'Credential to use: current (default = this script permissions), ask, auto (saved per PC) or the NAME of a saved credential')
     }) @('computers') {
         param($a, $ctx)
         Assert-ItbOrchestrator
-        $cred = $null; if ([bool]$a.other_credentials) { $cred = Read-FleetCredential }
         $rows = @()
-        if (@($ctx.Apps).Count -gt 0 -or $ctx.Verb -eq 'UpgradeAll') { $rows += @(Invoke-RemoteDeploy -Computers $ctx.Pcs -Apps $ctx.Apps -Verb $ctx.Verb -Credential $cred) }
-        if (@($ctx.Scripts).Count -gt 0) { $rows += @(Invoke-RemoteScripts -Computers $ctx.Pcs -Scripts $ctx.Scripts -Credential $cred) }
+        if (@($ctx.Apps).Count -gt 0 -or $ctx.Verb -eq 'UpgradeAll') { $rows += @(Invoke-RemoteDeploy -Computers $ctx.Pcs -Apps $ctx.Apps -Verb $ctx.Verb -Auth ([string]$a.credential)) }
+        if (@($ctx.Scripts).Count -gt 0) { $rows += @(Invoke-RemoteScripts -Computers $ctx.Pcs -Scripts $ctx.Scripts -Auth ([string]$a.credential)) }
         $l = @($rows | ForEach-Object { "$($_.Computer) | $($_.Name) | $(Get-ExitResult $_.Code)$(if ($null -ne $_.Code) { ' (code ' + $_.Code + ')' }) $($_.Detail)" })
         return "REAL result per PC (do not invent causes):`n" + ($l -join "`n")
     } {
@@ -4255,7 +4254,7 @@ function AI-BuildActionsExtra {
     }
     AI-Def 'remote_power' 'services' 'danger' 'Remote Box power control of OTHER PCs: Wake (Wake on LAN to turn on saved PCs), Shutdown, Restart, or Cancel a scheduled restart / shutdown. A scheduled restart = Restart with when (30m, 2h, 22:30). Shutdown / Restart / Cancel use WinRM (admin account on the targets).' ([ordered]@{
         action = (AI-PE 'Wake, Shutdown, Restart or Cancel' @('Wake', 'Shutdown', 'Restart', 'Cancel')); computers = (AI-PS 'Computer names (known PCs), separated by commas or spaces')
-        when = (AI-PS 'Optional delay: 30s, 30m, 2h, 1d or HH:mm (scheduled)'); message = (AI-PS 'Optional message shown to the user'); force = (AI-PB 'true to close apps without asking'); other_credentials = (AI-PB 'true to ask for another user / password')
+        when = (AI-PS 'Optional delay: 30s, 30m, 2h, 1d or HH:mm (scheduled)'); message = (AI-PS 'Optional message shown to the user'); force = (AI-PB 'true to close apps without asking'); credential = (AI-PS 'Credential to use: current (default = this script permissions), ask, auto (saved per PC) or the NAME of a saved credential')
     }) @('action', 'computers') {
         param($a, $ctx)
         Assert-ItbOrchestrator
@@ -4263,7 +4262,7 @@ function AI-BuildActionsExtra {
             $rows = @(Invoke-FleetWake -Names $ctx.Pcs)
             return "REAL result per PC (do not invent causes):`n" + ((@($rows | ForEach-Object { "$($_.Name) | $($_.Mac) | $($_.Detail)" })) -join "`n")
         }
-        $rows = @(Invoke-FleetPower -Computers $ctx.Pcs -Action $ctx.Act -DelaySec $ctx.Delay -Message $ctx.Msg -Force:$ctx.Force -AskCredential:([bool]$a.other_credentials))
+        $rows = @(Invoke-FleetPower -Computers $ctx.Pcs -Action $ctx.Act -DelaySec $ctx.Delay -Message $ctx.Msg -Force:$ctx.Force -Auth ([string]$a.credential))
         return "REAL result per PC (do not invent causes):`n" + ((@($rows | ForEach-Object { "$($_.Computer) | $($_.Name) | $(Get-ExitResult $_.Code) $($_.Detail)" })) -join "`n")
     } {
         param($a)
@@ -4284,11 +4283,11 @@ function AI-BuildActionsExtra {
         return @{ Ctx = @{ Op = $op }; Risk = $(if ($op -eq 'status') { 'safe' } else { 'confirm' }); Lines = @("ORCHESTRATOR $($op.ToUpper())") }
     }
     AI-Def 'send_files' 'services' 'danger' 'Remote Box: copies files or folders from THIS PC to a folder on other PCs over WinRM (orchestrator only). Paths must exist on this PC; destination is an absolute path on the targets.' ([ordered]@{
-        paths = (AI-PA 'Full paths of files / folders on this PC'); destination = (AI-PS 'Absolute destination folder on the remote PCs, e.g. C:\\Temp\\ITB'); computers = (AI-PS 'Computer names, separated by commas or spaces'); other_credentials = (AI-PB 'true to ask for another user / password')
+        paths = (AI-PA 'Full paths of files / folders on this PC'); destination = (AI-PS 'Absolute destination folder on the remote PCs, e.g. C:\\Temp\\ITB'); computers = (AI-PS 'Computer names, separated by commas or spaces'); credential = (AI-PS 'Credential to use: current (default = this script permissions), ask, auto (saved per PC) or the NAME of a saved credential')
     }) @('paths', 'destination', 'computers') {
         param($a, $ctx)
         Assert-ItbOrchestrator
-        $rows = @(Send-FleetFiles -Computers $ctx.Pcs -Paths $ctx.Paths -Dest $ctx.Dest -AskCredential:([bool]$a.other_credentials))
+        $rows = @(Send-FleetFiles -Computers $ctx.Pcs -Paths $ctx.Paths -Dest $ctx.Dest -Auth ([string]$a.credential))
         return "REAL result per PC (do not invent causes):`n" + ((@($rows | ForEach-Object { "$($_.Computer) | $(Get-ExitResult $_.Code) $($_.Detail)" })) -join "`n")
     } {
         param($a)
@@ -4296,6 +4295,32 @@ function AI-BuildActionsExtra {
         $paths = @($a.paths | Where-Object { $_ }); if ($paths.Count -eq 0) { return @{ Error = 'Give the file paths.' } }
         if (-not (Test-FleetDestPath ("$($a.destination)".Trim().TrimEnd('\') + '\'))) { return @{ Error = 'Destination must be an absolute path (C:\\Folder or \\\\server\\share).' } }
         return @{ Ctx = @{ Pcs = $pcs; Paths = $paths; Dest = "$($a.destination)".Trim() }; Risk = 'danger'; Lines = @("SEND FILES to $($pcs.Count) PC(s): $($pcs -join ', ')", "   -> $($a.destination)") + @($paths | ForEach-Object { "   $_" }) }
+    }
+    AI-Def 'list_credentials' 'services' 'safe' 'Lists the saved Remote Box credentials (names, users, PCs; never passwords). Use a name in the credential parameter of the remote actions.' ([ordered]@{}) @() {
+        param($a, $ctx)
+        $c = @(Get-FleetCreds); if ($c.Count -eq 0) { return 'No saved credentials (remote actions use the current account).' }
+        return ((@($c | ForEach-Object { "$($_.Name) | $($_.User) | PCs: $(@($_.Pcs) -join ', ')" })) -join "`n")
+    } { param($a) return @{ Ctx = @{}; Risk = 'safe'; Lines = @('LIST CREDENTIALS') } }
+    AI-Def 'remote_files' 'services' 'danger' 'Remote Box file explorer on ONE PC (orchestrator only): List a folder, Mkdir, NewFile, Rename, Delete, or Download a remote file / folder to a local folder. Remote paths are absolute (C:\\Folder). Uses the credential given (default = this script permissions).' ([ordered]@{
+        operation = (AI-PE 'List, Mkdir, NewFile, Rename, Delete or Download' @('List', 'Mkdir', 'NewFile', 'Rename', 'Delete', 'Download')); computer = (AI-PS 'Remote PC name'); path = (AI-PS 'Absolute remote path (folder for List / Mkdir / NewFile; the item for Rename / Delete / Download; empty List = drives)')
+        name = (AI-PS 'New folder / file name, or the new name for Rename'); local_folder = (AI-PS 'Local folder for Download'); credential = (AI-PS 'current (default), auto, or the name of a saved credential')
+    }) @('operation', 'computer') {
+        param($a, $ctx)
+        Assert-ItbOrchestrator
+        if ($ctx.Op -eq 'Download') { $e = Receive-FleetFile -Computer $ctx.Pc -RemotePath $ctx.Path -LocalDir $ctx.Local -Auth $ctx.Auth; return $(if ($e) { "FAILED: $e" } else { "Downloaded to $($ctx.Local)" }) }
+        $r = Invoke-FleetFs -Computer $ctx.Pc -Op $ctx.Op -Path $ctx.Path -Arg $ctx.Name -Auth $ctx.Auth
+        if (-not $r.Ok) { return "FAILED: $($r.Detail)" }
+        if ($ctx.Op -eq 'List') { return "$($ctx.Path)`n" + ((@($r.Items | ForEach-Object { "$(if ($_.IsDir) { '[dir] ' } else { '      ' })$($_.Name)  $($_.Size)  $($_.Modified)" })) -join "`n") }
+        return $r.Detail
+    } {
+        param($a)
+        $op = switch -regex ([string]$a.operation) { '^(?i)list|ls|lista' { 'List' } '^(?i)mkdir|carpeta|folder' { 'Mkdir' } '^(?i)new|crea' { 'NewFile' } '^(?i)ren' { 'Rename' } '^(?i)del|elim|borr' { 'Delete' } '^(?i)down|desc' { 'Download' } default { 'List' } }
+        $pc = @(ConvertTo-ComputerList ([string]$a.computer)) | Select-Object -First 1; if (-not $pc) { return @{ Error = 'Give a valid computer name.' } }
+        $path = "$($a.path)".Trim(); if ($path -and -not (Test-FleetDestPath $path)) { return @{ Error = 'The path must be absolute (C:\Folder).' } }
+        if ($op -ne 'List' -and -not $path) { return @{ Error = 'Give the remote path.' } }
+        if ($op -in @('Mkdir', 'NewFile', 'Rename') -and -not "$($a.name)".Trim()) { return @{ Error = 'Give the name.' } }
+        if ($op -eq 'Download' -and -not "$($a.local_folder)".Trim()) { return @{ Error = 'Give the local folder.' } }
+        return @{ Ctx = @{ Op = $op; Pc = $pc; Path = $path; Name = "$($a.name)".Trim(); Local = "$($a.local_folder)".Trim(); Auth = [string]$a.credential }; Risk = $(if ($op -in @('List', 'Download')) { 'confirm' } else { 'danger' }); Lines = @("REMOTE FILES on ${pc}: $op $path $("$($a.name)".Trim())") }
     }
     AI-Def 'pcs_to_wol' 'services' 'confirm' 'Adds known Remote Box PCs to Wake on LAN; the MAC / broadcast are obtained automatically (from discovery, WinRM or the ARP cache).' ([ordered]@{
         computers = (AI-PS 'Known PC names, separated by commas or spaces')
@@ -5212,7 +5237,7 @@ function AI-SelectTools([string]$UserText) {
         @{ re = 'actualiz|upgrade|update|forzad|force'; add = @('pending_upgrades', 'upgrade_all', 'upgrade_apps') },
         @{ re = 'instal|descarg|pon(er|me)|quiero|necesito|winget|busca|desinstal|quita|elimin|borra|remove|uninstall|install|download|need|want|search|find|delete|get'; add = @('install_apps', 'uninstall_apps', 'install_category', 'search_winget', 'pending_upgrades', 'upgrade_all', 'upgrade_apps', 'add_app', 'run_script_source') },
         @{ re = 'pack|lista|grupo|conjunto'; add = @('install_pack', 'uninstall_pack', 'create_pack', 'add_to_pack', 'remove_from_pack', 'delete_pack', 'rename_pack', 'export_data', 'import_data') },
-        @{ re = 'histor|registro|log\b|inventar|inventory|versi[oo]n|programad|schedul|tarea|task|remot|otros (pc|equipos)|other pcs|equipos|winrm|deploy|desplieg|nocturn|nightly|agente|agent|orquest|descubr|discover|fleet|flota|apag|reinici|envia.*archiv|send.*file|copia.*archiv|shutdown|restart|reboot|wake|encend|enciende|remote box'; add = @('show_history', 'inventory_report', 'list_scheduled_tasks', 'schedule_task', 'delete_scheduled_task', 'deploy_apps', 'discover_pcs', 'agent_mode', 'remote_power', 'orchestrator_mode', 'pcs_to_wol', 'send_files') },
+        @{ re = 'histor|registro|log\b|inventar|inventory|versi[oo]n|programad|schedul|tarea|task|remot|otros (pc|equipos)|other pcs|equipos|winrm|deploy|desplieg|nocturn|nightly|agente|agent|orquest|descubr|discover|fleet|flota|apag|reinici|credencial|credential|explor|carpeta|folder|envia.*archiv|send.*file|copia.*archiv|shutdown|restart|reboot|wake|encend|enciende|remote box'; add = @('show_history', 'inventory_report', 'list_scheduled_tasks', 'schedule_task', 'delete_scheduled_task', 'deploy_apps', 'discover_pcs', 'agent_mode', 'remote_power', 'orchestrator_mode', 'pcs_to_wol', 'send_files', 'list_credentials', 'remote_files') },
         @{ re = 'cat[a]?logo|categor|a[nn]ad|agreg|edit|cambi|modific|renombr|mueve|mover|borra|elimin|url|exe|msi|requisito|prerequisito|argumento|par[a]?metro|depend|reset|vaciar|catalog|add|change|modify|rename|move|delete|requirement|prereq|argument|param|empty'; add = @('add_app', 'search_winget', 'edit_app', 'delete_apps', 'move_apps', 'rename_category', 'delete_category', 'reset_database') },
         @{ re = 'export|import|json|copia|backup|sincron|sync|base de datos|archivo|fichero|espejo|fusion|merge|database|file|mirror'; add = @('export_data', 'import_data', 'sync_catalog', 'get_sync_settings', 'set_sync_settings') },
         @{ re = 'wol|wake|enciende|despierta|arranca|lan|mac|dispositivo|device|turn on|power on'; add = @('list_wol', 'wake_devices', 'add_wol_device', 'edit_wol_device', 'delete_wol_devices', 'edit_wol_pack', 'export_data', 'import_data') },

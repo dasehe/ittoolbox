@@ -474,7 +474,8 @@ function Write-FleetRows {
 
 # Power control on remote PCs: Shutdown | Restart | Cancel (scheduled). -DelaySec 0 = now; > 0 = scheduled restart / shutdown.
 function Invoke-FleetPower {
-    param([string[]]$Computers, [ValidateSet('Shutdown', 'Restart', 'Cancel')][string]$Action, [int]$DelaySec = 0, [string]$Message = '', [switch]$Force, [pscredential]$Credential, [switch]$AskCredential)
+    param([string[]]$Computers, [ValidateSet('Shutdown', 'Restart', 'Cancel')][string]$Action, [int]$DelaySec = 0, [string]$Message = '', [switch]$Force, [pscredential]$Credential, [switch]$AskCredential, [string]$Auth = '')
+    if ($Auth) { return (Invoke-FleetAuthSplit -Cmd 'Invoke-FleetPower' -Params $PSBoundParameters -Auth $Auth) }
     $pcs = @($Computers | Where-Object { $_ })
     if ($pcs.Count -eq 0) { Show-Message "No computers selected." "Warning"; return @() }
     if ($AskCredential -and -not $Credential) { $Credential = Read-FleetCredential }
@@ -488,7 +489,8 @@ function Invoke-FleetPower {
 
 # Runs library scripts ({Name; Engine; Source; Url; Code; Params}) on remote PCs. Link scripts are downloaded here once.
 function Invoke-RemoteScripts {
-    param([string[]]$Computers, [object[]]$Scripts, [pscredential]$Credential, [switch]$AskCredential)
+    param([string[]]$Computers, [object[]]$Scripts, [pscredential]$Credential, [switch]$AskCredential, [string]$Auth = '')
+    if ($Auth) { return (Invoke-FleetAuthSplit -Cmd 'Invoke-RemoteScripts' -Params $PSBoundParameters -Auth $Auth) }
     $pcs = @($Computers | Where-Object { $_ }); $items = @()
     if ($pcs.Count -eq 0 -or @($Scripts).Count -eq 0) { Show-Message "Nothing to run (no computers or no scripts)." "Warning"; return @() }
     if ($AskCredential -and -not $Credential) { $Credential = Read-FleetCredential }
@@ -767,7 +769,8 @@ function Select-RemoteInstallItems {
 # Returns rows { Computer; Name; ID; Code; Detail } (Code 0 = OK). Destination must be an absolute path on the target.
 function Test-FleetDestPath { param([string]$Path) return [bool]("$Path".Trim() -match '^([A-Za-z]:\\|\\\\[^\\]+\\[^\\]+)[^<>"|?*]*$') }
 function Send-FleetFiles {
-    param([string[]]$Computers, [string[]]$Paths, [string]$Dest, [pscredential]$Credential, [switch]$AskCredential)
+    param([string[]]$Computers, [string[]]$Paths, [string]$Dest, [pscredential]$Credential, [switch]$AskCredential, [string]$Auth = '')
+    if ($Auth) { return (Invoke-FleetAuthSplit -Cmd 'Send-FleetFiles' -Params $PSBoundParameters -Auth $Auth) }
     $pcs = @($Computers | Where-Object { $_ }); $src = @(); $dst = "$Dest".Trim().TrimEnd('\')
     if ($pcs.Count -eq 0) { Show-Message "No computers selected." "Warning"; return @() }
     if (-not (Test-FleetDestPath "$dst\")) { Show-Message "Destination must be an absolute path on the remote PC (C:\Folder or \\server\share)." "Error"; return @() }
@@ -800,14 +803,267 @@ function Send-FleetFiles {
     return @($rows)
 }
 
+# ---- Credential manager (v4.20.0) -----------------------------------------------------------------
+# Saved logins for remote / local PCs. The password is protected with DPAPI (Windows: only this user on this
+# PC can read it). File: fleet\creds.json. Auth specs: 'current' (this script's permissions) | 'ask' |
+# 'auto' (the credential assigned to each PC) | a saved credential name.
+function Get-FleetCredFile { return (Join-Path (Get-ItbSubDir 'fleet') 'creds.json') }
+function Protect-FleetSecret {
+    param([securestring]$Secret)
+    if (-not (($PSVersionTable.PSVersion.Major -lt 6) -or $IsWindows)) { throw 'Saved credentials need Windows (DPAPI).' }
+    return (ConvertFrom-SecureString -SecureString $Secret)
+}
+function Unprotect-FleetSecret {
+    param([string]$Text)
+    return (ConvertTo-SecureString -String $Text)
+}
+function Get-FleetCreds {
+    try {
+        $f = Get-FleetCredFile
+        if (Test-Path -LiteralPath $f) {
+            $j = Get-Content -LiteralPath $f -Raw | ConvertFrom-Json
+            return @(@($j) | Where-Object { $_ -and $_.Name } | ForEach-Object { [pscustomobject]@{ Name = "$($_.Name)"; User = "$($_.User)"; Secret = "$($_.Secret)"; Pcs = @(@($_.Pcs) | Where-Object { $_ } | ForEach-Object { "$_" }); Note = "$($_.Note)" } })
+        }
+    } catch { }
+    return @()
+}
+function Save-FleetCreds {
+    param([object[]]$All)
+    $arr = @(@($All) | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; User = "$($_.User)"; Secret = "$($_.Secret)"; Pcs = @($_.Pcs); Note = "$($_.Note)" } })
+    [IO.File]::WriteAllText((Get-FleetCredFile), (ConvertTo-Json -InputObject @($arr) -Depth 4), (New-Object Text.UTF8Encoding($false)))
+}
+function Test-FleetCredName { param([string]$Name) return [bool]("$Name" -match '^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$' -and "$Name".ToLowerInvariant() -notin @('current', 'ask', 'auto')) }
+# Adds or updates a credential. An empty password on an existing one keeps the saved password. Returns $null or the error.
+function Set-FleetCred {
+    param([string]$Name, [string]$User, [securestring]$Password, [string[]]$Pcs = @(), [string]$Note = '')
+    $Name = "$Name".Trim(); $User = "$User".Trim()
+    if (-not (Test-FleetCredName $Name)) { return 'Name: 1-40 letters, digits, space . _ - (not current / ask / auto).' }
+    if (-not $User -or $User.Length -gt 128 -or $User -match '[\x00-\x1F"<>|*?]') { return 'User: DOMAIN\user or user@domain (max 128).' }
+    $all = @(Get-FleetCreds); $old = $all | Where-Object { $_.Name -ieq $Name } | Select-Object -First 1
+    $sec = $null
+    if ($Password -and $Password.Length -gt 0) { try { $sec = Protect-FleetSecret $Password } catch { return "$($_.Exception.Message)" } }
+    elseif ($old) { $sec = $old.Secret } else { return 'Password required for a new credential.' }
+    $pl = @($Pcs | ForEach-Object { "$_".Trim() } | Where-Object { $_ -and ($_ -eq '*' -or $_ -match '^[A-Za-z0-9][A-Za-z0-9\.\-]{0,252}$') } | Select-Object -Unique)
+    $rec = [pscustomobject]@{ Name = $Name; User = $User; Secret = $sec; Pcs = $pl; Note = "$Note".Trim() }
+    Save-FleetCreds (@($all | Where-Object { $_.Name -ine $Name }) + $rec)
+    Write-ItbHistory -Action 'Credential saved' -Result 'OK' -Target $Name -Detail $User
+    return $null
+}
+function Remove-FleetCred {
+    param([string[]]$Names)
+    Save-FleetCreds @(Get-FleetCreds | Where-Object { $Names -inotcontains $_.Name })
+    Write-ItbHistory -Action 'Credential removed' -Result 'OK' -Target ($Names -join ', ')
+}
+function Get-FleetCredential {
+    param([string]$Name)
+    $c = Get-FleetCreds | Where-Object { $_.Name -ieq "$Name".Trim() } | Select-Object -First 1
+    if (-not $c) { return $null }
+    try { return (New-Object System.Management.Automation.PSCredential($c.User, (Unprotect-FleetSecret $c.Secret))) } catch { return $null }
+}
+# Credential for ONE PC. $null = use this script's own (current) permissions.
+function Resolve-FleetAuthFor {
+    param([string]$Computer, [string]$Auth, [pscredential]$AskedCred)
+    $a = "$Auth".Trim()
+    if (-not $a -or $a -ieq 'current') { return $null }
+    if ($a -ieq 'ask') { return $AskedCred }
+    if ($a -ieq 'auto') {
+        $cs = @(Get-FleetCreds)
+        $c = $cs | Where-Object { @($_.Pcs) -icontains $Computer } | Select-Object -First 1
+        if (-not $c) { $c = $cs | Where-Object { @($_.Pcs) -contains '*' } | Select-Object -First 1 }
+        if ($c) { return (Get-FleetCredential $c.Name) }
+        return $null
+    }
+    $cr = Get-FleetCredential $a
+    if (-not $cr) { throw "Saved credential '$a' not found (or it cannot be read by this user)." }
+    return $cr
+}
+# Groups computers by the credential they use: @{ Cred; Pcs }.
+function Split-FleetAuth {
+    param([string[]]$Computers, [string]$Auth)
+    $asked = $null; if ("$Auth".Trim() -ieq 'ask') { $asked = Read-FleetCredential }
+    $groups = @{}; $order = @()
+    foreach ($pc in @($Computers | Where-Object { $_ })) {
+        $c = Resolve-FleetAuthFor -Computer $pc -Auth $Auth -AskedCred $asked
+        $k = if ($c) { $c.UserName } else { '' }
+        if (-not $groups.ContainsKey($k)) { $groups[$k] = @{ Cred = $c; Pcs = @() }; $order += $k }
+        $groups[$k].Pcs += $pc
+    }
+    return @($order | ForEach-Object { $groups[$_] })
+}
+# Runs a fleet function once per credential group (used when -Auth is given).
+function Invoke-FleetAuthSplit {
+    param([string]$Cmd, [hashtable]$Params, [string]$Auth)
+    $rows = @()
+    foreach ($g in @(Split-FleetAuth -Computers $Params.Computers -Auth $Auth)) {
+        $p = @{} + $Params; $p.Computers = @($g.Pcs); [void]$p.Remove('Auth'); [void]$p.Remove('AskCredential')
+        if ($g.Cred) { $p.Credential = $g.Cred }
+        $rows += @(& $Cmd @p)
+    }
+    return @($rows)
+}
+
+# ---- Remote file explorer (v4.20.0) ------------------------------------------------------------
+# Runs with the permissions of the account used for the connection (agent PCs: whatever it may access).
+$script:RemoteFsSb = {
+    param($Op, $Path, $Arg)
+    $r = [ordered]@{ Ok = $true; Detail = ''; Path = "$Path"; Items = @(); Text = '' }
+    try {
+        $leaf = { param($n) if ("$n" -match '[\\/:*?"<>|]' -or "$n" -in @('', '.', '..')) { throw "Invalid name: $n" } }
+        switch ($Op) {
+            'List' {
+                if (-not "$Path") {
+                    $r.Items = @([IO.DriveInfo]::GetDrives() | Where-Object { $_.IsReady } | ForEach-Object { [ordered]@{ Name = $_.Name; IsDir = $true; Size = [int64]$_.TotalSize; Modified = ("{0:N0} GB free" -f ($_.AvailableFreeSpace / 1GB)); Attr = 'Drive' } })
+                } else {
+                    $all = @(Get-ChildItem -LiteralPath $Path -Force -ErrorAction Stop)
+                    $r.Detail = if ($all.Count -gt 2000) { "Showing 2000 of $($all.Count)" } else { '' }
+                    $r.Items = @($all | Sort-Object @{ e = { -not $_.PSIsContainer } }, Name | Select-Object -First 2000 | ForEach-Object { [ordered]@{ Name = $_.Name; IsDir = [bool]$_.PSIsContainer; Size = $(if ($_.PSIsContainer) { [int64]0 } else { [int64]$_.Length }); Modified = $_.LastWriteTime.ToString('yyyy-MM-dd HH:mm'); Attr = "$($_.Attributes)" } })
+                }
+            }
+            'Mkdir' { & $leaf $Arg; $np = Join-Path $Path $Arg; if (Test-Path -LiteralPath $np) { throw 'Already exists.' }; [void](New-Item -ItemType Directory -Path $np -ErrorAction Stop); $r.Detail = "Folder created: $np" }
+            'NewFile' { & $leaf $Arg; $np = Join-Path $Path $Arg; if (Test-Path -LiteralPath $np) { throw 'Already exists.' }; [IO.File]::WriteAllText($np, '', (New-Object Text.UTF8Encoding($false))); $r.Detail = "File created: $np" }
+            'ReadText' {
+                $it = Get-Item -LiteralPath $Path -ErrorAction Stop
+                if ($it.PSIsContainer) { throw 'It is a folder.' }; if ($it.Length -gt 524288) { throw 'Too large to edit here (max 512 KB). Download it instead.' }
+                $r.Text = [IO.File]::ReadAllText($it.FullName)
+            }
+            'WriteText' {
+                $it = Get-Item -LiteralPath $Path -ErrorAction Stop; if ($it.PSIsContainer) { throw 'It is a folder.' }
+                [IO.File]::WriteAllText($it.FullName, [string]$Arg, (New-Object Text.UTF8Encoding($false))); $r.Detail = "Saved: $($it.FullName)"
+            }
+            'Rename' { & $leaf $Arg; $it = Get-Item -LiteralPath $Path -ErrorAction Stop; Rename-Item -LiteralPath $it.FullName -NewName $Arg -ErrorAction Stop; $r.Detail = "Renamed to $Arg" }
+            'Delete' {
+                $it = Get-Item -LiteralPath $Path -Force -ErrorAction Stop; $fp = $it.FullName.TrimEnd('\')
+                $prot = @($env:SystemRoot, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData, $(if ($env:SystemDrive) { "$($env:SystemDrive)\Users" })) | Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\') }
+                if ($fp.Length -le 3 -or ($prot -icontains $fp)) { throw "Refused: system location ($fp)." }
+                Remove-Item -LiteralPath $it.FullName -Recurse -Force -ErrorAction Stop; $r.Detail = "Deleted: $fp"
+            }
+            'Size' { $it = Get-Item -LiteralPath $Path -ErrorAction Stop; $r.Detail = "$(if ($it.PSIsContainer) { [int64](Get-ChildItem -LiteralPath $it.FullName -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum } else { $it.Length })" }
+            default { throw "Unknown operation: $Op" }
+        }
+    } catch { $r.Ok = $false; $r.Detail = "$($_.Exception.Message)".Split("`n")[0] }
+    [pscustomobject]$r
+}
+# One explorer operation on one PC. Returns the remote result { Ok; Detail; Path; Items; Text }.
+function Invoke-FleetFs {
+    param([string]$Computer, [ValidateSet('List', 'Mkdir', 'NewFile', 'ReadText', 'WriteText', 'Rename', 'Delete', 'Size')][string]$Op, [string]$Path = '', [string]$Arg = '', [pscredential]$Credential, [string]$Auth = '')
+    if ("$Path" -and -not (Test-FleetDestPath "$Path")) { throw "Path must be absolute on the remote PC (C:\Folder or \\server\share): $Path" }
+    if ($Op -ne 'List' -and -not "$Path") { throw 'A path is required.' }
+    if (-not $Credential -and $Auth) { $Credential = Resolve-FleetAuthFor -Computer $Computer -Auth $Auth }
+    Initialize-FleetClient -Targets @($Computer)
+    $ia = @{ ComputerName = $Computer; ScriptBlock = $script:RemoteFsSb; ArgumentList = @($Op, $Path, $Arg); ErrorAction = 'Stop' }; if ($Credential) { $ia.Credential = $Credential }
+    try { $res = Invoke-Command @ia } catch { $em = "$($_.Exception.Message)".Split("`n")[0]; $h = Get-WinrmHint $em; throw $(if ($h) { "$em -> $h" } else { $em }) }
+    if ($Op -notin @('List', 'ReadText', 'Size')) { Write-ItbHistory -Action "Remote file: $Op" -Result $(if ($res.Ok) { 'OK' } else { 'FAILED' }) -Target $Computer -Detail "$Path $Arg".Trim() }
+    return $res
+}
+# Copies a remote file / folder to a LOCAL folder (WinRM session, max 2 GB). Returns $null or the error.
+function Receive-FleetFile {
+    param([string]$Computer, [string]$RemotePath, [string]$LocalDir, [pscredential]$Credential, [string]$Auth = '')
+    if (-not (Test-FleetDestPath "$RemotePath")) { return 'Remote path must be absolute.' }
+    if (-not (Test-Path -LiteralPath $LocalDir -PathType Container)) { try { [void](New-Item -ItemType Directory -Path $LocalDir -Force -ErrorAction Stop) } catch { return "Cannot create local folder: $LocalDir" } }
+    if (-not $Credential -and $Auth) { $Credential = Resolve-FleetAuthFor -Computer $Computer -Auth $Auth }
+    $sess = $null
+    try {
+        $sz = Invoke-FleetFs -Computer $Computer -Op Size -Path $RemotePath -Credential $Credential
+        if (-not $sz.Ok) { return $sz.Detail }; if ([int64]$sz.Detail -gt 2GB) { return 'Too large (max 2 GB).' }
+        $sa = @{ ComputerName = $Computer; ErrorAction = 'Stop' }; if ($Credential) { $sa.Credential = $Credential }
+        $sess = New-PSSession @sa
+        Copy-Item -LiteralPath $RemotePath -Destination $LocalDir -FromSession $sess -Recurse -Force -ErrorAction Stop
+        Write-ItbHistory -Action 'Remote file: Download' -Result 'OK' -Target $Computer -Detail "$RemotePath -> $LocalDir"
+        return $null
+    } catch { return "$($_.Exception.Message)".Split("`n")[0] } finally { if ($sess) { Remove-PSSession $sess -ErrorAction SilentlyContinue } }
+}
+function Join-RemotePath { param([string]$Dir, [string]$Name) return ("$Dir".TrimEnd('\') + '\' + $Name) }
+function Get-RemoteParent { param([string]$Path) $p = "$Path".TrimEnd('\'); if ($p -match '^[A-Za-z]:$') { return '' }; $i = $p.LastIndexOf('\'); if ($i -lt 0) { return '' }; $r = $p.Substring(0, $i); if ($r -match '^[A-Za-z]:$') { return $r + '\' }; return $r }
+
+# Basic console explorer for one remote PC.
+function Show-FleetExplorer {
+    param([string]$Computer, [string]$Auth = '')
+    $path = ''; $cred = $null
+    try { if ($Auth -ieq 'ask') { $cred = Read-FleetCredential; $Auth = '' } } catch { }
+    do {
+        try { $res = Invoke-FleetFs -Computer $Computer -Op List -Path $path -Credential $cred -Auth $Auth } catch { Show-Message "$($_.Exception.Message)" "Error"; Wait-KeyPress; return }
+        if (-not $res.Ok) { Show-Message $res.Detail "Error"; $path = Get-RemoteParent $path; if (-not $path -and $res.Detail) { Wait-KeyPress }; continue }
+        $items = @($res.Items)
+        Show-Header; Show-PageTitle ("FILES: {0}" -f $Computer)
+        Write-Host (" Folder: {0}" -f $(if ($path) { $path } else { '(drives)' })) -ForegroundColor Cyan
+        for ($i = 0; $i -lt $items.Count; $i++) { $it = $items[$i]; Write-Host ("  {0,3}. {1,-44} {2,12} {3}" -f ($i + 1), $(if ($it.IsDir) { "[$($it.Name)]" } else { $it.Name }), $(if ($it.IsDir) { '<dir>' } else { '{0:N0} KB' -f ([math]::Ceiling($it.Size / 1KB)) }), $it.Modified) -ForegroundColor $(if ($it.IsDir) { 'Yellow' } else { 'White' }) }
+        if ($res.Detail) { Write-Host " $($res.Detail)" -ForegroundColor DarkGray }
+        Write-Host "`n  [number] open folder / file menu   [..] up   [N] new folder   [F] new file   [U] upload   [B] back" -ForegroundColor Green
+        $c = (Read-Host " Option").Trim()
+        if ($c -in @('b', 'B')) { return }
+        if ($c -eq '..') { $path = Get-RemoteParent $path; continue }
+        $act = $null; $target = $null
+        if ($c -match '^\d+$' -and [int]$c -ge 1 -and [int]$c -le $items.Count) {
+            $it = $items[[int]$c - 1]; $full = if ($path) { Join-RemotePath $path $it.Name } else { $it.Name }
+            if ($it.IsDir) { $path = $full; continue }
+            $a = (Read-Host (" {0}: [V] view / edit text  [G] download  [R] rename  [D] delete  [ENTER] cancel" -f $it.Name)).Trim().ToUpper()
+            $act = $a; $target = $full; $tname = $it.Name
+        } elseif ($c.ToUpper() -in @('N', 'F', 'U')) { $act = $c.ToUpper() } else { continue }
+        try {
+            switch ($act) {
+                'N' { $n = (Read-Host " Folder name").Trim(); if ($n -and $path) { $r = Invoke-FleetFs -Computer $Computer -Op Mkdir -Path $path -Arg $n -Credential $cred -Auth $Auth; Show-Message $r.Detail $(if ($r.Ok) { 'Success' } else { 'Error' }); Wait-KeyPress } }
+                'F' { $n = (Read-Host " File name").Trim(); if ($n -and $path) { $r = Invoke-FleetFs -Computer $Computer -Op NewFile -Path $path -Arg $n -Credential $cred -Auth $Auth; Show-Message $r.Detail $(if ($r.Ok) { 'Success' } else { 'Error' }); Wait-KeyPress } }
+                'U' { if ($path) { $lp = @((Read-Host " Local files / folders (full paths, separated by ;)") -split ';' | ForEach-Object { $_.Trim().Trim('"') } | Where-Object { $_ }); if ($lp.Count) { [void](Send-FleetFiles -Computers @($Computer) -Paths $lp -Dest $path -Credential $cred -Auth $Auth); Wait-KeyPress } } }
+                'G' { $ld = (Read-Host " Local folder to save into").Trim(); if ($ld) { $e = Receive-FleetFile -Computer $Computer -RemotePath $target -LocalDir $ld -Credential $cred -Auth $Auth; Show-Message $(if ($e) { $e } else { "Downloaded to $ld" }) $(if ($e) { 'Error' } else { 'Success' }); Wait-KeyPress } }
+                'R' { $n = (Read-Host " New name").Trim(); if ($n) { $r = Invoke-FleetFs -Computer $Computer -Op Rename -Path $target -Arg $n -Credential $cred -Auth $Auth; Show-Message $r.Detail $(if ($r.Ok) { 'Success' } else { 'Error' }); Wait-KeyPress } }
+                'D' { if ((Read-Host " Delete $target on $Computer? Type YES").Trim().ToUpper() -eq 'YES') { $r = Invoke-FleetFs -Computer $Computer -Op Delete -Path $target -Credential $cred -Auth $Auth; Show-Message $r.Detail $(if ($r.Ok) { 'Success' } else { 'Error' }); Wait-KeyPress } }
+                'V' {
+                    $r = Invoke-FleetFs -Computer $Computer -Op ReadText -Path $target -Credential $cred -Auth $Auth
+                    if (-not $r.Ok) { Show-Message $r.Detail "Error"; Wait-KeyPress } else {
+                        Write-Host ("`n----- {0} -----" -f $tname) -ForegroundColor Cyan; Write-Host $r.Text; Write-Host "-----"
+                        if ((Read-Host " Replace the content? [Y] type new text (single line, \n = new line)  [ENTER] no").Trim().ToUpper() -in @('Y', 'S')) {
+                            $nt = (Read-Host " New content").Replace('\n', "`n"); $w = Invoke-FleetFs -Computer $Computer -Op WriteText -Path $target -Arg $nt -Credential $cred -Auth $Auth; Show-Message $w.Detail $(if ($w.Ok) { 'Success' } else { 'Error' })
+                        }
+                        Wait-KeyPress
+                    }
+                }
+            }
+        } catch { Show-Message "$($_.Exception.Message)" "Error"; Wait-KeyPress }
+    } while ($true)
+}
+
+# Credential manager menu (console).
+function Show-FleetCredMenu {
+    do {
+        Show-Header; Show-PageTitle "REMOTE BOX: CREDENTIALS"
+        $cs = @(Get-FleetCreds)
+        if ($cs.Count -eq 0) { Write-Host "  (no saved credentials)" -ForegroundColor DarkGray }
+        $i = 0; foreach ($c in $cs) { $i++; Write-Host ("  {0,2}. {1,-22} {2,-30} PCs: {3}" -f $i, $c.Name, $c.User, $(if (@($c.Pcs).Count) { @($c.Pcs) -join ', ' } else { '(none)' })) -ForegroundColor White }
+        Write-Host "`n  Passwords are protected with Windows DPAPI (only this user on this PC can use them)." -ForegroundColor DarkGray
+        Write-Host "  [A] Add / update   [D] Delete   [B] Back" -ForegroundColor Green
+        switch ((Read-Host " Option").Trim().ToUpper()) {
+            'A' {
+                $n = (Read-Host " Name").Trim(); if (-not $n) { break }
+                $u = (Read-Host " User (DOMAIN\user)").Trim(); $pw = Read-Host " Password (ENTER = keep the saved one)" -AsSecureString
+                $pl = @((Read-Host " PCs that use it (names separated by space, * = all, ENTER = none)") -split '[,;\s]+' | Where-Object { $_ })
+                $e = Set-FleetCred -Name $n -User $u -Password $pw -Pcs $pl; Show-Message $(if ($e) { $e } else { 'Saved.' }) $(if ($e) { 'Error' } else { 'Success' }); Wait-KeyPress
+            }
+            'D' { $n = (Read-Host " Name to delete").Trim(); if ($n) { Remove-FleetCred -Names @($n); Show-Message 'Deleted.' 'Success'; Wait-KeyPress } }
+            'B' { return }
+        }
+    } while ($true)
+}
+
+
+function Read-FleetAuthChoice {
+    $cs = @(Get-FleetCreds)
+    Write-Host "  Run with: [ENTER] current account (this script's permissions)  [A] ask user/password  [U] saved, automatic per PC" -ForegroundColor DarkGray
+    if ($cs.Count) { Write-Host ("  Saved credentials: " + (($cs | ForEach-Object { $_.Name }) -join ', ') + "  (type a name)") -ForegroundColor DarkGray }
+    $x = (Read-Host " Credential").Trim()
+    if (-not $x) { return 'current' }
+    if ($x.ToUpper() -eq 'A') { return 'ask' }
+    if ($x.ToUpper() -eq 'U') { return 'auto' }
+    if (-not (Get-FleetCreds | Where-Object { $_.Name -ieq $x })) { Show-Message "Credential '$x' not found: using the current account." 'Warning'; return 'current' }
+    return $x
+}
+
 function Show-RemoteInstallMenu {
     $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { return }
     $sel = Select-RemoteInstallItems; if (-not $sel) { return }
-    $ac = ((Read-Host " Use other credentials? (Y/N, N = your current account)").Trim().ToUpper() -in @('Y', 'S'))
+    $ac = Read-FleetAuthChoice
     if ((Read-Host (" Install {0} app(s) and run {1} script(s) on {2} PC(s). Type YES to continue" -f @($sel.Apps).Count, @($sel.Scripts).Count, $pcs.Count)).Trim().ToUpper() -ne 'YES') { return }
-    $cred = $null; if ($ac) { $cred = Read-FleetCredential }
-    if (@($sel.Apps).Count -gt 0) { [void](Invoke-RemoteDeploy -Computers $pcs -Apps $sel.Apps -Verb Install -Credential $cred) }
-    if (@($sel.Scripts).Count -gt 0) { [void](Invoke-RemoteScripts -Computers $pcs -Scripts $sel.Scripts -Credential $cred) }
+    if (@($sel.Apps).Count -gt 0) { [void](Invoke-RemoteDeploy -Computers $pcs -Apps $sel.Apps -Verb Install -Auth $ac) }
+    if (@($sel.Scripts).Count -gt 0) { [void](Invoke-RemoteScripts -Computers $pcs -Scripts $sel.Scripts -Auth $ac) }
     Wait-KeyPress
 }
 
@@ -839,9 +1095,9 @@ function Show-FleetPowerMenu {
             if ($delay -le 0) { Show-Message "Invalid time." "Error"; Wait-KeyPress; continue }
         }
         if ($act -ne 'Cancel') { $msg = (Read-Host " Message shown to the user (ENTER = none)").Trim() }
-        $ac = ((Read-Host " Use other credentials? (Y/N)").Trim().ToUpper() -in @('Y', 'S'))
+        $ac = Read-FleetAuthChoice
         if ((Read-Host (" {0} {1} PC(s). Type YES to continue" -f $act, $pcs.Count)).Trim().ToUpper() -ne 'YES') { continue }
-        [void](Invoke-FleetPower -Computers $pcs -Action $act -DelaySec $delay -Message $msg -AskCredential:$ac)
+        [void](Invoke-FleetPower -Computers $pcs -Action $act -DelaySec $delay -Message $msg -Auth $ac)
         Wait-KeyPress
     } while ($true)
 }
@@ -883,10 +1139,12 @@ function Show-FleetMenu {
         Write-Host "   [6] Test connection (WinRM) to PCs" -ForegroundColor Yellow
         Write-Host "   [7] Add / remove PCs in the list" -ForegroundColor Yellow
         Write-Host "   [F] Send files / folders to PCs" -ForegroundColor Cyan
+        Write-Host "   [E] Explore files of a PC  (create / rename / delete / upload / download)" -ForegroundColor Cyan
+        Write-Host "   [C] Credentials manager  (saved logins for one or several PCs)" -ForegroundColor Cyan
         Write-Host "   [W] Add PCs to Wake on LAN  (MAC detected automatically)" -ForegroundColor Cyan
         Write-Host "   [8] How it works / setup guide" -ForegroundColor White
         Write-Host "   [O] Turn Orchestrator off  (to use this PC as an Agent)" -ForegroundColor DarkGray
-        Show-PageFooter "[1-8, F, W, O] Choose`n[B] Back"
+        Show-PageFooter "[1-8, F, E, C, W, O] Choose`n[B] Back"
         switch ((Read-Host).Trim().ToUpper()) {
             '1' {
                 $g = (Read-Host " Group (ENTER = none)").Trim()
@@ -905,16 +1163,16 @@ function Show-FleetMenu {
                 if ($items.Count -eq 0) { Show-Message "The catalog is empty." "Warning"; Wait-KeyPress; break }
                 $res = Invoke-SelectionMenu -Title ("UNINSTALL ON {0} PC(S): CHOOSE APPS" -f $pcs.Count) -Items $items -Actions @(@{ Key = 'G'; Text = "Uninstall on the selected PCs" }) -GroupByTag
                 if (-not $res -or $res.Action -ne 'G' -or @($res.Items).Count -eq 0) { break }
-                $ac = ((Read-Host " Use other credentials? (Y/N, N = your current account)").Trim().ToUpper() -in @('Y', 'S'))
+                $ac = Read-FleetAuthChoice
                 if ((Read-Host (" Uninstall {0} app(s) on {1} PC(s). Type YES to continue" -f @($res.Items).Count, $pcs.Count)).Trim().ToUpper() -ne 'YES') { break }
-                [void](Invoke-RemoteDeploy -Computers $pcs -Apps $res.Items -Verb Uninstall -AskCredential:$ac)
+                [void](Invoke-RemoteDeploy -Computers $pcs -Apps $res.Items -Verb Uninstall -Auth $ac)
                 Wait-KeyPress
             }
             '4' {
                 $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { break }
-                $ac = ((Read-Host " Use other credentials? (Y/N, N = your current account)").Trim().ToUpper() -in @('Y', 'S'))
+                $ac = Read-FleetAuthChoice
                 if ((Read-Host (" Update ALL apps on {0} PC(s). Type YES to continue" -f $pcs.Count)).Trim().ToUpper() -ne 'YES') { break }
-                [void](Invoke-RemoteDeploy -Computers $pcs -Apps @() -Verb UpgradeAll -AskCredential:$ac)
+                [void](Invoke-RemoteDeploy -Computers $pcs -Apps @() -Verb UpgradeAll -Auth $ac)
                 Wait-KeyPress
             }
             '5' { Show-FleetPowerMenu }
@@ -935,13 +1193,18 @@ function Show-FleetMenu {
                     }
                 }
             }
+            'E' {
+                $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { break }
+                Show-FleetExplorer -Computer $pcs[0] -Auth (Read-FleetAuthChoice)
+            }
+            'C' { Show-FleetCredMenu }
             'F' {
                 $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { break }
                 $fp = @((Read-Host " Files / folders to send (full paths, separated by ;)") -split ';' | ForEach-Object { $_.Trim().Trim('"') } | Where-Object { $_ }); if ($fp.Count -eq 0) { break }
                 $dd = (Read-Host " Destination folder on the remote PCs (e.g. C:\Temp\ITB)").Trim(); if (-not $dd) { break }
-                $ac = ((Read-Host " Use other credentials? (Y/N)").Trim().ToUpper() -in @('Y', 'S'))
+                $ac = Read-FleetAuthChoice
                 if ((Read-Host (" Send {0} item(s) to {1} PC(s). Type YES to continue" -f $fp.Count, $pcs.Count)).Trim().ToUpper() -ne 'YES') { break }
-                [void](Send-FleetFiles -Computers $pcs -Paths $fp -Dest $dd -AskCredential:$ac)
+                [void](Send-FleetFiles -Computers $pcs -Paths $fp -Dest $dd -Auth $ac)
                 Wait-KeyPress
             }
             'W' {

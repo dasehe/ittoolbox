@@ -414,7 +414,8 @@ function ConvertTo-ComputerList {
 # Deploys apps to remote PCs over WinRM. Asks for alternate credentials when -AskCredential
 # (Read-Host, so it also works from the Web UI). Returns the result rows.
 function Invoke-RemoteDeploy {
-    param([string[]]$Computers, [object[]]$Apps, [ValidateSet('Install', 'Uninstall', 'UpgradeAll')][string]$Verb = 'Install', [switch]$AskCredential, [pscredential]$Credential)
+    param([string[]]$Computers, [object[]]$Apps, [ValidateSet('Install', 'Uninstall', 'UpgradeAll')][string]$Verb = 'Install', [switch]$AskCredential, [pscredential]$Credential, [string]$Auth = '')
+    if ($Auth) { return (Invoke-FleetAuthSplit -Cmd 'Invoke-RemoteDeploy' -Params $PSBoundParameters -Auth $Auth) }
     $pcs = @($Computers | Where-Object { $_ }); $apps = @($Apps | Where-Object { $_ })
     if ($pcs.Count -eq 0 -or ($apps.Count -eq 0 -and $Verb -ne 'UpgradeAll')) { Show-Message "Nothing to deploy (no computers or no apps)." "Warning"; return @() }
     $cred = $Credential
@@ -492,9 +493,9 @@ function Show-RemoteDeployMenu {
     if (-not $t) { $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { return } }
     else { $pcs = @(ConvertTo-ComputerList $t) }
     if ($pcs.Count -eq 0) { Show-Message "No valid computer names." "Error"; Wait-KeyPress; return }
-    $ac = ((Read-Host " Use other credentials? (Y/N, N = your current account)").Trim().ToUpper() -in @('Y', 'S'))
+    $ac = Read-FleetAuthChoice
     if ((Read-Host (" {0} {1} app(s) on {2} PC(s). Type YES to continue" -f $Verb, @($Apps).Count, $pcs.Count)).Trim().ToUpper() -ne 'YES') { return }
-    [void](Invoke-RemoteDeploy -Computers $pcs -Apps $Apps -Verb $Verb -AskCredential:$ac)
+    [void](Invoke-RemoteDeploy -Computers $pcs -Apps $Apps -Verb $Verb -Auth $ac)
     Wait-KeyPress
 }
 

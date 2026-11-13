@@ -23,7 +23,7 @@
 # Pure ASCII, PS 5.1 and 7+. Internal prefix: functions UI-*, variables $script:UI_*.
 # ============================================================================
 
-$script:UI_Version    = '1.11.0'
+$script:UI_Version    = '1.12.0'
 $script:UI_Sync       = $null       # synchronized hashtable shared with the listener runspace
 $script:UI_Job        = $null       # task running on the main thread
 $script:UI_JobActive  = $false      # prompts / screen clears / output are bridged to the browser
@@ -739,7 +739,7 @@ function UI-BuildOps {
     UI-Op 'tasks.run' $false $false 'Run scheduled task' { param($a) Start-ItbTask (UI-Str $a.name 80); Show-Message 'Started in the background.' 'Success'; UI-Result 'ok' }
     UI-Op 'fleet.list' $false $false 'Remote Box' {
         param($a)
-        $o = @{ pcs = @(Get-FleetPcs | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; Target = "$($_.Target)"; Ip = "$($_.Ip)"; Version = "$($_.Version)"; OS = "$($_.OS)"; WinRM = [bool]$_.WinRM; Group = "$($_.Group)"; LastSeen = "$($_.LastSeen)"; Manual = [bool]$_.Manual; Mac = "$($_.Mac)"; InWol = [bool]($_.Mac -and (Get-WolDeviceByMac (ConvertTo-WolMac "$($_.Mac)"))) } }); guide = @(Get-FleetGuideLines); role = (Get-ItbRole) }
+        $o = @{ pcs = @(Get-FleetPcs | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; Target = "$($_.Target)"; Ip = "$($_.Ip)"; Version = "$($_.Version)"; OS = "$($_.OS)"; WinRM = [bool]$_.WinRM; Group = "$($_.Group)"; LastSeen = "$($_.LastSeen)"; Manual = [bool]$_.Manual; Mac = "$($_.Mac)"; InWol = [bool]($_.Mac -and (Get-WolDeviceByMac (ConvertTo-WolMac "$($_.Mac)"))) } }); guide = @(Get-FleetGuideLines); role = (Get-ItbRole); creds = @(Get-FleetCreds | ForEach-Object { [ordered]@{ Name = $_.Name; User = $_.User; Pcs = @($_.Pcs); Note = $_.Note } }) }
         if ($a.agent -ne $false) { $o.agent = Get-ItbAgentStatus }
         UI-Result $o
     }
@@ -770,7 +770,7 @@ function UI-BuildOps {
         Show-PageTitle 'TEST CONNECTION (WinRM)'
         Initialize-FleetClient -Targets $pcs
         $rows = @(foreach ($p in $pcs) {
-            $r = Test-FleetPc -Computer $p
+            $r = Test-FleetPc -Computer $p -Credential (Resolve-FleetAuthFor -Computer $p -Auth (UI-Str $a.auth 60))
             if ($r.Ok) { Write-Host ("  [OK] {0}" -f $p) -ForegroundColor Green } else { Write-Host ("  [X]  {0}: {1}" -f $p, $r.Detail) -ForegroundColor Red; if ($r.Hint) { Write-Host ("       {0}" -f $r.Hint) -ForegroundColor Yellow } }
             [ordered]@{ Computer = $p; Ok = $r.Ok; Detail = $r.Detail; Hint = $r.Hint }
         })
@@ -790,6 +790,47 @@ function UI-BuildOps {
         if ($rows.Count -eq 0) { throw 'No PC selected.' }
         UI-Result @{ rows = @($rows | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; Mac = "$($_.Mac)"; Ok = ($_.Sent -gt 0); Detail = "$($_.Detail)" } }) }
     }
+    UI-Op 'cred.save' $false $true 'Save credential' {
+        param($a)
+        Assert-ItbOrchestrator
+        $pw = $null; if ("$($a.password)") { $pw = ConvertTo-SecureString -String "$($a.password)" -AsPlainText -Force }
+        $e = Set-FleetCred -Name (UI-Str $a.name 40) -User (UI-Str $a.user 128) -Password $pw -Pcs @((UI-Str $a.pcs 2000) -split '[,;\s]+' | Where-Object { $_ }) -Note (UI-Str $a.note 80)
+        if ($e) { throw $e }
+        UI-Result 'ok'
+    }
+    UI-Op 'cred.delete' $false $true 'Delete credential' {
+        param($a)
+        Assert-ItbOrchestrator
+        Remove-FleetCred -Names @(UI-Arr $a.names); UI-Result 'ok'
+    }
+    UI-Op 'rfs.list' $false $false 'Remote files' {
+        param($a)
+        Assert-ItbOrchestrator
+        $au = UI-Str $a.auth 60; if ($au -ieq 'ask') { throw "'Another user' is only available in the console explorer." }
+        UI-Result (Invoke-FleetFs -Computer (UI-Str $a.pc 253) -Op List -Path (UI-Str $a.path 1000) -Auth $au)
+    }
+    UI-Op 'rfs.read' $false $false 'Read remote file' {
+        param($a)
+        Assert-ItbOrchestrator
+        $au = UI-Str $a.auth 60; if ($au -ieq 'ask') { throw "'Another user' is only available in the console explorer." }
+        UI-Result (Invoke-FleetFs -Computer (UI-Str $a.pc 253) -Op ReadText -Path (UI-Str $a.path 1000) -Auth $au)
+    }
+    UI-Op 'rfs.act' $false $false 'Remote file change' {
+        param($a)
+        Assert-ItbOrchestrator
+        $au = UI-Str $a.auth 60; if ($au -ieq 'ask') { throw "'Another user' is only available in the console explorer." }
+        $op = switch (UI-Str $a.op 12) { 'Mkdir' { 'Mkdir' } 'NewFile' { 'NewFile' } 'WriteText' { 'WriteText' } 'Rename' { 'Rename' } 'Delete' { 'Delete' } default { throw 'Unknown operation.' } }
+        $arg = if ($op -eq 'WriteText') { "$($a.arg)" } else { UI-Str $a.arg 255 }
+        if ($op -eq 'WriteText' -and $arg.Length -gt 524288) { throw 'Content too large (max 512 KB).' }
+        UI-Result (Invoke-FleetFs -Computer (UI-Str $a.pc 253) -Op $op -Path (UI-Str $a.path 1000) -Arg $arg -Auth $au)
+    }
+    UI-Op 'rfs.get' $false $false 'Download remote file' {
+        param($a)
+        Assert-ItbOrchestrator
+        $au = UI-Str $a.auth 60; if ($au -ieq 'ask') { throw "'Another user' is only available in the console explorer." }
+        $e = Receive-FleetFile -Computer (UI-Str $a.pc 253) -RemotePath (UI-Str $a.path 1000) -LocalDir (UI-Str $a.dir 500) -Auth $au
+        UI-Result ([ordered]@{ Ok = (-not $e); Detail = "$e" })
+    }
     UI-Op 'fleet.send' $true $false 'Send files' {
         param($a)
         Assert-ItbOrchestrator
@@ -799,7 +840,7 @@ function UI-BuildOps {
         if ($paths.Count -eq 0) { throw 'Give at least one file or folder path (on this PC).' }
         if (-not (Test-FleetDestPath "$dest\")) { throw 'Destination must be an absolute path on the remote PC (C:\Folder or \\server\share).' }
         Show-PageTitle ("SEND {0} ITEM(S) TO {1} PC(S)" -f $paths.Count, $pcs.Count)
-        $rows = @(Send-FleetFiles -Computers $pcs -Paths $paths -Dest $dest -AskCredential:([bool]$a.altcred))
+        $rows = @(Send-FleetFiles -Computers $pcs -Paths $paths -Dest $dest -Auth (UI-Str $a.auth 60))
         UI-Result @{ rows = @($rows | ForEach-Object { [ordered]@{ Computer = "$($_.Computer)"; Name = "$($_.Name)"; Result = (Get-ExitResult $_.Code); Code = "$($_.Code)"; Detail = "$($_.Detail)" } }) }
     }
     UI-Op 'fleet.power' $true $false 'Remote power' {
@@ -809,7 +850,7 @@ function UI-BuildOps {
         $pcs = @(ConvertTo-ComputerList (UI-Str $a.computers 4000)); if ($pcs.Count -eq 0) { throw 'No valid computer names.' }
         $d = 0; if ($act -ne 'Cancel' -and (UI-Str $a.delay 12)) { $d = ConvertTo-DelaySeconds (UI-Str $a.delay 12); if ($d -lt 0) { throw 'Invalid time (use 30s, 30m, 2h, 1d or HH:mm).' } }
         Show-PageTitle ("REMOTE {0}: {1} PC(S)" -f $act.ToUpper(), $pcs.Count)
-        $rows = @(Invoke-FleetPower -Computers $pcs -Action $act -DelaySec $d -Message (UI-Str $a.message 200) -Force:([bool]$a.force) -AskCredential:([bool]$a.altcred))
+        $rows = @(Invoke-FleetPower -Computers $pcs -Action $act -DelaySec $d -Message (UI-Str $a.message 200) -Force:([bool]$a.force) -Auth (UI-Str $a.auth 60))
         UI-Result @{ rows = @($rows | ForEach-Object { [ordered]@{ Computer = "$($_.Computer)"; Name = "$($_.Name)"; Result = (Get-ExitResult $_.Code); Code = "$($_.Code)"; Detail = "$($_.Detail)" } }) }
     }
     UI-Op 'agent.enable' $true $true 'Agent mode ON' {
@@ -836,10 +877,10 @@ function UI-BuildOps {
         $pcs = @(ConvertTo-ComputerList (UI-Str $a.computers 4000))
         if ($pcs.Count -eq 0) { throw 'No valid computer names.' }
         Show-PageTitle ("REMOTE {0}: {1} APP(S), {2} SCRIPT(S) ON {3} PC(S)" -f $verb.ToUpper(), $list.Count, $scr.Count, $pcs.Count)
-        $cred = $null; if ([bool]$a.altcred) { $cred = Read-FleetCredential }
+        $au = UI-Str $a.auth 60
         $rows = @()
-        if ($list.Count -gt 0 -or $verb -eq 'UpgradeAll') { $rows += @(Invoke-RemoteDeploy -Computers $pcs -Apps $list -Verb $verb -Credential $cred) }
-        if ($scr.Count -gt 0) { $rows += @(Invoke-RemoteScripts -Computers $pcs -Scripts $scr -Credential $cred) }
+        if ($list.Count -gt 0 -or $verb -eq 'UpgradeAll') { $rows += @(Invoke-RemoteDeploy -Computers $pcs -Apps $list -Verb $verb -Auth $au) }
+        if ($scr.Count -gt 0) { $rows += @(Invoke-RemoteScripts -Computers $pcs -Scripts $scr -Auth $au) }
         UI-Result @{ rows = @($rows | ForEach-Object { [ordered]@{ Computer = "$($_.Computer)"; Name = "$($_.Name)"; Result = (Get-ExitResult $_.Code); Code = "$($_.Code)"; Detail = "$($_.Detail)" } }) }
     }
     UI-Op 'download.sha256' $true $false 'Compute SHA-256' {
@@ -2393,6 +2434,9 @@ textarea.code{font:12.5px/1.5 var(--mono);min-height:260px;white-space:pre;tab-s
 .rb-pc .tags{display:flex;gap:5px;flex-wrap:wrap}
 .rb-pc .qa{display:flex;gap:6px;border-top:1px solid var(--line);padding-top:8px;margin-top:2px}
 .rb-pc .qa .btn{flex:1;justify-content:center}
+.rb-crumbs{font-size:13px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.rb-ent svg{width:15px;height:15px;vertical-align:-2px;margin-right:4px}
+.rb-crumbs a{color:var(--acc);text-decoration:none;font-weight:600}
 .rb-guide summary{cursor:pointer;display:flex;gap:8px;align-items:center;font-weight:600;font-size:14px}
 .rb-guide summary svg{width:17px;height:17px;color:var(--acc)}
 .rb-guide[open] summary{margin-bottom:10px}
@@ -2585,6 +2629,36 @@ function debounce(fn, ms) { var t; return function () { var a = arguments, th = 
 
 /* ---------------------------------------------------------------- i18n --- */
 var ES = {
+  'Run with': 'Ejecutar con',
+  'Current account (this script\'s permissions)': 'Cuenta actual (permisos de este script)',
+  'Saved: automatic per PC': 'Guardada: autom\u00e1tica por PC',
+  'Saved': 'Guardada',
+  'Another user (asked in the console)': 'Otro usuario (se pide en la consola)',
+  'Credentials': 'Credenciales',
+  'Add credential': 'A\u00f1adir credencial',
+  'Edit credential': 'Editar credencial',
+  'Saved logins to use on one or several PCs (also this one). Passwords are protected with Windows DPAPI: only you, on this PC, can use them.': 'Accesos guardados para usar en uno o varios PCs (tambi\u00e9n este). Las contrase\u00f1as se protegen con DPAPI de Windows: solo t\u00fa, en este PC, puedes usarlas.',
+  'No saved credentials. Without one the script uses its own (current) permissions.': 'No hay credenciales guardadas. Sin ellas el script usa sus propios permisos (actuales).',
+  'User': 'Usuario',
+  'Password': 'Contrase\u00f1a',
+  'empty = keep': 'vac\u00edo = mantener',
+  'PCs that use it (names separated by space, * = all)': 'PCs que la usan (nombres separados por espacio, * = todos)',
+  'Note': 'Nota',
+  'Remote files': 'Archivos remotos',
+  'Back to Remote Box': 'Volver a Remote Box',
+  'Up': 'Subir',
+  'New folder': 'Nueva carpeta',
+  'New file': 'Nuevo archivo',
+  'Downloaded.': 'Descargado.',
+  'View / edit text': 'Ver / editar texto',
+  'Files': 'Archivos',
+  'Modified': 'Modificado',
+  'Empty folder.': 'Carpeta vac\u00eda.',
+  'Browse and change files on the remote PC with the permissions of the account you choose.': 'Explora y cambia archivos del PC remoto con los permisos de la cuenta que elijas.',
+  'The folder and everything inside it will be deleted.': 'Se borrar\u00e1 la carpeta y todo su contenido.',
+  'Local folder to save into (on this PC)': 'Carpeta local donde guardar (en este PC)',
+  'this PC name': 'nombre de este PC',
+  'Done.': 'Hecho.',
   'Send files': 'Enviar archivos',
   'Files / folders on this PC (one path per line)': 'Archivos / carpetas de este PC (una ruta por l\u00ednea)',
   'Destination folder on the remote PCs': 'Carpeta de destino en los PCs remotos',
@@ -3232,7 +3306,7 @@ function buildNav() {
   $('#brandSub').innerHTML = [('v' + (m.version || '?') + ' \u00b7 ' + (m.platform || '')), (m.machine || ''), (m.ps ? 'PowerShell ' + m.ps : '')].filter(Boolean).map(function (x) { return '<span title="' + esc(x) + '">' + esc(x) + '</span>'; }).join('');
   $('#searchTxt').textContent = t('Search');
 }
-function navLabel(id) { var n = NAV.filter(function (x) { return x.id === id; })[0]; return n ? t(n.l) : id; }
+function navLabel(id) { if (id === 'rfiles') { return t('Remote files'); } var n = NAV.filter(function (x) { return x.id === id; })[0]; return n ? t(n.l) : id; }
 function go(p, force) {
   if (!PAGES[p]) { p = 'dashboard'; }
   if (S.page === p && !force) { return; }
@@ -4130,11 +4204,11 @@ A.remoteSel = function (el) {
   var body = '<p>' + esc(verb === 'Install' ? t('Install on other PCs (WinRM):') : t('Uninstall on other PCs (WinRM):')) + '</p>' + appListHtml(l) +
     '<label class="f mt">' + esc(t('Computers')) + '<textarea class="in mono" name="pcs" rows="3" placeholder="PC01, PC02 192.168.1.20 ..." autofocus>' + esc((S.fleetPrefill || []).join(' ')) + '</textarea></label>' +
     (fleetPcs().length ? '<div class="row mt"><span class="muted small">' + esc(t('Known PCs')) + ':</span>' + fleetPcs().map(function (p) { return btn(p.Name, 'pcAdd', { sm: 1, data: 'data-n="' + esc(p.Target || p.Name) + '"' }); }).join('') + '</div>' : '<div class="muted small mt">' + esc(t('Tip: the Remote Box page finds the PCs that run ITToolBox and fills this list.')) + '</div>') +
-    '<label class="row mt" style="cursor:pointer"><input type="checkbox" class="chk" name="alt"><span>' + esc(t('Use other credentials (asked in the next step)')) + '</span></label>' +
+    '' + authSel() + '' +
     '<div class="note mt">' + esc(t('Needs PowerShell remoting on the targets, an admin account there and winget for Winget / Store apps. Downloads run on each PC with the SHA-256 check.')) + '</div>';
   formBox({ title: verb === 'Install' ? t('Install on other PCs') : t('Uninstall on other PCs'), wide: true, danger: verb !== 'Install', ok: verb === 'Install' ? t('Install') : t('Uninstall'), body: body,
     check: function (v) { return v.pcs.trim() ? '' : t('Computers') + ': ' + t('Required'); } }).then(function (v) {
-    if (v) { job('remote.deploy', { ids: l.map(function (a) { return a.ID; }), computers: v.pcs, verb: verb, altcred: !!v.alt }, (verb === 'Install' ? t('Install on other PCs') : t('Uninstall on other PCs')), { keepOpen: true }); }
+    if (v) { job('remote.deploy', { ids: l.map(function (a) { return a.ID; }), computers: v.pcs, verb: verb, auth: v.auth }, (verb === 'Install' ? t('Install on other PCs') : t('Uninstall on other PCs')), { keepOpen: true }); }
   });
 };
 
@@ -4180,7 +4254,7 @@ PAGES.remote = {
         return '<div class="rb-pc' + (on ? ' sel' : '') + '"><div class="hd"><input type="checkbox" class="chk" data-fs="' + esc(p.Name) + '" ' + (on ? 'checked' : '') + '><div class="av" style="background:' + hashCol(p.Name) + '">' + esc(initials(p.Name)) + '</div><div class="tx"><div class="nm"><span class="led ' + (isLive ? 'ok' : (p.WinRM ? 'warn' : '')) + '"></span>' + nm + '</div><div class="ds mono">' + esc(p.Ip || p.Target || '-') + '</div></div></div>' +
           '<div class="meta"><span class="mono">' + esc(p.Mac || t('MAC unknown')) + '</span></div>' +
           '<div class="tags">' + (p.Version ? '<span class="badge">v' + esc(p.Version) + '</span>' : '') + (p.Manual ? '<span class="badge">' + esc(t('manual')) + '</span>' : (p.WinRM ? '<span class="badge ok">WinRM</span>' : '<span class="badge warn">' + esc(t('WinRM off')) + '</span>')) + (p.InWol ? '<span class="badge info">WoL</span>' : '') + '</div>' +
-          '<div class="qa">' + q('Wake', 'play', t('Wake on LAN')) + q('Restart', 'refresh', t('Restart')) + q('Shutdown', 'power', t('Shut down')) + '</div></div>';
+          '<div class="qa">' + q('Wake', 'play', t('Wake on LAN')) + q('Restart', 'refresh', t('Restart')) + q('Shutdown', 'power', t('Shut down')) + '<button class="btn sm ghost" data-a="rfOpen" data-n="' + esc(p.Target || p.Name) + '" title="' + esc(t('Files')) + '">' + ico('server') + '</button></div></div>';
       }).join('');
       var allOn = pcs.length && pcs.every(function (p) { return S.sel.fleet[p.Name]; });
       var bulk = n ? '<div class="bulk"><b>' + n + ' ' + esc(t('selected')) + '</b><div class="sp"></div>' + btn(t('Install'), 'fleetDeploy', { kind: 'pri', ic: 'download', data: 'data-v="Install"' }) + btn(t('Uninstall'), 'fleetDeploy', { ic: 'trash', data: 'data-v="Uninstall"' }) +
@@ -4190,6 +4264,7 @@ PAGES.remote = {
         '<div class="mt">' + emptyBox('server', t('No PCs yet'), fl ? t('Run Discover (the PCs need agent mode ON) or add PCs by name / IP.') : t('Working...'), btn(t('Discover'), 'fleetDiscover', { kind: 'pri', ic: 'wifi' }) + btn(t('Add PC'), 'fleetAdd', { ic: 'plus' })) + '</div>';
     }
     if (role === 'None' && fl) { out += '<div class="note mt">' + esc(t('Choose a role for this PC. A PC is either Orchestrator or Agent, never both.')) + '</div>'; }
+    if (role === 'Orchestrator') { out += credCard(); }
     out += '<details class="card mt rb-guide"><summary>' + ico('layers') + esc(t('How it works')) + '</summary><div class="mono small" style="white-space:pre-wrap">' + esc(fl ? arr(fl.guide).join('\n') : '') + '</div></details>';
     return out;
   },
@@ -4231,10 +4306,10 @@ A.fleetSend = function () {
   formBox({ title: t('Send files'), ok: t('Send'), wide: true, body: '<label class="f">' + esc(t('Computers')) + '<textarea class="in mono" name="pcs" rows="2">' + esc(l.join(' ')) + '</textarea></label>' +
     '<label class="f mt">' + esc(t('Files / folders on this PC (one path per line)')) + '<textarea class="in mono" name="paths" rows="4" placeholder="C:\\Installers\\app.msi" autofocus></textarea></label>' +
     '<label class="f mt">' + esc(t('Destination folder on the remote PCs')) + '<input class="in mono" name="dest" placeholder="C:\\Temp\\ITB"></label>' +
-    '<label class="row mt" style="cursor:pointer"><input type="checkbox" class="chk" name="alt"><span>' + esc(t('Use other credentials (asked in the next step)')) + '</span></label>' +
+    '' + authSel() + '' +
     '<div class="note mt">' + esc(t('Copies over WinRM (max 2 GB). Existing files with the same name are overwritten.')) + '</div>',
     check: function (v) { if (!v.pcs.trim()) { return t('Computers') + ': ' + t('Required'); } if (!v.paths.trim()) { return t('Files / folders on this PC (one path per line)'); } return /^([A-Za-z]:\\|\\\\[^\\]+\\[^\\]+)/.test(v.dest.trim()) ? '' : t('Destination folder on the remote PCs') + ': C:\\Folder'; } }).then(function (v) {
-    if (v) { job('fleet.send', { computers: v.pcs, paths: v.paths, dest: v.dest.trim(), altcred: !!v.alt }, t('Send files'), { keepOpen: true }); }
+    if (v) { job('fleet.send', { computers: v.pcs, paths: v.paths, dest: v.dest.trim(), auth: v.auth }, t('Send files'), { keepOpen: true }); }
   });
 };
 A.fleetWol = function () {
@@ -4244,8 +4319,8 @@ A.fleetWol = function () {
 A.pcAdd = function (el) { var ta = document.querySelector('textarea[name="pcs"]'); if (ta) { ta.value = (ta.value.trim() + ' ' + el.getAttribute('data-n')).trim(); } };
 A.fleetUpgrade = function () {
   var l = fleetTargets(); if (!l.length) { return; }
-  formBox({ title: t('Update all apps'), ok: t('Update'), danger: true, body: '<p>' + esc(l.join(', ')) + '</p><label class="row mt" style="cursor:pointer"><input type="checkbox" class="chk" name="alt"><span>' + esc(t('Use other credentials (asked in the next step)')) + '</span></label>', check: function () { return ''; } }).then(function (v) {
-    if (v) { job('remote.deploy', { ids: [], computers: l.join(' '), verb: 'UpgradeAll', altcred: !!v.alt }, t('Update all apps'), { keepOpen: true }); }
+  formBox({ title: t('Update all apps'), ok: t('Update'), danger: true, body: '<p>' + esc(l.join(', ')) + '</p>' + authSel() + '', check: function () { return ''; } }).then(function (v) {
+    if (v) { job('remote.deploy', { ids: [], computers: l.join(' '), verb: 'UpgradeAll', auth: v.auth }, t('Update all apps'), { keepOpen: true }); }
   });
 };
 // Install / uninstall: apps, packs and scripts in one dialog
@@ -4258,7 +4333,7 @@ A.fleetDeploy = function (el) {
     '<input class="in mt" id="rbFilter" placeholder="' + esc(t('Filter...')) + '">' +
     list('a', apps().map(function (a) { return { v: a.ID, n: a.Name, d: a.Category }; }), t('Applications')) +
     (inst ? list('p', packs().map(function (p) { return { v: p.Name, n: p.Name, d: arr(p.Apps).length + ' ' + t('apps') }; }), t('Packs')) + list('s', sc.map(function (s) { return { v: s.Name, n: s.Name, d: s.Category }; }), t('Scripts')) : '') +
-    '<label class="row mt" style="cursor:pointer"><input type="checkbox" class="chk" name="alt"><span>' + esc(t('Use other credentials (asked in the next step)')) + '</span></label>' +
+    '' + authSel() + '' +
     '<div class="note mt">' + esc(t('Needs PowerShell remoting on the targets and an admin account there. Scripts run on each PC with its own PowerShell.')) + '</div>';
   var picked = { a: [], p: [], s: [] };
   formBox({ title: inst ? t('Install on PCs') : t('Uninstall on PCs'), wide: true, danger: !inst, ok: inst ? t('Install') : t('Uninstall'), body: body,
@@ -4272,7 +4347,7 @@ A.fleetDeploy = function (el) {
       if (!v.pcs.trim()) { return t('Computers') + ': ' + t('Required'); }
       return picked.a.length + picked.p.length + picked.s.length ? '' : t('Select at least one application, pack or script.');
     } }).then(function (v) {
-    if (v) { job('remote.deploy', { ids: picked.a, packs: picked.p, scripts: picked.s, computers: v.pcs, verb: verb, altcred: !!v.alt }, inst ? t('Install on PCs') : t('Uninstall on PCs'), { keepOpen: true }); }
+    if (v) { job('remote.deploy', { ids: picked.a, packs: picked.p, scripts: picked.s, computers: v.pcs, verb: verb, auth: v.auth }, inst ? t('Install on PCs') : t('Uninstall on PCs'), { keepOpen: true }); }
   });
 };
 // Power: Wake | Restart | Shutdown | Sched (scheduled restart / shutdown) | Cancel
@@ -4288,10 +4363,10 @@ A.fleetPower = function (el) {
   var body = '<p class="mono small">' + esc(l.join(', ')) + '</p>' +
     (sched ? '<div class="form c2"><label class="f">' + esc(t('Action')) + '<select class="in" name="what"><option value="Restart">' + esc(t('Restart')) + '</option><option value="Shutdown">' + esc(t('Shut down')) + '</option></select></label><label class="f">' + esc(t('When')) + '<input class="in mono" name="delay" value="30m" placeholder="30s | 30m | 2h | 22:30"></label></div>' : '') +
     (!cancel ? '<label class="f mt">' + esc(t('Message for the user (optional)')) + '<input class="in" name="msg" maxlength="200"></label>' + (!sched ? '<label class="f mt">' + esc(t('Delay (optional)')) + '<input class="in mono" name="delay" placeholder="0 | 30s | 5m"></label>' : '') + '<label class="row mt" style="cursor:pointer"><input type="checkbox" class="chk" name="force"><span>' + esc(t('Force: close apps without asking')) + '</span></label>' : '') +
-    '<label class="row mt" style="cursor:pointer"><input type="checkbox" class="chk" name="alt"><span>' + esc(t('Use other credentials (asked in the next step)')) + '</span></label>';
+    '' + authSel() + '';
   formBox({ title: title, ok: title, danger: act === 'Shutdown' || (sched), body: body, check: function (v) { return sched && !/^(\d{1,7}\s*[smhd]?|([01]?\d|2[0-3]):[0-5]\d)$/i.test((v.delay || '').trim()) ? t('When') + ': 30s | 30m | 2h | 22:30' : ''; } }).then(function (v) {
     if (!v) { return; }
-    job('fleet.power', { computers: l.join(' '), action: cancel ? 'Cancel' : (sched ? v.what : act), delay: (v.delay || '').trim(), message: (v.msg || '').trim(), force: !!v.force, altcred: !!v.alt }, title, { keepOpen: true });
+    job('fleet.power', { computers: l.join(' '), action: cancel ? 'Cancel' : (sched ? v.what : act), delay: (v.delay || '').trim(), message: (v.msg || '').trim(), force: !!v.force, auth: v.auth }, title, { keepOpen: true });
   });
 };
 A.agentOn = function () {
@@ -4304,6 +4379,113 @@ A.agentOn = function () {
 A.agentOff = function () {
   formBox({ title: t('Turn off'), ok: t('Turn off'), danger: true, body: '<p>' + esc(t('Removes the startup task, the discovery firewall rule and the agent folder.')) + '</p><label class="row mt" style="cursor:pointer"><input type="checkbox" class="chk" name="dr"><span>' + esc(t('Also turn WinRM off')) + '</span></label>', check: function () { return ''; } }).then(function (v) {
     if (v) { job('agent.disable', { remoting: !!v.dr }, t('Turn off'), { keepOpen: true }).then(A.fleetLoad); }
+  });
+};
+
+/* ------------------------------------------------- credentials + remote files --- */
+function authSel() {
+  var cs = arr(S.fleet && S.fleet.creds);
+  return '<label class="f mt">' + esc(t('Run with')) + '<select class="in" name="auth"><option value="current">' + esc(t("Current account (this script's permissions)")) + '</option><option value="auto">' + esc(t('Saved: automatic per PC')) + '</option>' +
+    cs.map(function (c) { return '<option value="' + esc(c.Name) + '">' + esc(t('Saved') + ': ' + c.Name + ' (' + c.User + ')') + '</option>'; }).join('') + '<option value="ask">' + esc(t('Another user (asked in the console)')) + '</option></select></label>';
+}
+function credCard() {
+  var cs = arr(S.fleet && S.fleet.creds);
+  var rows = cs.map(function (c) {
+    return '<tr><td><b>' + esc(c.Name) + '</b></td><td class="mono small">' + esc(c.User) + '</td><td class="small">' + (arr(c.Pcs).length ? esc(arr(c.Pcs).join(', ')) : '<span class="muted">' + esc(t('none')) + '</span>') + '</td><td class="small">' + esc(c.Note || '') + '</td><td style="text-align:right;white-space:nowrap">' +
+      '<button class="btn sm ghost" data-a="credEdit" data-n="' + esc(c.Name) + '" title="' + esc(t('Edit')) + '">' + ico('edit') + '</button><button class="btn sm ghost" data-a="credDel" data-n="' + esc(c.Name) + '" title="' + esc(t('Delete')) + '">' + ico('trash') + '</button></td></tr>';
+  }).join('');
+  return '<div class="card mt"><div class="row" style="justify-content:space-between"><h3>' + ico('lock') + esc(t('Credentials')) + '</h3>' + btn(t('Add credential'), 'credEdit', { ic: 'plus', kind: 'pri' }) + '</div>' +
+    '<div class="sub">' + esc(t('Saved logins to use on one or several PCs (also this one). Passwords are protected with Windows DPAPI: only you, on this PC, can use them.')) + '</div>' +
+    (cs.length ? '<div class="wrap mt"><table class="tbl"><thead><tr><th>' + esc(t('Name')) + '</th><th>' + esc(t('User')) + '</th><th>PCs</th><th>' + esc(t('Note')) + '</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<div class="muted mt">' + esc(t('No saved credentials. Without one the script uses its own (current) permissions.')) + '</div>') + '</div>';
+}
+A.credEdit = function (el) {
+  var n = el.getAttribute('data-n') || '', c = arr(S.fleet && S.fleet.creds).filter(function (x) { return x.Name === n; })[0] || {};
+  formBox({ title: n ? t('Edit credential') : t('Add credential'), ok: t('Save'), body: '<div class="form c2"><label class="f">' + esc(t('Name')) + '<input class="in" name="name" value="' + esc(c.Name || '') + '" ' + (n ? 'readonly' : 'autofocus') + ' maxlength="40"></label>' +
+    '<label class="f">' + esc(t('User')) + '<input class="in mono" name="user" value="' + esc(c.User || '') + '" placeholder="DOMAIN\\user" autocomplete="off"></label></div>' +
+    '<label class="f mt">' + esc(t('Password')) + (n ? ' (' + esc(t('empty = keep')) + ')' : '') + '<input class="in" type="password" name="pw" autocomplete="new-password"></label>' +
+    '<label class="f mt">' + esc(t('PCs that use it (names separated by space, * = all)')) + '<input class="in mono" name="pcs" value="' + esc(arr(c.Pcs).join(' ')) + '" placeholder="PC01 SRV-FILES ' + esc(t('this PC name')) + '"></label>' +
+    '<label class="f mt">' + esc(t('Note')) + '<input class="in" name="note" value="' + esc(c.Note || '') + '" maxlength="80"></label>',
+    check: function (v) { if (!v.name.trim() || !v.user.trim()) { return t('Name') + ' / ' + t('User') + ': ' + t('Required'); } if (!n && !v.pw) { return t('Password') + ': ' + t('Required'); } return ''; } }).then(function (v) {
+    if (v) { quick('cred.save', { name: v.name.trim(), user: v.user.trim(), password: v.pw, pcs: v.pcs, note: v.note }, t('Saved.')).then(A.fleetLoad); }
+  });
+};
+A.credDel = function (el) {
+  var n = el.getAttribute('data-n');
+  confirmBox(t('Delete'), '<p>' + esc(n) + '</p>', { danger: true, ok: t('Delete') }).then(function (ok) { if (ok) { quick('cred.delete', { names: [n] }, t('Deleted.')).then(A.fleetLoad); } });
+};
+/* ---- remote file explorer (page 'rfiles') ---- */
+function rfJoin(d, n) { return d.replace(/\\+$/, '') + '\\' + n; }
+function rfParent(p) { p = p.replace(/\\+$/, ''); if (/^[A-Za-z]:$/.test(p)) { return ''; } var i = p.lastIndexOf('\\'); if (i < 0) { return ''; } var r = p.substring(0, i); return /^[A-Za-z]:$/.test(r) ? r + '\\' : r; }
+function rfSize(n) { if (n >= 1073741824) { return (n / 1073741824).toFixed(1) + ' GB'; } if (n >= 1048576) { return (n / 1048576).toFixed(1) + ' MB'; } return Math.max(1, Math.ceil(n / 1024)) + ' KB'; }
+A.rfOpen = function (el) {
+  S.rf = { pc: el.getAttribute('data-n'), path: '', items: [], auth: 'current', err: '', note: '' };
+  go('rfiles', true); A.rfLoad();
+};
+A.rfLoad = function (path) {
+  var r = S.rf; if (!r) { return; }
+  if (typeof path === 'string') { r.path = path; }
+  r.err = ''; r.busy = true; render(true);
+  api('rfs.list', { pc: r.pc, path: r.path, auth: r.auth }).then(function (j) {
+    r.busy = false;
+    if (!j.ok) { r.err = j.error || t('Error'); r.items = []; }
+    else if (j.result && j.result.Ok === false) { r.err = j.result.Detail; r.items = []; }
+    else { r.items = arr(j.result.Items); r.note = j.result.Detail || ''; }
+    if (S.page === 'rfiles') { render(true); }
+  });
+};
+function rfCall(op, path, arg, msg) {
+  var r = S.rf;
+  return quick('rfs.act', { pc: r.pc, op: op, path: path, arg: arg || '', auth: r.auth }).then(function (x) {
+    if (x && x.Ok === false) { toast(x.Detail, 'err', 7000); } else { toast(msg || (x && x.Detail) || t('Done.'), 'ok'); }
+    A.rfLoad();
+  });
+}
+PAGES.rfiles = {
+  render: function () {
+    var r = S.rf; if (!r) { setTimeout(function () { go('remote', true); }, 0); return ''; }
+    var cs = arr(S.fleet && S.fleet.creds);
+    var crumbs = '<a href="#" data-a="rfGo" data-p="">' + esc(r.pc) + '</a>';
+    if (r.path) { var acc = ''; r.path.split('\\').filter(Boolean).forEach(function (seg, i) { acc += (i ? '\\' : '') + seg; var full = i === 0 && /:$/.test(seg) ? seg + '\\' : acc; crumbs += ' <span class="muted">/</span> <a href="#" data-a="rfGo" data-p="' + esc(full) + '">' + esc(seg) + '</a>'; }); }
+    var tb = '<div class="row" style="gap:8px;flex-wrap:wrap">' + btn(t('Back to Remote Box'), 'rfBack', { ic: 'x' }) + btn(t('Up'), 'rfUp', { ic: 'refresh', dis: !r.path }) + btn(t('Refresh'), 'rfRefresh', { ic: 'refresh' }) +
+      btn(t('New folder'), 'rfMkdir', { ic: 'plus', dis: !r.path }) + btn(t('New file'), 'rfNewFile', { ic: 'plus', dis: !r.path }) + btn(t('Upload'), 'rfUpload', { ic: 'upload', kind: 'pri', dis: !r.path }) +
+      '<div class="sp"></div><select class="in" id="rfAuth" style="max-width:300px"><option value="current">' + esc(t("Current account (this script's permissions)")) + '</option><option value="auto">' + esc(t('Saved: automatic per PC')) + '</option>' +
+      cs.map(function (c) { return '<option value="' + esc(c.Name) + '"' + (r.auth === c.Name ? ' selected' : '') + '>' + esc(t('Saved') + ': ' + c.Name) + '</option>'; }).join('') + '</select></div>';
+    var rows = r.items.map(function (it, i) {
+      var act = it.IsDir ? '' : '<button class="btn sm ghost" data-a="rfEdit" data-i="' + i + '" title="' + esc(t('View / edit text')) + '">' + ico('code') + '</button><button class="btn sm ghost" data-a="rfGet" data-i="' + i + '" title="' + esc(t('Download')) + '">' + ico('download') + '</button>';
+      if (r.path) { act += '<button class="btn sm ghost" data-a="rfRen" data-i="' + i + '" title="' + esc(t('Rename')) + '">' + ico('edit') + '</button><button class="btn sm ghost" data-a="rfDel" data-i="' + i + '" title="' + esc(t('Delete')) + '">' + ico('trash') + '</button>'; }
+      return '<tr><td>' + (it.IsDir ? '<a href="#" data-a="rfGo" data-p="' + esc(r.path ? rfJoin(r.path, it.Name) : it.Name) + '"><b class="rb-ent">' + ico('layers') + ' ' + esc(it.Name) + '</b></a>' : esc(it.Name)) + '</td><td class="small">' + (it.IsDir ? (r.path ? '' : esc(it.Modified)) : esc(rfSize(it.Size))) + '</td><td class="small">' + (r.path ? esc(it.Modified) : '') + '</td><td style="text-align:right;white-space:nowrap">' + act + '</td></tr>';
+    }).join('');
+    return hdr('', esc(t('Browse and change files on the remote PC with the permissions of the account you choose.'))) + '<div class="card">' + tb + '<div class="mt rb-crumbs">' + crumbs + '</div>' +
+      (r.err ? '<div class="note err mt">' + esc(r.err) + '</div>' : '') + (r.busy ? '<div class="muted mt">' + esc(t('Working...')) + '</div>' : '') +
+      (r.items.length ? '<div class="wrap mt"><table class="tbl"><thead><tr><th>' + esc(t('Name')) + '</th><th>' + esc(t('Size')) + '</th><th>' + esc(t('Modified')) + '</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>' : (!r.busy && !r.err ? '<div class="muted mt">' + esc(t('Empty folder.')) + '</div>' : '')) +
+      (r.note ? '<div class="muted small mt">' + esc(r.note) + '</div>' : '') + '</div>';
+  },
+  mount: function () { var s = $('#rfAuth'); if (s) { s.value = S.rf.auth; s.addEventListener('change', function () { S.rf.auth = s.value; A.rfLoad(''); }); } }
+};
+A.rfBack = function () { go('remote', true); };
+A.rfGo = function (el) { A.rfLoad(el.getAttribute('data-p') || ''); };
+A.rfUp = function () { A.rfLoad(rfParent(S.rf.path)); };
+A.rfRefresh = function () { A.rfLoad(); };
+A.rfMkdir = function () { formBox({ title: t('New folder'), body: '<label class="f">' + esc(t('Name')) + '<input class="in" name="n" autofocus></label>', check: function (v) { return v.n.trim() ? '' : t('Name') + ': ' + t('Required'); } }).then(function (v) { if (v) { rfCall('Mkdir', S.rf.path, v.n.trim()); } }); };
+A.rfNewFile = function () { formBox({ title: t('New file'), body: '<label class="f">' + esc(t('Name')) + '<input class="in" name="n" autofocus></label>', check: function (v) { return v.n.trim() ? '' : t('Name') + ': ' + t('Required'); } }).then(function (v) { if (v) { rfCall('NewFile', S.rf.path, v.n.trim()); } }); };
+A.rfRen = function (el) { var it = S.rf.items[+el.getAttribute('data-i')]; formBox({ title: t('Rename'), body: '<label class="f">' + esc(t('New name')) + '<input class="in" name="n" value="' + esc(it.Name) + '" autofocus></label>', check: function (v) { return v.n.trim() ? '' : t('Name') + ': ' + t('Required'); } }).then(function (v) { if (v) { rfCall('Rename', rfJoin(S.rf.path, it.Name), v.n.trim()); } }); };
+A.rfDel = function (el) { var it = S.rf.items[+el.getAttribute('data-i')], p = rfJoin(S.rf.path, it.Name); confirmBox(t('Delete'), '<p class="mono small">' + esc(S.rf.pc + ': ' + p) + '</p>' + (it.IsDir ? '<p>' + esc(t('The folder and everything inside it will be deleted.')) + '</p>' : ''), { danger: true, ok: t('Delete') }).then(function (ok) { if (ok) { rfCall('Delete', p, '', t('Deleted.')); } }); };
+A.rfEdit = function (el) {
+  var it = S.rf.items[+el.getAttribute('data-i')], p = rfJoin(S.rf.path, it.Name);
+  quick('rfs.read', { pc: S.rf.pc, path: p, auth: S.rf.auth }).then(function (x) {
+    if (!x || x.Ok === false) { toast((x && x.Detail) || t('Error'), 'err', 7000); return; }
+    formBox({ title: it.Name, ok: t('Save'), wide: true, body: '<textarea class="in mono" name="txt" rows="18" style="width:100%;white-space:pre" spellcheck="false">' + esc(x.Text) + '</textarea>', check: function () { return ''; } }).then(function (v) { if (v) { rfCall('WriteText', p, v.txt, t('Saved.')); } });
+  });
+};
+A.rfGet = function (el) {
+  var it = S.rf.items[+el.getAttribute('data-i')], p = rfJoin(S.rf.path, it.Name);
+  formBox({ title: t('Download'), ok: t('Download'), body: '<p class="mono small">' + esc(S.rf.pc + ': ' + p) + '</p><label class="f">' + esc(t('Local folder to save into (on this PC)')) + '<input class="in mono" name="d" placeholder="C:\\Downloads" autofocus></label>', check: function (v) { return v.d.trim() ? '' : t('Required'); } }).then(function (v) {
+    if (v) { quick('rfs.get', { pc: S.rf.pc, path: p, dir: v.d.trim(), auth: S.rf.auth }).then(function (x) { toast(x && x.Ok ? t('Downloaded.') : ((x && x.Detail) || t('Error')), x && x.Ok ? 'ok' : 'err', 7000); }); }
+  });
+};
+A.rfUpload = function () {
+  formBox({ title: t('Upload'), ok: t('Upload'), wide: true, body: '<p class="mono small">' + esc(S.rf.pc + ': ' + S.rf.path) + '</p><label class="f">' + esc(t('Files / folders on this PC (one path per line)')) + '<textarea class="in mono" name="paths" rows="4" autofocus></textarea></label>', check: function (v) { return v.paths.trim() ? '' : t('Required'); } }).then(function (v) {
+    if (v) { job('fleet.send', { computers: S.rf.pc, paths: v.paths, dest: S.rf.path, auth: S.rf.auth }, t('Upload'), { keepOpen: true }).then(function () { A.rfLoad(); }); }
   });
 };
 
