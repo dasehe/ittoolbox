@@ -3,6 +3,9 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.21.1:
+  FIX   Web UI stuck on "Loading..." in 4.21.0 (JavaScript syntax error in the explorer
+        download handler). New check: node --check of the client JavaScript.
 CHANGELOG v4.21.0:
   CHG   File transfers (send / upload / download, console, web, AI) have NO size limit: the
         2 GB cap was ours, not a WinRM limit. Files go in 1 MB chunks over the WinRM session

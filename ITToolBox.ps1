@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.21.0
+    ITToolBox v4.21.1
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -62,6 +62,9 @@
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
 
+    CHANGELOG v4.21.1:
+      FIX   Web UI stuck on "Loading..." in 4.21.0 (JavaScript syntax error in the explorer
+            download handler). New check: node --check of the client JavaScript.
     CHANGELOG v4.21.0:
       CHG   File transfers (send / upload / download, console, web, AI) have NO size limit: the
             2 GB cap was ours, not a WinRM limit. Files go in 1 MB chunks over the WinRM session
@@ -589,7 +592,7 @@ try {
 try { $Host.UI.RawUI.BackgroundColor = "Black" } catch {}
 Clear-Host
 
-$SCRIPT_VERSION    = "4.21.0"
+$SCRIPT_VERSION    = "4.21.1"
 $script:CliArgs    = @($args)                # command line (-UI -Port N -Lan -NoBrowser -UISelfTest), read by Module 16
 $ScriptPath        = $PSCommandPath          # Path to this script (for self-modification)
 $script:AppsConfig = @()                     # App database (in memory)
@@ -24286,7 +24289,7 @@ A.rfEdit = function (el) {
 A.rfGet = function (el) {
   var it = S.rf.items[+el.getAttribute('data-i')], p = rfJoin(S.rf.path, it.Name);
   formBox({ title: t('Download'), ok: t('Download'), body: '<p class="mono small">' + esc(S.rf.pc + ': ' + p) + '</p><label class="f">' + esc(t('Local folder to save into (on this PC)')) + '<input class="in mono" name="d" placeholder="C:\\Downloads" autofocus></label>' + pkBtn('d', 'folder'), check: function (v) { return v.d.trim() ? '' : t('Required'); } }).then(function (v) {
-    if (v) { job('rfs.get', { pc: S.rf.pc, path: p, dir: v.d.trim(), auth: S.rf.auth }, t('Download'), { keepOpen: true });
+    if (v) { job('rfs.get', { pc: S.rf.pc, path: p, dir: v.d.trim(), auth: S.rf.auth }, t('Download'), { keepOpen: true }); }
   });
 };
 A.rfUpload = function () {

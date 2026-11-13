@@ -4536,7 +4536,7 @@ A.rfEdit = function (el) {
 A.rfGet = function (el) {
   var it = S.rf.items[+el.getAttribute('data-i')], p = rfJoin(S.rf.path, it.Name);
   formBox({ title: t('Download'), ok: t('Download'), body: '<p class="mono small">' + esc(S.rf.pc + ': ' + p) + '</p><label class="f">' + esc(t('Local folder to save into (on this PC)')) + '<input class="in mono" name="d" placeholder="C:\\Downloads" autofocus></label>' + pkBtn('d', 'folder'), check: function (v) { return v.d.trim() ? '' : t('Required'); } }).then(function (v) {
-    if (v) { job('rfs.get', { pc: S.rf.pc, path: p, dir: v.d.trim(), auth: S.rf.auth }, t('Download'), { keepOpen: true });
+    if (v) { job('rfs.get', { pc: S.rf.pc, path: p, dir: v.d.trim(), auth: S.rf.auth }, t('Download'), { keepOpen: true }); }
   });
 };
 A.rfUpload = function () {

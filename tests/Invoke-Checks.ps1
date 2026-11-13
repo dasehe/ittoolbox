@@ -243,6 +243,15 @@ Check 'remote box: send files (destination check, WinRM session mocked)' {
     } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
 }
 
+Check 'web UI: client JavaScript has no syntax errors (node --check)' {
+    $node = Get-Command node -ErrorAction SilentlyContinue
+    if (-not $node) { return $true }
+    $m = [regex]::Match($text, '(?s)\n<script>\r?\n(.*?)\r?\n</script>')
+    if (-not $m.Success) { throw 'script block not found' }
+    $js = Join-Path ([IO.Path]::GetTempPath()) ('itb_ui_' + [Guid]::NewGuid().ToString('N') + '.js')
+    try { [IO.File]::WriteAllText($js, $m.Groups[1].Value); $o = & node --check $js 2>&1; if ($LASTEXITCODE -ne 0) { throw (($o | Out-String).Trim().Split("`n")[0..3] -join ' ') }; $true } finally { Remove-Item -LiteralPath $js -Force -ErrorAction SilentlyContinue }
+}
+
 Check 'remote box: chunked transfer, no size limit, overall + per-file progress' {
     $src = Join-Path ([IO.Path]::GetTempPath()) ('itb_x_' + [Guid]::NewGuid().ToString('N')); $dst = Join-Path ([IO.Path]::GetTempPath()) ('itb_y_' + [Guid]::NewGuid().ToString('N')); $back = Join-Path ([IO.Path]::GetTempPath()) ('itb_z_' + [Guid]::NewGuid().ToString('N'))
     [void](New-Item -ItemType Directory -Path $src, $dst, $back)
