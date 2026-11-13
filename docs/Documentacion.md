@@ -1,6 +1,6 @@
-# ITToolBox v4.16.0 - Documentacion de producto y manual de usuario
+# ITToolBox v4.16.1 - Documentacion de producto y manual de usuario
 
-> Version documentada: **4.16.0** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
+> Version documentada: **4.16.1** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
 
 ---
 
@@ -321,7 +321,8 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 
 | Version | Cambios principales |
 |---|---|
-| **4.16.0** | **PCs remotos**: modo **agente** (prepara el PC: WinRM + firewall acotado + tarea SYSTEM oculta que responde al descubrimiento UDP 47820; `-EnableAgent` / `-DisableAgent` sin interfaz) y **orquestador** (descubre los PCs con ITToolBox, lista conocida, instalar / desinstalar / actualizar todo, probar conexion); ayuda WinRM (servicio cliente, TrustedHosts, causas probables); menu `[R]`, web 1.8.0 (pagina *PCs remotos*), IA `discover_pcs` / `agent_mode` / `deploy_apps` con `UpdateAll` |
+| **4.16.1** | Interfaz web 1.8.1 sin informacion repetida: la barra lateral muestra programa, version / SO, nombre del equipo y version de PowerShell; la barra superior solo el nombre de la pagina; las paginas ya no repiten su titulo (el Dashboard empieza directamente por su contenido) |
+| 4.16.0 | **PCs remotos**: modo **agente** (prepara el PC: WinRM + firewall acotado + tarea SYSTEM oculta que responde al descubrimiento UDP 47820; `-EnableAgent` / `-DisableAgent` sin interfaz) y **orquestador** (descubre los PCs con ITToolBox, lista conocida, instalar / desinstalar / actualizar todo, probar conexion); ayuda WinRM (servicio cliente, TrustedHosts, causas probables); menu `[R]`, web 1.8.0 (pagina *PCs remotos*), IA `discover_pcs` / `agent_mode` / `deploy_apps` con `UpdateAll` |
 | 4.15.1 | Repositorio con `src/` por modulos, pruebas Pester y **CI en GitHub Actions** (Windows, PowerShell 7 y 5.1: build, Pester, verificacion de cada ID de winget del catalogo de ejemplo, `-UISelfTest`); corregido el autotest de la interfaz web en 5.1; catalogo de ejemplo sin UltraVNC |
 | 4.15.0 | Tipo **GitHub** (ultima version, verificada con el digest); descripcion automatica desde winget; importar `winget export`; **historial**, **inventario** CSV/HTML, **tareas programadas** (`-RunTask`) y **despliegue remoto por WinRM**; interfaz web 1.7.0 con **HTTPS en LAN** |
 | 4.14.14 | Winget con `--exact` (y `--source msstore` en apps Store); desinstalacion de apps Download sin adivinar (campo `UninstallMatch`, pregunta si hay varias); verificacion **SHA-256** de instaladores Download y sus requisitos |

@@ -3,6 +3,10 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.16.1:
+  CHG   Web UI 1.8.1: no repeated information. The sidebar shows program, version / OS, device
+        name and PowerShell version; the top bar only shows the page name; pages no longer
+        repeat their title (the Dashboard starts straight with its content).
 CHANGELOG v4.16.0:
   NEW   REMOTE PCs - AGENT MODE + ORCHESTRATOR (module 9c). Main menu [R], Web UI "Remote PCs",
         AI discover_pcs / agent_mode / deploy_apps.

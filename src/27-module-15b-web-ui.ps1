@@ -23,7 +23,7 @@
 # Pure ASCII, PS 5.1 and 7+. Internal prefix: functions UI-*, variables $script:UI_*.
 # ============================================================================
 
-$script:UI_Version    = '1.8.0'
+$script:UI_Version    = '1.8.1'
 $script:UI_Sync       = $null       # synchronized hashtable shared with the listener runspace
 $script:UI_Job        = $null       # task running on the main thread
 $script:UI_JobActive  = $false      # prompts / screen clears / output are bridged to the browser
@@ -2177,6 +2177,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .logo svg{width:20px;height:20px;stroke:#fff}
 .brand b{font-size:15px;letter-spacing:.2px;white-space:nowrap}
 .brand small{display:block;color:var(--fg3);font-size:11px;white-space:nowrap}
+.brand small span{display:block;overflow:hidden;text-overflow:ellipsis;max-width:170px}
 .nav{flex:1;overflow:auto;padding:6px 10px 10px}
 .nav .sec{font-size:10.5px;text-transform:uppercase;letter-spacing:.9px;color:var(--fg3);padding:12px 10px 6px;white-space:nowrap}
 .nav a{display:flex;align-items:center;gap:12px;padding:9px 10px;border-radius:9px;color:var(--fg2);text-decoration:none;white-space:nowrap;position:relative;margin:1px 0}
@@ -2218,7 +2219,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .hdr{display:flex;align-items:flex-end;gap:12px;margin-bottom:16px;flex-wrap:wrap}
 .hdr .t{flex:1;min-width:220px}
 .hdr h2{margin:0;font-size:22px;font-weight:650;letter-spacing:-.2px}
-.hdr p{margin:4px 0 0;color:var(--fg3)}
+.hdr p{margin:0;color:var(--fg3)}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .row.nw{flex-wrap:nowrap}
 .sp{flex:1}
@@ -2458,7 +2459,7 @@ html[data-theme=light] .term{background:#0b1016}
     <header class="top">
       <button class="iconbtn hamb" data-a="openSide" title="Menu" aria-label="Menu"></button>
       <button class="iconbtn colbtn" data-a="toggleSide" title="Collapse" aria-label="Collapse sidebar"></button>
-      <div style="min-width:0"><div class="crumb" id="crumb"></div><h1 id="title">ITToolBox</h1></div>
+      <div style="min-width:0"><h1 id="title">ITToolBox</h1></div>
       <div class="sp"></div>
       <div class="search" data-a="palette" role="button" tabindex="0"><i id="icoSearch"></i><span id="searchTxt">Search</span><span class="kbd">Ctrl K</span></div>
       <button class="iconbtn" data-a="menuRun" id="cmBtn" title="Classic menu" style="display:none"></button>
@@ -3098,7 +3099,7 @@ function buildNav() {
     return '<a href="#/' + n.id + '" data-nav="' + n.id + '" class="' + (S.page === n.id ? 'on' : '') + '" title="' + esc(t(n.l)) + '">' + ico(n.ic) + '<span>' + esc(t(n.l)) + '</span>' + (c ? '<span class="cnt">' + c + '</span>' : '') + '</a>';
   }).join('');
   var m = s.meta || {};
-  $('#brandSub').textContent = 'v' + (m.version || '?') + ' \u00b7 ' + (m.platform || '');
+  $('#brandSub').innerHTML = [('v' + (m.version || '?') + ' \u00b7 ' + (m.platform || '')), (m.machine || ''), (m.ps ? 'PowerShell ' + m.ps : '')].filter(Boolean).map(function (x) { return '<span title="' + esc(x) + '">' + esc(x) + '</span>'; }).join('');
   $('#searchTxt').textContent = t('Search');
 }
 function navLabel(id) { var n = NAV.filter(function (x) { return x.id === id; })[0]; return n ? t(n.l) : id; }
@@ -3118,7 +3119,6 @@ function render(keepScroll) {
   var P = PAGES[S.page];
   $('#title').textContent = navLabel(S.page);
   var cm = pageMenu(S.page), cb = $('#cmBtn'); cb.style.display = cm ? '' : 'none'; cb.title = t('Classic menu of this page'); cb.setAttribute('data-id', cm);
-  $('#crumb').textContent = 'ITToolBox \u00b7 ' + ((S.state.meta || {}).machine || '');
   document.title = navLabel(S.page) + ' - ITToolBox';
   $('#content').innerHTML = P.render();
   if (P.mount) { P.mount(); }
@@ -3134,7 +3134,7 @@ function packs() { return arr(st().packs); }
 function cats() { return arr(st().categories); }
 function findApp(id) { var l = low(id); return apps().filter(function (a) { return low(a.ID) === l; })[0]; }
 function selKeys(k) { return Object.keys(S.sel[k]).filter(function (x) { return S.sel[k][x]; }); }
-function hdr(title, sub, right) { return '<div class="hdr"><div class="t"><h2>' + esc(title) + '</h2>' + (sub ? '<p>' + sub + '</p>' : '') + '</div>' + (right ? '<div class="btns">' + right + '</div>' : '') + '</div>'; }
+function hdr(title, sub, right) { if (!sub && !right) { return ''; } return '<div class="hdr"><div class="t">' + (sub ? '<p>' + sub + '</p>' : '') + '</div>' + (right ? '<div class="btns">' + right + '</div>' : '') + '</div>'; }
 function btn(label, act, o) { o = o || {}; return '<button class="btn ' + (o.kind || '') + (o.sm ? ' sm' : '') + '" data-a="' + act + '"' + (o.data ? ' ' + o.data : '') + (o.dis ? ' disabled' : '') + (o.title ? ' title="' + esc(o.title) + '"' : '') + '>' + (o.ic ? ico(o.ic) : '') + esc(label) + '</button>'; }
 function sw(id, on, label, data) { return '<label class="sw"><input type="checkbox" id="' + id + '" ' + (on ? 'checked' : '') + ' ' + (data || '') + '><i></i><span>' + esc(label) + '</span></label>'; }
 function seg(name, opts, cur) { return '<div class="seg" data-seg="' + name + '">' + opts.map(function (o) { return '<button data-v="' + esc(o[0]) + '" class="' + (String(cur) === String(o[0]) ? 'on' : '') + '">' + esc(o[1]) + '</button>'; }).join('') + '</div>'; }
@@ -3317,9 +3317,7 @@ PAGES.dashboard = {
       var c = { done: 'ok', error: 'err', cancelled: 'warn' }[x.state] || '';
       return '<div class="row" style="padding:7px 0;border-bottom:1px solid var(--line)"><span class="led ' + c + '"></span><span class="trunc" style="flex:1">' + esc(x.title) + '</span><span class="muted small mono">' + fmtTime(x.ms) + '</span><span class="muted small">' + x.at.toTimeString().slice(0, 5) + '</span></div>';
     }).join('') : '<div class="muted">' + esc(t('No tasks yet in this session.')) + '</div>';
-    return hdr('ITToolBox v' + esc(m.version || ''), esc(m.machine || '') + ' \u00b7 ' + esc(m.platform || '') + ' \u00b7 PowerShell ' + esc(m.ps || ''),
-      btn(t('Install apps'), 'go', { kind: 'pri', ic: 'download', data: 'data-p="install"' })) +
-      '<div class="grid g5">' + kpi(apps().length, t('Apps'), 'box', 'install') + kpi(cats().length, t('Categories'), 'tag', 'catalog') + kpi(packs().length, t('Packs'), 'layers', 'catalog') +
+    return '<div class="grid g5">' + kpi(apps().length, t('Apps'), 'box', 'install') + kpi(cats().length, t('Categories'), 'tag', 'catalog') + kpi(packs().length, t('Packs'), 'layers', 'catalog') +
       kpi(arr(s.scripts).length, t('Scripts'), 'code', 'scripts') + kpi(arr(s.wol && s.wol.devices).length, t('Devices'), 'power', 'wol') + '</div>' +
       '<div class="grid g3 mt">' +
       '<div class="card"><h3>' + ico('zap') + esc(t('Quick actions')) + '</h3><div class="sub">&nbsp;</div><div class="qa">' +
@@ -3330,8 +3328,7 @@ PAGES.dashboard = {
       '<button data-a="go" data-p="scripts">' + ico('code') + '<b>' + esc(t('Run a script')) + '</b><small>' + esc(t('library')) + '</small></button>' +
       '<button data-a="go" data-p="ai">' + ico('spark') + '<b>' + esc(t('AI Mode')) + '</b><small>' + esc(t('natural language')) + '</small></button></div></div>' +
       '<div class="card"><h3>' + ico('cpu') + esc(t('System information')) + '</h3><div class="sub">&nbsp;</div><dl class="kv">' +
-      '<dt>' + esc(t('Platform')) + '</dt><dd>' + esc(m.platform || '') + '</dd>' +
-      '<dt>PowerShell</dt><dd>' + esc(m.ps || '') + ' (' + esc(m.edition || '') + ')</dd>' +
+      '<dt>PowerShell</dt><dd>' + esc(m.edition || '') + '</dd>' +
       '<dt>' + esc(t('Administrator')) + '</dt><dd>' + (m.admin ? '<span class="badge ok">' + esc(t('yes')) + '</span>' : '<span class="badge err">' + esc(t('no')) + '</span>') + '</dd>' +
       '<dt>' + esc(t('Package manager')) + '</dt><dd>' + esc(m.pkgMgr || '') + ' ' + (m.pkgOk ? '<span class="badge ok">' + esc(t('available')) + '</span>' : '<span class="badge err">' + esc(t('not available')) + '</span>') + '</dd>' +
       '<dt>' + esc(t('Persistence')) + '</dt><dd>' + esc(m.persist ? t('in the script file') : t('memory only (console mode)')) + '</dd>' +
