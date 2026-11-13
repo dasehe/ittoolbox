@@ -686,6 +686,20 @@ function Find-ItbPcs {
     return $res
 }
 
+# How often the Remote Box checks in the background which PCs run the agent (seconds). Default 10; saved in fleet\settings.json.
+function Get-FleetCheckSec {
+    $s = 10
+    try { $f = Join-Path (Get-ItbSubDir 'fleet') 'settings.json'; if (Test-Path -LiteralPath $f) { $v = [int](Get-Content -LiteralPath $f -Raw | ConvertFrom-Json).CheckSec; if ($v -ge 3 -and $v -le 600) { $s = $v } } } catch { }
+    return $s
+}
+# Returns $null when saved, or the reason it was refused (3 to 600 seconds).
+function Set-FleetCheckSec {
+    param([object]$Sec)
+    $n = 0; if (-not [int]::TryParse("$Sec".Trim(), [ref]$n) -or $n -lt 3 -or $n -gt 600) { return 'The interval must be a whole number of seconds between 3 and 600.' }
+    try { $f = Join-Path (Get-ItbSubDir 'fleet') 'settings.json'; [IO.File]::WriteAllText($f, (ConvertTo-Json -InputObject ([ordered]@{ CheckSec = $n }) -Compress), (New-Object Text.UTF8Encoding($false))) } catch { return "Could not save: $($_.Exception.Message)" }
+    return $null
+}
+
 # Which known PCs answer as agents right now? Unicast probe to each PC (IP, else its target); updates the saved info
 # (agent version / WinRM) of the ones that answer. Returns the names that answer. -OnlyNoAgent = only PCs never seen as agents.
 function Test-FleetAgents {
@@ -1372,7 +1386,8 @@ function Show-FleetMenu {
             }
             continue
         }
-        if (-not $script:FleetProbeDone) { $script:FleetProbeDone = $true; if (@(Get-FleetPcs | Where-Object { -not $_.Version }).Count -gt 0) { Write-Host " Checking which PCs run the agent..." -ForegroundColor DarkGray; $online = @($online) + @(Test-FleetAgents -OnlyNoAgent | ForEach-Object { [pscustomobject]@{ Name = $_ } }) } }
+        $ivs = Get-FleetCheckSec
+        if (-not $script:FleetProbeAt -or ((Get-Date) - $script:FleetProbeAt).TotalSeconds -ge $ivs) { $script:FleetProbeAt = Get-Date; if (@(Get-FleetPcs).Count -gt 0) { Write-Host " Checking which PCs run the agent..." -ForegroundColor DarkGray; $up = @(Test-FleetAgents -Seconds 1); $online = @($online | Where-Object { $up -notcontains $_.Name }) + @($up | ForEach-Object { [pscustomobject]@{ Name = $_ } }) } }
         $known = @(Get-FleetPcs)
         Write-Host (" Known PCs: {0}   |   answering now: {1}" -f $known.Count, @($online).Count) -ForegroundColor DarkGray
         Show-FleetPcTable -Pcs $known -OnlineNames @($online | ForEach-Object { $_.Name }) -Probed
@@ -1385,13 +1400,14 @@ function Show-FleetMenu {
         Write-Host "   [6] Test connection (WinRM) to PCs" -ForegroundColor Yellow
         Write-Host "   [7] Add / remove PCs in the list" -ForegroundColor Yellow
         Write-Host "   [I] Check installed apps on PCs  (catalog vs what is installed)" -ForegroundColor Cyan
+        Write-Host ("   [T] Agent check speed: every {0} s  (the list re-checks when it redraws)" -f $ivs) -ForegroundColor DarkGray
         Write-Host "   [F] Send files / folders to PCs" -ForegroundColor Cyan
         Write-Host "   [E] Explore files of a PC  (create / rename / delete / upload / download)" -ForegroundColor Cyan
         Write-Host "   [C] Credentials manager  (saved logins for one or several PCs)" -ForegroundColor Cyan
         Write-Host "   [W] Add PCs to Wake on LAN  (MAC detected automatically)" -ForegroundColor Cyan
         Write-Host "   [8] How it works / setup guide" -ForegroundColor White
         Write-Host "   [O] Turn Orchestrator off  (to use this PC as an Agent)" -ForegroundColor DarkGray
-        Show-PageFooter "[1-8, I, F, E, C, W, O] Choose`n[B] Back"
+        Show-PageFooter "[1-8, I, T, F, E, C, W, O] Choose`n[B] Back"
         switch ((Read-Host).Trim().ToUpper()) {
             '1' {
                 $g = (Read-Host " Group (ENTER = none)").Trim()
@@ -1445,6 +1461,10 @@ function Show-FleetMenu {
                 Show-FleetExplorer -Computer $pcs[0] -Auth (Read-FleetAuthChoice)
             }
             'C' { Show-FleetCredMenu }
+            'T' {
+                $v = (Read-Host (" Check interval in seconds (3-600; 5 / 10 / 20 suggested; now {0}; ENTER = 10)" -f $ivs)).Trim(); if (-not $v) { $v = '10' }
+                $e = Set-FleetCheckSec $v; if ($e) { Show-Message $e "Warning"; Wait-KeyPress } else { $script:FleetProbeAt = $null }
+            }
             'I' {
                 $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { break }
                 if (@($script:AppsConfig).Count -eq 0) { Show-Message "The catalog is empty." "Warning"; Wait-KeyPress; break }

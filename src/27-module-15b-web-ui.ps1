@@ -23,7 +23,7 @@
 # Pure ASCII, PS 5.1 and 7+. Internal prefix: functions UI-*, variables $script:UI_*.
 # ============================================================================
 
-$script:UI_Version    = '1.15.0'
+$script:UI_Version    = '1.16.0'
 $script:UI_Sync       = $null       # synchronized hashtable shared with the listener runspace
 $script:UI_Job        = $null       # task running on the main thread
 $script:UI_JobActive  = $false      # prompts / screen clears / output are bridged to the browser
@@ -742,6 +742,7 @@ function UI-BuildOps {
         param($a)
         Sync-FleetWol
         $o = @{ pcs = @(Get-FleetPcs | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; Target = "$($_.Target)"; Ip = "$($_.Ip)"; Version = "$($_.Version)"; OS = "$($_.OS)"; WinRM = [bool]$_.WinRM; Group = "$($_.Group)"; LastSeen = "$($_.LastSeen)"; Manual = [bool]$_.Manual; Mac = "$($_.Mac)"; InWol = [bool]($_.Mac -and (Get-WolDeviceByMac (ConvertTo-WolMac "$($_.Mac)"))) } }); guide = @(Get-FleetGuideLines); role = (Get-ItbRole); creds = @(Get-FleetCreds | ForEach-Object { [ordered]@{ Name = $_.Name; User = $_.User; Pcs = @($_.Pcs); Note = $_.Note } }) }
+        $o.interval = Get-FleetCheckSec
         if ($a.agent -ne $false) { $o.agent = Get-ItbAgentStatus }
         UI-Result $o
     }
@@ -756,10 +757,16 @@ function UI-BuildOps {
         $f = @(Find-ItbPcs -Group (UI-Str $a.group 64) -Extra @((UI-Str $a.extra 500)) -Seconds 3)
         UI-Result @{ found = @($f | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; Ip = "$($_.Ip)"; Version = "$($_.Version)" } }) }
     }
+    UI-Op 'fleet.interval' $false $true 'Agent check interval' {
+        param($a)
+        Assert-ItbOrchestrator
+        $e = Set-FleetCheckSec $a.sec; if ($e) { throw $e }
+        UI-Result @{ sec = (Get-FleetCheckSec) }
+    }
     UI-Op 'fleet.agents' $false $false 'Agent check' {
         param($a)
         Assert-ItbOrchestrator
-        $up = @(Test-FleetAgents -Names @(UI-Arr $a.names | ForEach-Object { "$_" }) -Seconds 2)
+        $up = @(Test-FleetAgents -Names @(UI-Arr $a.names | ForEach-Object { "$_" }) -Seconds 1)
         UI-Result @{ live = @($up) }
     }
     UI-Op 'fleet.add' $false $true 'Add PCs' {
@@ -2779,7 +2786,7 @@ var ES = {
   'Prerequisite type': 'Tipo de prerrequisito', 'Prerequisite ID / URL': 'ID / URL del prerrequisito', 'Prerequisite parameters': 'Par\u00e1metros del prerrequisito', 'What the app does or what it is for': 'Qu\u00e9 hace la app o para qu\u00e9 sirve', 'Prerequisite SHA-256': 'SHA-256 del prerrequisito', 'optional - Download prerequisite only': 'opcional - solo prerrequisito Download', 'Installer SHA-256': 'SHA-256 del instalador', 'optional - the installer only runs if it matches': 'opcional - el instalador solo se ejecuta si coincide', 'Compute': 'Calcular', 'Uninstall match': 'Coincidencia para desinstalar', 'exact name in Apps and Features (* ? allowed) or MSI {ProductCode}': 'nombre exacto en Aplicaciones (* ? permitidos) o {ProductCode} MSI', 'On other PCs': 'En otros PCs', 'Inventory report': 'Informe de inventario', 'History': 'Historial', 'Inventory': 'Inventario', 'Filter (app, action, result, PC, date)': 'Filtrar (app, accion, resultado, PC, fecha)', 'Export CSV': 'Exportar CSV', 'Date': 'Fecha', 'Action': 'Acci\u00f3n', 'Result': 'Resultado', 'Source': 'Origen', 'Detail': 'Detalle', 'No entries yet.': 'A\u00fan no hay entradas.', 'Installs, uninstalls and updates are recorded here.': 'Aqu\u00ed se registran instalaciones, desinstalaciones y actualizaciones.', 'Exported': 'Exportado', 'Delete the whole history?': '\u00bfBorrar todo el historial?', 'Run inventory': 'Hacer inventario', 'Open HTML': 'Abrir HTML', 'Open CSV': 'Abrir CSV', 'Installed and available version of every catalog app.': 'Versi\u00f3n instalada y disponible de cada app del cat\u00e1logo.', 'The report is saved as CSV and HTML in the reports folder.': 'El informe se guarda en CSV y HTML en la carpeta reports.', 'with updates': 'con actualizaciones', 'Installed': 'Instalada', 'Version': 'Versi\u00f3n', 'update available': 'actualizaci\u00f3n disponible', 'Scheduled tasks': 'Tareas programadas', 'Windows Task Scheduler: runs ITToolBox hidden with -RunTask, as you, elevated, while you are logged on.': 'Programador de tareas de Windows: ejecuta ITToolBox oculto con -RunTask, como t\u00fa, elevado, mientras tengas la sesi\u00f3n iniciada.', 'Next run': 'Pr\u00f3xima', 'Last run': '\u00daltima', 'Run now': 'Ejecutar ahora', 'No ITToolBox tasks yet.': 'A\u00fan no hay tareas de ITToolBox.', 'New task': 'Nueva tarea', 'Task': 'Tarea', 'Frequency': 'Frecuencia', 'Daily': 'Diaria', 'Weekly': 'Semanal', 'Day (weekly)': 'D\u00eda (semanal)', 'Time': 'Hora', 'Monday': 'Lunes', 'Tuesday': 'Martes', 'Wednesday': 'Mi\u00e9rcoles', 'Thursday': 'Jueves', 'Friday': 'Viernes', 'Saturday': 'S\u00e1bado', 'Sunday': 'Domingo', 'Started in the background.': 'Iniciada en segundo plano.', 'Install on other PCs (WinRM):': 'Instalar en otros PCs (WinRM):', 'Uninstall on other PCs (WinRM):': 'Desinstalar en otros PCs (WinRM):', 'Computers': 'Equipos', 'Use other credentials (asked in the next step)': 'Usar otras credenciales (se piden en el siguiente paso)', 'Needs PowerShell remoting on the targets, an admin account there and winget for Winget / Store apps. Downloads run on each PC with the SHA-256 check.': 'Requiere PowerShell remoting en los destinos, una cuenta de administrador all\u00ed y winget para apps Winget / Store. Las descargas se ejecutan en cada PC con la comprobaci\u00f3n SHA-256.', 'Install on other PCs': 'Instalar en otros PCs', 'Uninstall on other PCs': 'Desinstalar en otros PCs', 'Update all apps (winget upgrade --all)': 'Actualizar todas las apps (winget upgrade --all)', 'Catalog sync from the default source (safe changes only, https)': 'Sincronizar el cat\u00e1logo desde el origen por defecto (solo cambios seguros, https)', 'Inventory report (CSV + HTML)': 'Informe de inventario (CSV + HTML)', 'latest release': '\u00faltima versi\u00f3n publicada', 'Check it against the vendor published hash if there is one.': 'Comprueba que coincide con el hash publicado por el fabricante, si lo hay.',
   'Always ask (UI / Verbose / AI / Agent)': 'Preguntar siempre (UI / Verbose / IA / Agente)', 'Agent Mode (receive orders)': 'Modo Agente (recibir \u00f3rdenes)',
    'Find the PCs that run ITToolBox and send them orders (WinRM).': 'Encuentra los PCs que ejecutan ITToolBox y env\u00eda-les \u00f3rdenes (WinRM).', 'Add PC': 'A\u00f1adir PC', 'Discover': 'Descubrir', 'answers': 'responde', 'manual': 'manual', 'not seen': 'no visto',
-  'WinRM off': 'WinRM apagado', 'WoL only - no agent': 'Solo WoL - sin agente', 'No agent answered: only usable for Wake on LAN. It is checked again in the background.': 'Ning\u00fan agente respondi\u00f3: solo sirve para Wake on LAN. Se vuelve a comprobar en segundo plano.', 'Check apps': 'Comprobar apps', 'Check installed apps': 'Comprobar apps instaladas', 'Check': 'Comprobar', 'Apps to check (optional: IDs separated by spaces; empty = the whole catalog)': 'Apps a comprobar (opcional: IDs separados por espacios; vac\u00edo = todo el cat\u00e1logo)', 'Last seen': '\u00daltima vez', 'Install apps': 'Instalar apps', 'Uninstall apps': 'Desinstalar apps', 'Update all apps': 'Actualizar todas las apps', 'Test connection': 'Probar conexi\u00f3n', 'Remove from list': 'Quitar de la lista',
+  'WinRM off': 'WinRM apagado', 'Check every': 'Comprobar cada', 'How often the PCs are checked for the agent': 'Cada cu\u00e1nto se comprueba si los PCs tienen el agente', 'WoL only - no agent': 'Solo WoL - sin agente', 'No agent answered: only usable for Wake on LAN. It is checked again in the background.': 'Ning\u00fan agente respondi\u00f3: solo sirve para Wake on LAN. Se vuelve a comprobar en segundo plano.', 'Check apps': 'Comprobar apps', 'Check installed apps': 'Comprobar apps instaladas', 'Check': 'Comprobar', 'Apps to check (optional: IDs separated by spaces; empty = the whole catalog)': 'Apps a comprobar (opcional: IDs separados por espacios; vac\u00edo = todo el cat\u00e1logo)', 'Last seen': '\u00daltima vez', 'Install apps': 'Instalar apps', 'Uninstall apps': 'Desinstalar apps', 'Update all apps': 'Actualizar todas las apps', 'Test connection': 'Probar conexi\u00f3n', 'Remove from list': 'Quitar de la lista',
   'No PCs yet': 'A\u00fan no hay PCs', 'Run Discover (the PCs need agent mode ON) or add PCs by name / IP.': 'Pulsa Descubrir (los PCs necesitan el modo agente activado) o a\u00f1ade PCs por nombre / IP.', 'This PC: agent mode': 'Este PC: modo agente',
   'Prepare this PC so another ITToolBox can find it and send it orders. Needs Administrator.': 'Prepara este PC para que otro ITToolBox lo encuentre y le env\u00ede \u00f3rdenes. Requiere Administrador.', 'Startup task': 'Tarea de inicio', 'Firewall (discovery)': 'Firewall (descubrimiento)',
   'Answers discovery': 'Responde al descubrimiento', 'Allowed from': 'Permitido desde', 'Group': 'Grupo', 'Script copy': 'Copia del script', 'Prepare this PC': 'Preparar este PC', 'Turn off': 'Apagar', 'How it works': 'C\u00f3mo funciona',
@@ -4290,7 +4297,7 @@ PAGES.remote = {
     var fl = S.fleet; if (!fl) { setTimeout(A.fleetLoad, 0); }
     var role = fleetRole(), pcs = fleetPcs(), ag = (fl && fl.agent) || null, n = selKeys('fleet').length, live = S.fleetLive || {};
     var head = hdr(t('Remote Box'), esc(t('Control other PCs from here (Orchestrator) or let this PC be controlled (Agent).')),
-      role === 'Orchestrator' ? btn(t('Add PC'), 'fleetAdd', { ic: 'plus' }) + btn(t('Discover'), 'fleetDiscover', { kind: 'pri', ic: 'wifi' }) : '');
+      role === 'Orchestrator' ? '<span class="muted small" title="' + esc(t('How often the PCs are checked for the agent')) + '">' + esc(t('Check every')) + '</span>' + seg('fleetCheck', [[5, '5 s'], [10, '10 s'], [20, '20 s']], (fl && fl.interval) || 10) + btn(t('Add PC'), 'fleetAdd', { ic: 'plus' }) + btn(t('Discover'), 'fleetDiscover', { kind: 'pri', ic: 'wifi' }) : '');
     var out = head + '<div class="rb-roles">' + roleCard('O', role) + roleCard('A', role) + '</div>';
     if (!fl) { out += '<div class="empty mt"><div class="spin" style="margin:0 auto 10px"></div>' + esc(t('Loading Remote Box...')) + '</div>'; }
     if (role === 'Agent') { out += agentCard(ag); }
@@ -4325,7 +4332,7 @@ PAGES.remote = {
   }
 };
 A.fleetLoad = function () { quick('fleet.list', {}, '', t('Loading Remote Box...')).then(function (r) { S.fleet = r || { pcs: [] }; if (S.page === 'remote') { render(true); } A.fleetAgents(); }); };
-/* background check: which PCs answer as agents (red "WoL only" for the ones that do not); repeated every 60 s while this page is open */
+/* background check: which PCs answer as agents (red "WoL only" for the ones that do not); repeated every N s (selector, default 10) while this page is open */
 A.fleetAgents = function () {
   if (S.agentBusy || S.page !== 'remote' || fleetRole() !== 'Orchestrator' || document.hidden) { return; }
   var names = fleetPcs().map(function (p) { return p.Name; }); if (!names.length) { return; }
@@ -4336,7 +4343,8 @@ A.fleetAgents = function () {
   }, function () { S.agentBusy = false; });
 };
 A.fleetLoadQuiet = function () { api('fleet.list', { agent: false }).then(function (j) { if (j && j.ok && j.result) { var ag = S.fleet && S.fleet.agent; S.fleet = j.result; S.fleet.agent = ag; } if (S.page === 'remote') { render(true); } }); };
-setInterval(function () { if (S.page === 'remote') { A.fleetAgents(); } }, 60000);
+function fleetTick() { var s = Number(S.fleet && S.fleet.interval) || 10; setTimeout(function () { if (S.page === 'remote') { A.fleetAgents(); } fleetTick(); }, Math.max(3, s) * 1000); }
+fleetTick();
 A.rbRole = function (el) {
   var on = el.getAttribute('data-o') === '1';
   quick('role.set', { orchestrator: on }, on ? t('Orchestrator enabled.') : t('Orchestrator off.'), t('Changing role...')).then(A.fleetLoad);
@@ -4973,6 +4981,7 @@ var SEG = {
   density: function (v) { S.cfg.density = v; saveCfg(); render(true); },
   termFont: function (v) { S.cfg.termFont = Number(v); saveCfg(); render(true); },
   wolRefresh: function (v) { S.cfg.wolRefresh = Number(v); saveCfg(); render(true); },
+  fleetCheck: function (v) { quick('fleet.interval', { sec: Number(v) }).then(function (r) { if (S.fleet && r) { S.fleet.interval = r.sec; } render(true); A.fleetAgents(); }); },
   suMode: function () { },
   suSrcMode: function (v) {
     var s = st().sync;

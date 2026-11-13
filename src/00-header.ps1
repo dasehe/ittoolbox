@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.24.0
+    ITToolBox v4.25.0
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -62,6 +62,12 @@
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
 
+    CHANGELOG v4.25.0:
+      NEW   Remote Box: speed of the background agent check selectable - web "Check every" 5 / 10 /
+            20 s (default 10 s, was 60 s), console [T] (any 3-600 s), AI action
+            remote_check_interval (any value from 3 to 600 s on request). Saved in
+            fleet\settings.json; the console list re-checks when it redraws if the interval
+            has passed.
     CHANGELOG v4.24.0:
       NEW   Remote Box marks in RED the PCs that have no agent ("WoL only - no agent"; also red in
             the console table): they came from Wake on LAN (or were added by hand) and only work

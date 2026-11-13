@@ -3,6 +3,12 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.25.0:
+  NEW   Remote Box: speed of the background agent check selectable - web "Check every" 5 / 10 /
+        20 s (default 10 s, was 60 s), console [T] (any 3-600 s), AI action
+        remote_check_interval (any value from 3 to 600 s on request). Saved in
+        fleet\settings.json; the console list re-checks when it redraws if the interval
+        has passed.
 CHANGELOG v4.24.0:
   NEW   Remote Box marks in RED the PCs that have no agent ("WoL only - no agent"; also red in
         the console table): they came from Wake on LAN (or were added by hand) and only work

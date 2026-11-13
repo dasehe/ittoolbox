@@ -4314,6 +4314,18 @@ function AI-BuildActionsExtra {
         if ($apps.Count -eq 0) { $apps = @($script:AppsConfig) }
         return @{ Ctx = @{ Pcs = $pcs; Apps = $apps }; Risk = 'safe'; Lines = @("CHECK INSTALLED APPS ($($apps.Count)) on $($pcs.Count) PC(s): $($pcs -join ', ')") }
     }
+    AI-Def 'remote_check_interval' 'services' 'confirm' 'Remote Box: how often (seconds) the PCs are checked in the background to know which ones run the agent (red = Wake on LAN only). Default 10 s. Give seconds (3 to 600) to change it; leave empty to read the current value.' ([ordered]@{
+        seconds = (AI-PS 'Seconds between checks (3-600), e.g. 5, 10, 20. Empty = report only.')
+    }) @() {
+        param($a, $ctx)
+        if ($ctx.Set) { $e = Set-FleetCheckSec $ctx.Sec; if ($e) { return "REFUSED: $e" } }
+        return "Agent check interval: every $(Get-FleetCheckSec) s."
+    } {
+        param($a)
+        $s = "$($a.seconds)".Trim() -replace '[^\d]', ''
+        if ($s) { return @{ Ctx = @{ Set = $true; Sec = $s }; Risk = 'confirm'; Lines = @("SET AGENT CHECK INTERVAL to $s s") } }
+        return @{ Ctx = @{ Set = $false }; Risk = 'safe'; Lines = @('READ AGENT CHECK INTERVAL') }
+    }
     AI-Def 'list_credentials' 'services' 'safe' 'Lists the saved Remote Box credentials (names, users, PCs; never passwords). Use a name in the credential parameter of the remote actions.' ([ordered]@{}) @() {
         param($a, $ctx)
         $c = @(Get-FleetCreds); if ($c.Count -eq 0) { return 'No saved credentials (remote actions use the current account).' }
