@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.21.1
+    ITToolBox v4.21.2
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -62,6 +62,10 @@
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
 
+    CHANGELOG v4.21.2:
+      NEW   Web UI: busy indicator (top bar + "Working..." notice with the current step) for slow
+            calls; Remote Box shows "Loading Remote Box..." while it loads, and Discover, role
+            change and the remote explorer (listing a folder) show what they are doing.
     CHANGELOG v4.21.1:
       FIX   Web UI stuck on "Loading..." in 4.21.0 (JavaScript syntax error in the explorer
             download handler). New check: node --check of the client JavaScript.
@@ -592,7 +596,7 @@ try {
 try { $Host.UI.RawUI.BackgroundColor = "Black" } catch {}
 Clear-Host
 
-$SCRIPT_VERSION    = "4.21.1"
+$SCRIPT_VERSION    = "4.21.2"
 $script:CliArgs    = @($args)                # command line (-UI -Port N -Lan -NoBrowser -UISelfTest), read by Module 16
 $ScriptPath        = $PSCommandPath          # Path to this script (for self-modification)
 $script:AppsConfig = @()                     # App database (in memory)
@@ -22284,6 +22288,10 @@ html[data-theme=light] .term{background:#0b1016}
 .prompt .pq{font:12.5px var(--mono);color:var(--acc)}
 .prompt .row input{flex:1;min-width:140px}
 .jf{display:flex;align-items:center;gap:8px;padding:10px 12px;border-top:1px solid var(--line)}
+#busy{position:fixed;top:0;left:0;right:0;height:3px;z-index:120;overflow:hidden;display:none;background:var(--line2)}
+#busy i{position:absolute;top:0;bottom:0;width:35%;background:var(--acc);animation:bz 1.1s ease-in-out infinite}
+#busyTx{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:120;display:none;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;background:var(--card);border:1px solid var(--line2);box-shadow:0 6px 20px rgba(0,0,0,.35);font-size:12.5px;color:var(--fg)}
+@keyframes bz{0%{left:-35%}100%{left:100%}}
 .spin{width:16px;height:16px;border-radius:50%;border:2px solid var(--line2);border-top-color:var(--acc);animation:sp .8s linear infinite;flex:none}
 @keyframes sp{to{transform:rotate(360deg)}}
 /* chat */
@@ -22363,6 +22371,7 @@ html[data-theme=light] .term{background:#0b1016}
   </div>
 </div>
 <div class="toasts" id="toasts"></div>
+<div id="busy"><i></i></div><div id="busyTx"><div class="spin"></div><span id="busyMsg"></span></div>
 <div id="layer"></div>
 <div id="jobLayer"></div>
 <script>
@@ -22510,7 +22519,7 @@ var ES = {
   'Prepare this PC so another ITToolBox can find it and send it orders. Needs Administrator.': 'Prepara este PC para que otro ITToolBox lo encuentre y le env\u00ede \u00f3rdenes. Requiere Administrador.', 'Startup task': 'Tarea de inicio', 'Firewall (discovery)': 'Firewall (descubrimiento)',
   'Answers discovery': 'Responde al descubrimiento', 'Allowed from': 'Permitido desde', 'Group': 'Grupo', 'Script copy': 'Copia del script', 'Prepare this PC': 'Preparar este PC', 'Turn off': 'Apagar', 'How it works': 'C\u00f3mo funciona',
   'Other subnets / IPs (optional)': 'Otras subredes / IPs (opcional)', 'Group (optional)': 'Grupo (opcional)', 'Broadcasts do not cross routers: type the other subnets. The PCs must have agent mode ON.': 'Los broadcast no cruzan routers: escribe las otras subredes. Los PCs deben tener el modo agente activado.',
-  'Searching...': 'Buscando...', 'PC(s) found': 'PC(s) encontrados', 'Known PCs': 'PCs conocidos', 'Tip: the Remote PCs page finds the PCs that run ITToolBox and fills this list.': 'Consejo: la p\u00e1gina PCs remotos encuentra los PCs con ITToolBox y rellena esta lista.',
+  'Searching...': 'Buscando...', 'Loading Remote Box...': 'Cargando Remote Box...', 'Searching for PCs on the network...': 'Buscando PCs en la red...', 'Reading': 'Leyendo', 'Changing role...': 'Cambiando rol...', 'PC(s) found': 'PC(s) encontrados', 'Known PCs': 'PCs conocidos', 'Tip: the Remote PCs page finds the PCs that run ITToolBox and fills this list.': 'Consejo: la p\u00e1gina PCs remotos encuentra los PCs con ITToolBox y rellena esta lista.',
   'Select the apps, then use "On other PCs"': 'Elige las apps y usa "En otros PCs"', 'Update': 'Actualizar', 'Prepare': 'Preparar', 'Who may connect': 'Qui\u00e9n puede conectar', 'This PC is NOT in a domain and is managed with a local administrator account': 'Este PC NO est\u00e1 en un dominio y se gestiona con una cuenta de administrador local',
   'Enables WinRM, limits the firewall to the scope above, keeps a copy of the script and registers a hidden startup task (SYSTEM).': 'Activa WinRM, limita el firewall al \u00e1mbito indicado, guarda una copia del script y registra una tarea de inicio oculta (SYSTEM).',
   'Removes the startup task, the discovery firewall rule and the agent folder.': 'Elimina la tarea de inicio, la regla de firewall de descubrimiento y la carpeta del agente.', 'Also turn WinRM off': 'Apagar tambi\u00e9n WinRM',
@@ -22695,15 +22704,23 @@ function busyBox(jobId, retry) {
   });
 }
 /* quick op: returns result or throws; shows a toast on error */
-function quick(op, args, okMsg) {
-  return api(op, args).then(function (j) {
+var BUSY = { n: 0, tm: 0, msg: '' };
+function busy(d, msg) {
+  BUSY.n = Math.max(0, BUSY.n + d); if (msg) { BUSY.msg = msg; }
+  if (BUSY.n > 0) {
+    if (!BUSY.tm) { BUSY.tm = setTimeout(function () { BUSY.tm = 0; if (BUSY.n > 0) { $('#busy').style.display = 'block'; $('#busyMsg').textContent = BUSY.msg || t('Working...'); $('#busyTx').style.display = 'flex'; } }, 350); }
+  } else { clearTimeout(BUSY.tm); BUSY.tm = 0; BUSY.msg = ''; $('#busy').style.display = 'none'; $('#busyTx').style.display = 'none'; }
+}
+function quick(op, args, okMsg, busyMsg) {
+  busy(1, busyMsg);
+  return api(op, args).then(function (j) { busy(-1);
     if (j._status === 409) { return busyBox(j.job, function () { return quick(op, args, okMsg); }); }
     if (!j.ok) { var m = j.error || logText(j.log) || t('Error'); toast(m, 'err', 9000); throw new Error(m); }
     if (okMsg) { toast(okMsg, 'ok'); }
     var lt = logText(j.log); if (lt && /\[X\]|\[!\]/.test(lt)) { toast(lt.slice(0, 400), /\[X\]/.test(lt) ? 'err' : 'warn', 8000); }
     if (j.seq !== undefined && j.seq !== S.seq) { loadState(); }
     return j.result;
-  });
+  }, function (e) { busy(-1); throw e; });
 }
 function quiet(op, args) { return api(op, args).catch(function () { }); }
 /* job op: opens the task panel, resolves with the final job object */
@@ -24010,6 +24027,7 @@ PAGES.remote = {
     var head = hdr(t('Remote Box'), esc(t('Control other PCs from here (Orchestrator) or let this PC be controlled (Agent).')),
       role === 'Orchestrator' ? btn(t('Add PC'), 'fleetAdd', { ic: 'plus' }) + btn(t('Discover'), 'fleetDiscover', { kind: 'pri', ic: 'wifi' }) : '');
     var out = head + '<div class="rb-roles">' + roleCard('O', role) + roleCard('A', role) + '</div>';
+    if (!fl) { out += '<div class="empty mt"><div class="spin" style="margin:0 auto 10px"></div>' + esc(t('Loading Remote Box...')) + '</div>'; }
     if (role === 'Agent') { out += agentCard(ag); }
     if (role === 'Orchestrator') {
       var withMac = pcs.filter(function (p) { return p.Mac; }).length, answering = pcs.filter(function (p) { return live[p.Name]; }).length, winrm = pcs.filter(function (p) { return p.WinRM; }).length;
@@ -24040,17 +24058,17 @@ PAGES.remote = {
     var all = $('#fleetAll'); if (all) { all.addEventListener('change', function () { S.sel.fleet = {}; if (all.checked) { fleetPcs().forEach(function (d) { S.sel.fleet[d.Name] = true; }); } render(true); }); }
   }
 };
-A.fleetLoad = function () { quick('fleet.list', {}).then(function (r) { S.fleet = r || { pcs: [] }; if (S.page === 'remote') { render(true); } }); };
+A.fleetLoad = function () { quick('fleet.list', {}, '', t('Loading Remote Box...')).then(function (r) { S.fleet = r || { pcs: [] }; if (S.page === 'remote') { render(true); } }); };
 A.rbRole = function (el) {
   var on = el.getAttribute('data-o') === '1';
-  quick('role.set', { orchestrator: on }, on ? t('Orchestrator enabled.') : t('Orchestrator off.')).then(A.fleetLoad);
+  quick('role.set', { orchestrator: on }, on ? t('Orchestrator enabled.') : t('Orchestrator off.'), t('Changing role...')).then(A.fleetLoad);
 };
 A.fleetDiscover = function () {
   formBox({ title: t('Discover'), ok: t('Discover'), body: '<div class="form"><label class="f">' + esc(t('Other subnets / IPs (optional)')) + '<input class="in mono" name="extra" placeholder="10.0.5.0/24 192.168.2.0/24" autofocus></label>' +
     '<label class="f">' + esc(t('Group (optional)')) + '<input class="in" name="group"></label></div><div class="note mt">' + esc(t('Broadcasts do not cross routers: type the other subnets. The PCs must have agent mode ON.')) + '</div>', check: function () { return ''; } }).then(function (v) {
     if (!v) { return; }
     toast(t('Searching...'));
-    quick('fleet.discover', { extra: v.extra.trim(), group: v.group.trim() }).then(function (r) {
+    quick('fleet.discover', { extra: v.extra.trim(), group: v.group.trim() }, '', t('Searching for PCs on the network...')).then(function (r) {
       var f = arr(r && r.found); S.fleetLive = {}; f.forEach(function (p) { S.fleetLive[p.Name] = true; });
       toast(f.length + ' ' + t('PC(s) found'), f.length ? '' : 'warn');
       A.fleetLoad();
@@ -24233,9 +24251,9 @@ A.rfOpen = function (el) {
 A.rfLoad = function (path) {
   var r = S.rf; if (!r) { return; }
   if (typeof path === 'string') { r.path = path; }
-  r.err = ''; r.busy = true; render(true);
+  r.err = ''; r.busy = true; render(true); busy(1, t('Reading') + ' ' + r.pc + (r.path ? ': ' + r.path : '') + '...');
   api('rfs.list', { pc: r.pc, path: r.path, auth: r.auth }).then(function (j) {
-    r.busy = false;
+    r.busy = false; busy(-1);
     if (!j.ok) { r.err = j.error || t('Error'); r.items = []; }
     else if (j.result && j.result.Ok === false) { r.err = j.result.Detail; r.items = []; }
     else { r.items = arr(j.result.Items); r.note = j.result.Detail || ''; }

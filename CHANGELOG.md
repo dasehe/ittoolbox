@@ -3,6 +3,10 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.21.2:
+  NEW   Web UI: busy indicator (top bar + "Working..." notice with the current step) for slow
+        calls; Remote Box shows "Loading Remote Box..." while it loads, and Discover, role
+        change and the remote explorer (listing a folder) show what they are doing.
 CHANGELOG v4.21.1:
   FIX   Web UI stuck on "Loading..." in 4.21.0 (JavaScript syntax error in the explorer
         download handler). New check: node --check of the client JavaScript.

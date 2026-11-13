@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.21.1
+    ITToolBox v4.21.2
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -62,6 +62,10 @@
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
 
+    CHANGELOG v4.21.2:
+      NEW   Web UI: busy indicator (top bar + "Working..." notice with the current step) for slow
+            calls; Remote Box shows "Loading Remote Box..." while it loads, and Discover, role
+            change and the remote explorer (listing a folder) show what they are doing.
     CHANGELOG v4.21.1:
       FIX   Web UI stuck on "Loading..." in 4.21.0 (JavaScript syntax error in the explorer
             download handler). New check: node --check of the client JavaScript.

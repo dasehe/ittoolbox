@@ -4,7 +4,7 @@
 
 Caja de herramientas para administradores de sistemas **Windows** en **un único archivo PowerShell** (`ITToolBox.ps1`), sin instalación ni dependencias. Gestiona el software de uno o varios PCs, lo sincroniza desde un catálogo compartido y se puede usar desde la consola, desde una **interfaz web integrada** o en **lenguaje natural** con una IA local.
 
-**Versión actual:** 4.21.1 · [Documentación completa](docs/Documentacion.md) · [Changelog](CHANGELOG.md)
+**Versión actual:** 4.21.2 · [Documentación completa](docs/Documentacion.md) · [Changelog](CHANGELOG.md)
 
 ## Características
 

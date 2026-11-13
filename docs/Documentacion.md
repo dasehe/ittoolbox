@@ -1,6 +1,6 @@
-# ITToolBox v4.21.1 - Documentacion de producto y manual de usuario
+# ITToolBox v4.21.2 - Documentacion de producto y manual de usuario
 
-> Version documentada: **4.21.1** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
+> Version documentada: **4.21.2** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
 
 ---
 
@@ -331,6 +331,7 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 
 | Version | Cambios principales |
 |---|---|
+| **4.21.2** | Web: indicador de carga (barra superior + aviso con el paso) en llamadas lentas; Remote Box muestra "Cargando". |
 | **4.21.1** | Corrige la web atascada en "Loading..." (error JS de 4.21.0); nuevo check `node --check` del JS. |
 | **4.21.0** | Transferencias sin limite de tamano (bloques de 1 MB) con barra general y por archivo; editor 5 MB; listado 5000. |
 | **4.20.1** | Selector de archivos local (Examinar...) en Enviar / Subir / Descargar. |
