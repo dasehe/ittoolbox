@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.21.2
+    ITToolBox v4.22.0
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -62,6 +62,13 @@
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
 
+    CHANGELOG v4.22.0:
+      NEW   Wake on LAN devices and Remote Box PCs are ONE shared list (Sync-FleetWol): a device
+            added, scanned, imported or edited in Wake on LAN appears in Remote Box, and a PC
+            added or discovered in Remote Box (with its MAC) appears in Wake on LAN, wherever it
+            was created. PCs without MAC stay only in Remote Box. Deleting an entry on one side
+            deletes it on the other (also from WoL packs); fleet\wol-link.json remembers what was
+            shared. Missing IP / MAC / broadcast are filled from the other side.
     CHANGELOG v4.21.2:
       NEW   Web UI: busy indicator (top bar + "Working..." notice with the current step) for slow
             calls; Remote Box shows "Loading Remote Box..." while it loads, and Discover, role

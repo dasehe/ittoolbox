@@ -603,6 +603,7 @@ function UI-Op { param([string]$Name, [bool]$Job, [bool]$Mut, [string]$Title, [s
 
 function UI-BuildOps {
     $script:UI_Ops = @{}
+    Sync-FleetWol
 
     UI-Op 'state' $false $false 'Refresh' { param($a) UI-PublishState; UI-Result 'ok' }
 
@@ -739,6 +740,7 @@ function UI-BuildOps {
     UI-Op 'tasks.run' $false $false 'Run scheduled task' { param($a) Start-ItbTask (UI-Str $a.name 80); Show-Message 'Started in the background.' 'Success'; UI-Result 'ok' }
     UI-Op 'fleet.list' $false $false 'Remote Box' {
         param($a)
+        Sync-FleetWol
         $o = @{ pcs = @(Get-FleetPcs | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; Target = "$($_.Target)"; Ip = "$($_.Ip)"; Version = "$($_.Version)"; OS = "$($_.OS)"; WinRM = [bool]$_.WinRM; Group = "$($_.Group)"; LastSeen = "$($_.LastSeen)"; Manual = [bool]$_.Manual; Mac = "$($_.Mac)"; InWol = [bool]($_.Mac -and (Get-WolDeviceByMac (ConvertTo-WolMac "$($_.Mac)"))) } }); guide = @(Get-FleetGuideLines); role = (Get-ItbRole); creds = @(Get-FleetCreds | ForEach-Object { [ordered]@{ Name = $_.Name; User = $_.User; Pcs = @($_.Pcs); Note = $_.Note } }) }
         if ($a.agent -ne $false) { $o.agent = Get-ItbAgentStatus }
         UI-Result $o

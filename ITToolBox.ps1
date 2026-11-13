@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.21.2
+    ITToolBox v4.22.0
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -62,6 +62,13 @@
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
 
+    CHANGELOG v4.22.0:
+      NEW   Wake on LAN devices and Remote Box PCs are ONE shared list (Sync-FleetWol): a device
+            added, scanned, imported or edited in Wake on LAN appears in Remote Box, and a PC
+            added or discovered in Remote Box (with its MAC) appears in Wake on LAN, wherever it
+            was created. PCs without MAC stay only in Remote Box. Deleting an entry on one side
+            deletes it on the other (also from WoL packs); fleet\wol-link.json remembers what was
+            shared. Missing IP / MAC / broadcast are filled from the other side.
     CHANGELOG v4.21.2:
       NEW   Web UI: busy indicator (top bar + "Working..." notice with the current step) for slow
             calls; Remote Box shows "Loading Remote Box..." while it loads, and Discover, role
@@ -596,7 +603,7 @@ try {
 try { $Host.UI.RawUI.BackgroundColor = "Black" } catch {}
 Clear-Host
 
-$SCRIPT_VERSION    = "4.21.2"
+$SCRIPT_VERSION    = "4.22.0"
 $script:CliArgs    = @($args)                # command line (-UI -Port N -Lan -NoBrowser -UISelfTest), read by Module 16
 $ScriptPath        = $PSCommandPath          # Path to this script (for self-modification)
 $script:AppsConfig = @()                     # App database (in memory)
@@ -3754,6 +3761,7 @@ function Save-FleetPcs {
     param([object[]]$Pcs)
     $rows = @($Pcs | Where-Object { $_ } | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; Target = "$($_.Target)"; Ip = "$($_.Ip)"; Version = "$($_.Version)"; OS = "$($_.OS)"; WinRM = [bool]$_.WinRM; Group = "$($_.Group)"; LastSeen = "$($_.LastSeen)"; Manual = [bool]$_.Manual; Mac = "$(ConvertTo-WolMac "$($_.Mac)")"; Bcast = "$($_.Bcast)" } })
     [IO.File]::WriteAllText((Get-FleetFile), (ConvertTo-Json -InputObject @($rows) -Depth 4), (New-Object Text.UTF8Encoding($false)))
+    Sync-FleetWol
 }
 function Add-FleetPc {
     param([string]$Name)
@@ -3856,6 +3864,62 @@ function Resolve-FleetMac {
     if (-not $pc.Ip -and $nic.Ip) { $pc.Ip = "$($nic.Ip)" }
     Save-FleetPcs $all
     return $pc
+}
+
+# ---- Shared list: Wake on LAN devices <-> Remote Box PCs (v4.22.0) -------------------------------
+# One logical list shown in both places. Anything added / found / edited in one side appears in the
+# other (PCs without a MAC stay only in Remote Box). Deleting an entry on one side deletes it on the
+# other: the link file (fleet\wol-link.json) remembers what was shared at the last sync.
+function Get-FleetWolLinkFile { return (Join-Path (Get-ItbSubDir 'fleet') 'wol-link.json') }
+function Sync-FleetWol {
+    if ($script:FleetWolBusy) { return }
+    $script:FleetWolBusy = $true
+    try {
+        if ((Get-ItbRole) -eq 'Agent') { return }
+        $pcs = New-Object System.Collections.ArrayList; foreach ($q in @(Get-FleetPcs)) { [void]$pcs.Add($q) }
+        $linkF = Get-FleetWolLinkFile; $link = @()
+        try { if (Test-Path -LiteralPath $linkF) { $link = @((Get-Content -LiteralPath $linkF -Raw | ConvertFrom-Json) | Where-Object { $_.Mac }) } } catch { $link = @() }
+        $findPc = { param($mac, $name) $r = $null; foreach ($q in $pcs) { if ($mac -and (ConvertTo-WolMac "$($q.Mac)") -eq $mac) { $r = $q; break } }; if (-not $r) { foreach ($q in $pcs) { if ($name -and "$($q.Name)" -ieq $name) { $r = $q; break } } }; $r }
+        $findDev = { param($mac, $name) $d = $null; if ($mac) { $d = Get-WolDeviceByMac $mac }; if (-not $d -and $name) { $d = Get-WolDevice $name }; $d }
+        $fleetChanged = $false; $wolChanged = $false
+        # 1. deletions on one side since the last sync
+        foreach ($l in $link) {
+            $mac = ConvertTo-WolMac "$($l.Mac)"; $name = "$($l.Name)"
+            $pc = & $findPc $mac $name; $dev = & $findDev $mac $name
+            if ($pc -and -not $dev) { [void]$pcs.Remove($pc); $fleetChanged = $true }
+            elseif ($dev -and -not $pc) {
+                $script:WolDevices = @($script:WolDevices | Where-Object { -not [object]::ReferenceEquals($_, $dev) })
+                foreach ($pk in @($script:WolPacks)) { $pk.Devices = @(@($pk.Devices) | Where-Object { $_ -ine $dev.Name }) }
+                $wolChanged = $true
+            }
+        }
+        # 2. WoL devices -> Remote Box
+        foreach ($d in @($script:WolDevices)) {
+            $pc = & $findPc $d.MAC $d.Name
+            if (-not $pc) {
+                $ip = "$($d.IP)"; $tg = if ($ip -match '^\d+\.\d+\.\d+\.\d+$') { $ip } else { "$($d.Name)" }
+                if ("$($d.Name)" -match '^[A-Za-z0-9][A-Za-z0-9\.\-]{0,252}$') {
+                    [void]$pcs.Add([pscustomobject]@{ Name = "$($d.Name)"; Target = $tg; Ip = $ip; Version = ''; OS = ''; WinRM = $false; Group = ''; LastSeen = ''; Manual = $true; Mac = "$($d.MAC)"; Bcast = "$($d.Broadcast)" }); $fleetChanged = $true
+                }
+            } else {
+                if (-not (ConvertTo-WolMac "$($pc.Mac)") -and $d.MAC) { $pc.Mac = "$($d.MAC)"; $fleetChanged = $true }
+                if (-not "$($pc.Ip)" -and "$($d.IP)") { $pc.Ip = "$($d.IP)"; $fleetChanged = $true }
+                if (-not "$($pc.Bcast)" -and "$($d.Broadcast)") { $pc.Bcast = "$($d.Broadcast)"; $fleetChanged = $true }
+            }
+        }
+        # 3. Remote Box PCs with a MAC -> WoL
+        foreach ($pc in @($pcs)) {
+            $mac = ConvertTo-WolMac "$($pc.Mac)"; if (-not $mac) { continue }
+            if (& $findDev $mac "$($pc.Name)") { continue }
+            $bc = "$($pc.Bcast)"; if ($bc -and -not (Test-WolBroadcast $bc)) { $bc = '' }
+            $e = Add-WolDevice -Name "$($pc.Name)" -Mac $mac -Broadcast $bc -IP "$($pc.Ip)"
+            if (-not $e) { $wolChanged = $true }
+        }
+        if ($fleetChanged) { Save-FleetPcs @($pcs) }
+        if ($wolChanged) { [void](Save-WolToScript) }
+        $rows = @(foreach ($pc in $pcs) { $mac = ConvertTo-WolMac "$($pc.Mac)"; if ($mac -and (& $findDev $mac "$($pc.Name)")) { [ordered]@{ Mac = $mac; Name = "$($pc.Name)" } } })
+        try { [IO.File]::WriteAllText($linkF, (ConvertTo-Json -InputObject @($rows) -Depth 3), (New-Object Text.UTF8Encoding($false))) } catch { }
+    } catch { } finally { $script:FleetWolBusy = $false }
 }
 
 # Adds a known PC to Wake on LAN (MAC and broadcast are obtained automatically). Returns $null or the reason it failed.
@@ -8059,7 +8123,9 @@ function Save-WolToScript {
         [void]$sb.Append("        " + (ConvertTo-WolPackLiteral $p) + "`n")
     }
     [void]$sb.Append("    )`n}`n")
-    return (Update-ScriptSection -Name "WOL" -NewBlock $sb.ToString())
+    $r = Update-ScriptSection -Name "WOL" -NewBlock $sb.ToString()
+    if ($r) { Sync-FleetWol }
+    return $r
 }
 
 # -----------------------------------------------------------------------------
@@ -8484,6 +8550,7 @@ function Test-WolLiveInput {
 # waits for keys. Single letters act at once; numbers need ENTER. Falls back to the static
 # menu when the console cannot be polled (redirected input, some hosts).
 function Show-WolMenu {
+    Sync-FleetWol
     if (-not (Test-WolLiveInput)) { Show-WolMenuStatic; return }
     $sel = @{}; $buf = ""; $msg = ""; $probe = $null
     $next = [datetime]::UtcNow; $last = [datetime]::MinValue; $draw = $true
@@ -20360,6 +20427,7 @@ function UI-Op { param([string]$Name, [bool]$Job, [bool]$Mut, [string]$Title, [s
 
 function UI-BuildOps {
     $script:UI_Ops = @{}
+    Sync-FleetWol
 
     UI-Op 'state' $false $false 'Refresh' { param($a) UI-PublishState; UI-Result 'ok' }
 
@@ -20496,6 +20564,7 @@ function UI-BuildOps {
     UI-Op 'tasks.run' $false $false 'Run scheduled task' { param($a) Start-ItbTask (UI-Str $a.name 80); Show-Message 'Started in the background.' 'Success'; UI-Result 'ok' }
     UI-Op 'fleet.list' $false $false 'Remote Box' {
         param($a)
+        Sync-FleetWol
         $o = @{ pcs = @(Get-FleetPcs | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; Target = "$($_.Target)"; Ip = "$($_.Ip)"; Version = "$($_.Version)"; OS = "$($_.OS)"; WinRM = [bool]$_.WinRM; Group = "$($_.Group)"; LastSeen = "$($_.LastSeen)"; Manual = [bool]$_.Manual; Mac = "$($_.Mac)"; InWol = [bool]($_.Mac -and (Get-WolDeviceByMac (ConvertTo-WolMac "$($_.Mac)"))) } }); guide = @(Get-FleetGuideLines); role = (Get-ItbRole); creds = @(Get-FleetCreds | ForEach-Object { [ordered]@{ Name = $_.Name; User = $_.User; Pcs = @($_.Pcs); Note = $_.Note } }) }
         if ($a.agent -ne $false) { $o.agent = Get-ItbAgentStatus }
         UI-Result $o

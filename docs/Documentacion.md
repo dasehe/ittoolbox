@@ -1,6 +1,6 @@
-# ITToolBox v4.21.2 - Documentacion de producto y manual de usuario
+# ITToolBox v4.22.0 - Documentacion de producto y manual de usuario
 
-> Version documentada: **4.21.2** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
+> Version documentada: **4.22.0** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
 
 ---
 
@@ -85,6 +85,7 @@ Dos papeles dentro del mismo script. Las ordenes viajan por **WinRM** (PowerShel
 - **Instalacion remota (4.18.0):** `[2]` Instalar en PCs combina **apps, packs y scripts** de la biblioteca (`Select-RemoteInstallItems`); en la web, dialogo *Instalar en PCs* con filtro y tres secciones. Los packs se expanden a sus apps (sin duplicados). Los scripts se ejecutan en cada PC con su propio PowerShell (5.1 o 7 segun el motor; los de enlace se descargan una vez aqui) y devuelven codigo de salida + ultima linea (`Invoke-RemoteScripts`). IA `deploy_apps` acepta `packs` y `scripts`.
 - **Energia (4.18.0):** `[5]` Energia / web (botones por PC y barra masiva) / IA `remote_power`: **Encender** (Wake on LAN con la MAC guardada), **Apagar**, **Reiniciar**, **Reinicio / apagado programado** (`30s`, `30m`, `2h`, `1d` o `HH:mm`; maximo 30 dias) y **Cancelar** el programado; mensaje al usuario y `Forzar` opcionales. Apagar / reiniciar / cancelar usan `shutdown.exe` por WinRM (`Invoke-FleetPower`, `Invoke-FleetJob`); queda en el historial por PC.
 - **Wake on LAN automatico (4.18.0):** el agente (4.18+) incluye en su respuesta `Mac` y `Bcast` de su NIC principal; el orquestador los guarda en `known.json`. `[W]` / *Anadir a Wake on LAN* / IA `pcs_to_wol` (`Add-FleetPcToWol`) crean el dispositivo WoL; si falta la MAC se obtiene por WinRM y, como ultimo recurso, de la cache ARP (`Resolve-FleetMac`). Tras *Descubrir* se ofrece anadir los PCs encontrados.
+- **Lista compartida con Wake on LAN (4.22.0):** los dispositivos WoL y los PCs de Remote Box (con MAC) son una sola lista: lo que se agrega, escanea o descubre en un sitio aparece en el otro; los PCs sin MAC solo en Remote Box. Borrar en uno borra en el otro (y de los packs WoL). `Sync-FleetWol` se ejecuta al guardar cualquiera de las dos listas, al abrir Remote Box / WoL y al iniciar la web.
 - **Enviar archivos (4.19.0):** `[F]` / web *Enviar archivos* (barra masiva) / IA `send_files`: copia archivos o carpetas de este PC (rutas locales) a una carpeta absoluta de los PCs remotos por una sesion WinRM (`Send-FleetFiles`: crea la carpeta, sobrescribe, sin limite de tamano: bloques de 1 MB por la sesion WinRM, barra general + barra por archivo, ETA y cancelacion). Resultado por PC en el historial.
 - **Explorador remoto (4.20.0):** `[E]` / web *Archivos remotos* (boton de la tarjeta del PC) / IA `remote_files`: examina unidades y carpetas del PC remoto, crea carpetas y archivos, edita texto (max 5 MB, listado 5000 entradas), renombra, elimina (rechaza raices y carpetas del sistema: Windows, Program Files, ProgramData, Users), sube (`Send-FleetFiles`) y descarga (`Receive-FleetFile`, sin limite, con barras de progreso). Todo con los permisos de la cuenta elegida (`Invoke-FleetFs`, bloque `$script:RemoteFsSb`). Operaciones mutantes quedan en el historial.
 - **Selector de archivos local (4.20.1):** en la web, los dialogos *Enviar archivos*, *Subir* y *Descargar* tienen **Examinar...** para elegir rutas de ESTE PC (op `local.list`, `Get-ItbLocalList`); se pueden marcar varios archivos / carpetas o elegir la carpeta destino de una descarga.
@@ -331,6 +332,7 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 
 | Version | Cambios principales |
 |---|---|
+| **4.22.0** | Lista compartida Wake on LAN <-> Remote Box (altas, descubrimiento, ediciones y borrados en ambos sentidos; `Sync-FleetWol`, `fleet\wol-link.json`). |
 | **4.21.2** | Web: indicador de carga (barra superior + aviso con el paso) en llamadas lentas; Remote Box muestra "Cargando". |
 | **4.21.1** | Corrige la web atascada en "Loading..." (error JS de 4.21.0); nuevo check `node --check` del JS. |
 | **4.21.0** | Transferencias sin limite de tamano (bloques de 1 MB) con barra general y por archivo; editor 5 MB; listado 5000. |

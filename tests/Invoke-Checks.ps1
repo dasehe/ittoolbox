@@ -228,6 +228,36 @@ Check 'remote box: beacon carries MAC / broadcast, WoL import and wake' {
     }
 }
 
+Check 'remote box: Wake on LAN and Remote Box share one list (add / edit / delete both ways)' {
+    $ff = Get-FleetFile; $lf = Get-FleetWolLinkFile
+    $bak = $null; if (Test-Path -LiteralPath $ff) { $bak = [IO.File]::ReadAllText($ff) }; $bakL = $null; if (Test-Path -LiteralPath $lf) { $bakL = [IO.File]::ReadAllText($lf) }
+    $oldW = $script:WolDevices; $oldP = $script:WolPacks; $script:WolDevices = @(); $script:WolPacks = @()
+    Remove-Item -LiteralPath $ff, $lf -Force -ErrorAction SilentlyContinue
+    function Save-WolToScript { Sync-FleetWol; return $true }
+    function Get-ItbRole { return 'Orchestrator' }
+    $mk = { param($n, $mac, $ip) [pscustomobject]@{ Name = $n; Target = $n; Ip = $ip; Version = ''; OS = ''; WinRM = $false; Group = ''; LastSeen = ''; Manual = $true; Mac = $mac; Bcast = '' } }
+    try {
+        # WoL -> Remote Box
+        $e = Add-WolDevice -Name 'WOLPC1' -Mac 'AA:BB:CC:00:00:01' -IP '10.1.1.11'; [void](Save-WolToScript)
+        $a1 = @(Get-FleetPcs | Where-Object { $_.Name -eq 'WOLPC1' }).Count -eq 1 -and (@(Get-FleetPcs | Where-Object { $_.Name -eq 'WOLPC1' })[0].Mac -eq 'AA:BB:CC:00:00:01')
+        # Remote Box (with MAC) -> WoL, PC without MAC stays only in Remote Box
+        Save-FleetPcs (@(Get-FleetPcs) + @(& $mk 'RBPC9' 'aa-bb-cc-00-00-09' '10.1.1.19') + @(& $mk 'NOMAC' '' '10.1.1.20'))
+        $a2 = [bool](Get-WolDevice 'RBPC9') -and -not (Get-WolDevice 'NOMAC') -and [bool](@(Get-FleetPcs | Where-Object { $_.Name -eq 'NOMAC' }))
+        # delete in Remote Box -> gone from WoL
+        Remove-FleetPc -Names @('RBPC9')
+        $a3 = -not (Get-WolDevice 'RBPC9') -and -not (@(Get-FleetPcs | Where-Object { $_.Name -eq 'RBPC9' }))
+        # delete in WoL -> gone from Remote Box
+        $script:WolDevices = @($script:WolDevices | Where-Object { $_.Name -ne 'WOLPC1' }); [void](Save-WolToScript)
+        $a4 = -not (@(Get-FleetPcs | Where-Object { $_.Name -eq 'WOLPC1' })) -and [bool](@(Get-FleetPcs | Where-Object { $_.Name -eq 'NOMAC' }))
+        if (-not ($a1 -and $a2 -and $a3 -and $a4)) { throw "a1=$a1 a2=$a2 a3=$a3 a4=$a4" }
+        $true
+    } finally {
+        $script:WolDevices = $oldW; $script:WolPacks = $oldP
+        if ($null -ne $bak) { [IO.File]::WriteAllText($ff, $bak) } else { Remove-Item -LiteralPath $ff -Force -ErrorAction SilentlyContinue }
+        if ($null -ne $bakL) { [IO.File]::WriteAllText($lf, $bakL) } else { Remove-Item -LiteralPath $lf -Force -ErrorAction SilentlyContinue }
+    }
+}
+
 Check 'remote box: send files (destination check, WinRM session mocked)' {
     $okD = (Test-FleetDestPath 'C:\Temp\ITB') -and (Test-FleetDestPath '\\srv\share\x') -and -not (Test-FleetDestPath 'Temp\x') -and -not (Test-FleetDestPath 'C:\a|b')
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ('itb_send_' + [Guid]::NewGuid().ToString('N') + '.txt'); [IO.File]::WriteAllText($tmp, 'hello')

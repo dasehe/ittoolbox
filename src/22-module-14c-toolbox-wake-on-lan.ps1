@@ -164,7 +164,9 @@ function Save-WolToScript {
         [void]$sb.Append("        " + (ConvertTo-WolPackLiteral $p) + "`n")
     }
     [void]$sb.Append("    )`n}`n")
-    return (Update-ScriptSection -Name "WOL" -NewBlock $sb.ToString())
+    $r = Update-ScriptSection -Name "WOL" -NewBlock $sb.ToString()
+    if ($r) { Sync-FleetWol }
+    return $r
 }
 
 # -----------------------------------------------------------------------------
@@ -589,6 +591,7 @@ function Test-WolLiveInput {
 # waits for keys. Single letters act at once; numbers need ENTER. Falls back to the static
 # menu when the console cannot be polled (redirected input, some hosts).
 function Show-WolMenu {
+    Sync-FleetWol
     if (-not (Test-WolLiveInput)) { Show-WolMenuStatic; return }
     $sel = @{}; $buf = ""; $msg = ""; $probe = $null
     $next = [datetime]::UtcNow; $last = [datetime]::MinValue; $draw = $true
