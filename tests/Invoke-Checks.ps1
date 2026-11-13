@@ -165,7 +165,7 @@ Check 'fleet: agent beacon answers discovery (UDP round trip, group filter, save
 Check 'fleet: agent needs Administrator / ps1 file' { if ($isWin) { $true } else { $r = $false; try { [void](Enable-ItbAgent) } catch { $r = ("$($_.Exception.Message)" -match 'Administrator') }; $r } }
 Check 'fleet: Web UI operations and AI actions exist' {
     UI-BuildOps
-    $ops = @('fleet.list', 'fleet.discover', 'fleet.add', 'fleet.forget', 'fleet.test', 'agent.enable', 'agent.disable', 'remote.deploy', 'role.set', 'fleet.wol', 'fleet.wake', 'fleet.power', 'fleet.send', 'fleet.inventory', 'fleet.agents', 'fleet.interval', 'cred.save', 'cred.delete', 'rfs.list', 'rfs.read', 'rfs.act', 'rfs.get', 'local.list') | Where-Object { -not $script:UI_Ops.ContainsKey($_) }
+    $ops = @('fleet.list', 'fleet.discover', 'fleet.add', 'fleet.forget', 'fleet.test', 'agent.enable', 'agent.disable', 'remote.deploy', 'role.set', 'fleet.wol', 'fleet.wake', 'fleet.power', 'fleet.send', 'fleet.get', 'fleet.inventory', 'fleet.agents', 'fleet.interval', 'cred.save', 'cred.delete', 'rfs.list', 'rfs.read', 'rfs.act', 'rfs.get', 'local.list') | Where-Object { -not $script:UI_Ops.ContainsKey($_) }
     AI-BuildActions
     $ai = @('discover_pcs', 'agent_mode', 'deploy_apps', 'remote_power', 'orchestrator_mode', 'pcs_to_wol', 'send_files', 'list_credentials', 'remote_files', 'remote_inventory', 'remote_check_interval') | Where-Object { -not $script:AI_Actions.Contains($_) }
     @($ops).Count -eq 0 -and @($ai).Count -eq 0 -and ($text -match "id: 'remote'") -and ($text -match 'PAGES\.remote') -and $text.Contains('Show-FleetMenu')
@@ -308,6 +308,27 @@ Check 'remote box: agent check interval (default 10 s, 3-600 accepted, saved)' {
         $bad = @((Set-FleetCheckSec 2), (Set-FleetCheckSec 601), (Set-FleetCheckSec 'x'), (Set-FleetCheckSec '')); $vk = Get-FleetCheckSec
         $d -eq 10 -and -not $e1 -and $v5 -eq 5 -and -not $e2 -and $v20 -eq 20 -and -not $e3 -and $v45 -eq 45 -and @($bad | Where-Object { $_ }).Count -eq 4 -and $vk -eq 45
     } finally { if ($null -ne $bak) { [IO.File]::WriteAllText($f, $bak) } else { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } }
+}
+
+Check 'remote box: get files from several PCs (chunks, per-PC sub folders, missing path reported)' {
+    $rem = Join-Path ([IO.Path]::GetTempPath()) ('itb_r_' + [Guid]::NewGuid().ToString('N')); $loc = Join-Path ([IO.Path]::GetTempPath()) ('itb_l_' + [Guid]::NewGuid().ToString('N'))
+    [void](New-Item -ItemType Directory -Path (Join-Path $rem 'sub') -Force)
+    $rnd = New-Object byte[] (1048576 + 33); (New-Object Random 3).NextBytes($rnd)
+    [IO.File]::WriteAllBytes((Join-Path $rem 'big.bin'), $rnd); [IO.File]::WriteAllText((Join-Path $rem 'sub\a.txt'), 'hello')
+    function Test-FleetDestPath { param($p) return $true }
+    function Initialize-FleetClient { param($Targets) }
+    function New-PSSession { param($ComputerName, $ErrorAction, $Credential) if ($ComputerName -eq 'BAD') { throw 'Access is denied' }; return "s-$ComputerName" }
+    function Invoke-Command { param($Session, $ScriptBlock, $ArgumentList, $ErrorAction) $ia = @($ArgumentList); & $ScriptBlock @ia }
+    function Remove-PSSession { param($Session, $ErrorAction) }
+    function Show-Progress { param($Activity, $Status, $Percent, $Id) }
+    try {
+        $rows = @(Receive-FleetFiles -Computers @('PCA', 'PCB', 'BAD') -RemotePaths @($rem, (Join-Path $rem 'nope.txt')) -LocalDir $loc)
+        $dn = Split-Path $rem -Leaf
+        $okA = (Get-FileHash (Join-Path $rem 'big.bin')).Hash -eq (Get-FileHash (Join-Path $loc "PCA\$dn\big.bin")).Hash
+        $okB = [IO.File]::ReadAllText((Join-Path $loc "PCB\$dn\sub\a.txt")) -eq 'hello'
+        $a = @($rows | Where-Object { $_.Computer -eq 'PCA' })[0]; $bad = @($rows | Where-Object { $_.Computer -eq 'BAD' })[0]
+        $okA -and $okB -and $rows.Count -eq 3 -and $a.Code -eq 0 -and $a.Detail -match 'nope.txt' -and $null -eq $bad.Code -and $bad.Detail -match 'denied'
+    } finally { Remove-Item -LiteralPath $rem, $loc -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 Check 'remote box: send files (destination check, WinRM session mocked)' {

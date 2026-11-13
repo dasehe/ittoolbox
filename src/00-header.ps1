@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.25.0
+    ITToolBox v4.26.0
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -62,6 +62,14 @@
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
 
+    CHANGELOG v4.26.0:
+      NEW   Web: "Browse remote..." (remote folder picker) next to the destination of Send files:
+            browse the folders of the remote PC (pick the PC when several), refreshed every N s
+            (the Remote Box check speed), create a new remote folder from the picker and choose it.
+      NEW   GET FILES (web button on the selected PCs, console [G]): copies remote files and whole
+            folders from one or several PCs to a local folder (one sub folder per PC when
+            several), with "Browse remote..." (tick files / folders) and "Browse..." for the local
+            folder, overall + per-file progress, no size limit (Receive-FleetFiles, op fleet.get).
     CHANGELOG v4.25.0:
       NEW   Remote Box: speed of the background agent check selectable - web "Check every" 5 / 10 /
             20 s (default 10 s, was 60 s), console [T] (any 3-600 s), AI action

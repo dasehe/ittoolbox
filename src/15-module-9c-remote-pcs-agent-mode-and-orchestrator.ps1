@@ -1045,6 +1045,58 @@ function Send-FleetFiles {
     return @($rows)
 }
 
+# Copies files / folders FROM remote PCs to a local folder over WinRM (same chunked transfer, overall + per-file progress, no size limit).
+# One PC -> straight into LocalDir; several PCs -> one sub folder per PC. Returns rows { Computer; Name; ID; Code; Detail }.
+function Receive-FleetFiles {
+    param([string[]]$Computers, [string[]]$RemotePaths, [string]$LocalDir, [pscredential]$Credential, [switch]$AskCredential, [string]$Auth = '')
+    if ($Auth) { return (Invoke-FleetAuthSplit -Cmd 'Receive-FleetFiles' -Params $PSBoundParameters -Auth $Auth) }
+    $pcs = @($Computers | Where-Object { $_ }); $rps = @($RemotePaths | ForEach-Object { "$_".Trim().Trim('"') } | Where-Object { $_ })
+    if ($pcs.Count -eq 0) { Show-Message "No computers selected." "Warning"; return @() }
+    if ($rps.Count -eq 0) { Show-Message "No remote files or folders given." "Warning"; return @() }
+    foreach ($q in $rps) { if (-not (Test-FleetDestPath $q)) { Show-Message "Remote path must be absolute (C:\Folder or \\server\share): $q" "Error"; return @() } }
+    if (-not "$LocalDir".Trim()) { Show-Message "Give the local destination folder." "Error"; return @() }
+    if (-not (Test-Path -LiteralPath $LocalDir -PathType Container)) { try { [void](New-Item -ItemType Directory -Path $LocalDir -Force -ErrorAction Stop) } catch { Show-Message "Cannot create local folder: $LocalDir" "Error"; return @() } }
+    if ($AskCredential -and -not $Credential) { $Credential = Read-FleetCredential }
+    Initialize-FleetClient -Targets $pcs
+    $rows = @(); $work = @()
+    try {
+        # phase 1: connect and list everything (so the overall bar knows the grand total)
+        foreach ($pc in $pcs) {
+            $sess = $null; $trees = @(); $fail = @()
+            try {
+                $sa = @{ ComputerName = $pc; ErrorAction = 'Stop' }; if ($Credential) { $sa.Credential = $Credential }
+                $sess = New-PSSession @sa
+                foreach ($rp in $rps) {
+                    try { $trees += , @(Invoke-Command -Session $sess -ScriptBlock $script:RemoteTreeSb -ArgumentList $rp -ErrorAction Stop) }
+                    catch { $fail += ("{0}: {1}" -f $rp, "$($_.Exception.Message)".Split("`n")[0]) }
+                }
+                $work += [pscustomobject]@{ Pc = $pc; Sess = $sess; Trees = $trees; Fail = $fail }
+            } catch {
+                if ($sess) { Remove-PSSession $sess -ErrorAction SilentlyContinue }
+                $em = "$($_.Exception.Message)".Split("`n")[0]; $hint = Get-WinrmHint $em
+                $rows += [pscustomobject]@{ Computer = $pc; Name = 'get files'; ID = 'copy'; Code = $null; Detail = $(if ($hint) { "$em -> $hint" } else { $em }) }
+            }
+        }
+        $all = @($work | ForEach-Object { foreach ($t in $_.Trees) { @($t | Where-Object { -not $_.IsDir }) } })
+        $st = @{ Done = [int64]0; Total = [int64](($all | Measure-Object Size -Sum).Sum); FileNo = 0; FileCnt = $all.Count; T0 = [datetime]::UtcNow }
+        # phase 2: copy
+        foreach ($w in $work) {
+            $dest = if ($pcs.Count -gt 1) { Join-Path $LocalDir (($w.Pc -replace '[\\/:*?"<>|]', '_')) } else { $LocalDir }
+            $lab = ("{0} item(s) -> {1}" -f $w.Trees.Count, $dest); $before = $st.Done
+            try {
+                foreach ($t in $w.Trees) { Copy-ItemsFromRemote -Session $w.Sess -Items $t -LocalDir $dest -St $st -Label $w.Pc }
+                if ($w.Fail.Count -gt 0) { $rows += [pscustomobject]@{ Computer = $w.Pc; Name = $lab; ID = 'copy'; Code = $(if ($w.Trees.Count -gt 0) { 0 } else { $null }); Detail = ("{0} received; not copied: {1}" -f (Format-FleetSize ($st.Done - $before)), ($w.Fail -join ' | ')) } }
+                else { $rows += [pscustomobject]@{ Computer = $w.Pc; Name = $lab; ID = 'copy'; Code = 0; Detail = ("{0} received" -f (Format-FleetSize ($st.Done - $before))) } }
+            } catch {
+                if ("$($_.Exception.Message)" -match 'cancel') { throw }
+                $rows += [pscustomobject]@{ Computer = $w.Pc; Name = $lab; ID = 'copy'; Code = $null; Detail = "$($_.Exception.Message)".Split("`n")[0] }
+            }
+        }
+    } finally { foreach ($w in $work) { if ($w.Sess) { Remove-PSSession $w.Sess -ErrorAction SilentlyContinue } }; Complete-Progress -Id 7; Complete-Progress -Id 6 }
+    Write-FleetRows -Rows $rows -Action 'Remote get files'
+    return @($rows)
+}
+
 # ---- Credential manager (v4.20.0) -----------------------------------------------------------------
 # Saved logins for remote / local PCs. The password is protected with DPAPI (Windows: only this user on this
 # PC can read it). File: fleet\creds.json. Auth specs: 'current' (this script's permissions) | 'ask' |
@@ -1402,12 +1454,13 @@ function Show-FleetMenu {
         Write-Host "   [I] Check installed apps on PCs  (catalog vs what is installed)" -ForegroundColor Cyan
         Write-Host ("   [T] Agent check speed: every {0} s  (the list re-checks when it redraws)" -f $ivs) -ForegroundColor DarkGray
         Write-Host "   [F] Send files / folders to PCs" -ForegroundColor Cyan
+        Write-Host "   [G] Get files / folders from PCs  (to a local folder)" -ForegroundColor Cyan
         Write-Host "   [E] Explore files of a PC  (create / rename / delete / upload / download)" -ForegroundColor Cyan
         Write-Host "   [C] Credentials manager  (saved logins for one or several PCs)" -ForegroundColor Cyan
         Write-Host "   [W] Add PCs to Wake on LAN  (MAC detected automatically)" -ForegroundColor Cyan
         Write-Host "   [8] How it works / setup guide" -ForegroundColor White
         Write-Host "   [O] Turn Orchestrator off  (to use this PC as an Agent)" -ForegroundColor DarkGray
-        Show-PageFooter "[1-8, I, T, F, E, C, W, O] Choose`n[B] Back"
+        Show-PageFooter "[1-8, I, T, F, G, E, C, W, O] Choose`n[B] Back"
         switch ((Read-Host).Trim().ToUpper()) {
             '1' {
                 $g = (Read-Host " Group (ENTER = none)").Trim()
@@ -1470,6 +1523,14 @@ function Show-FleetMenu {
                 if (@($script:AppsConfig).Count -eq 0) { Show-Message "The catalog is empty." "Warning"; Wait-KeyPress; break }
                 $ac = Read-FleetAuthChoice
                 [void](Invoke-FleetInventory -Computers $pcs -Auth $ac)
+                Wait-KeyPress
+            }
+            'G' {
+                $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { break }
+                $rp = @((Read-Host " Remote files / folders to get (full paths on the PCs, separated by ;)") -split ';' | ForEach-Object { $_.Trim().Trim('"') } | Where-Object { $_ }); if ($rp.Count -eq 0) { break }
+                $ld = (Read-Host " Local folder to save into (one sub folder per PC when several)").Trim(); if (-not $ld) { break }
+                $ac = Read-FleetAuthChoice
+                [void](Receive-FleetFiles -Computers $pcs -RemotePaths $rp -LocalDir $ld -Auth $ac)
                 Wait-KeyPress
             }
             'F' {

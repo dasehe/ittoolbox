@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.25.0
+    ITToolBox v4.26.0
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -62,6 +62,14 @@
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
 
+    CHANGELOG v4.26.0:
+      NEW   Web: "Browse remote..." (remote folder picker) next to the destination of Send files:
+            browse the folders of the remote PC (pick the PC when several), refreshed every N s
+            (the Remote Box check speed), create a new remote folder from the picker and choose it.
+      NEW   GET FILES (web button on the selected PCs, console [G]): copies remote files and whole
+            folders from one or several PCs to a local folder (one sub folder per PC when
+            several), with "Browse remote..." (tick files / folders) and "Browse..." for the local
+            folder, overall + per-file progress, no size limit (Receive-FleetFiles, op fleet.get).
     CHANGELOG v4.25.0:
       NEW   Remote Box: speed of the background agent check selectable - web "Check every" 5 / 10 /
             20 s (default 10 s, was 60 s), console [T] (any 3-600 s), AI action
@@ -625,7 +633,7 @@ try {
 try { $Host.UI.RawUI.BackgroundColor = "Black" } catch {}
 Clear-Host
 
-$SCRIPT_VERSION    = "4.25.0"
+$SCRIPT_VERSION    = "4.26.0"
 $script:CliArgs    = @($args)                # command line (-UI -Port N -Lan -NoBrowser -UISelfTest), read by Module 16
 $ScriptPath        = $PSCommandPath          # Path to this script (for self-modification)
 $script:AppsConfig = @()                     # App database (in memory)
@@ -4571,6 +4579,58 @@ function Send-FleetFiles {
     return @($rows)
 }
 
+# Copies files / folders FROM remote PCs to a local folder over WinRM (same chunked transfer, overall + per-file progress, no size limit).
+# One PC -> straight into LocalDir; several PCs -> one sub folder per PC. Returns rows { Computer; Name; ID; Code; Detail }.
+function Receive-FleetFiles {
+    param([string[]]$Computers, [string[]]$RemotePaths, [string]$LocalDir, [pscredential]$Credential, [switch]$AskCredential, [string]$Auth = '')
+    if ($Auth) { return (Invoke-FleetAuthSplit -Cmd 'Receive-FleetFiles' -Params $PSBoundParameters -Auth $Auth) }
+    $pcs = @($Computers | Where-Object { $_ }); $rps = @($RemotePaths | ForEach-Object { "$_".Trim().Trim('"') } | Where-Object { $_ })
+    if ($pcs.Count -eq 0) { Show-Message "No computers selected." "Warning"; return @() }
+    if ($rps.Count -eq 0) { Show-Message "No remote files or folders given." "Warning"; return @() }
+    foreach ($q in $rps) { if (-not (Test-FleetDestPath $q)) { Show-Message "Remote path must be absolute (C:\Folder or \\server\share): $q" "Error"; return @() } }
+    if (-not "$LocalDir".Trim()) { Show-Message "Give the local destination folder." "Error"; return @() }
+    if (-not (Test-Path -LiteralPath $LocalDir -PathType Container)) { try { [void](New-Item -ItemType Directory -Path $LocalDir -Force -ErrorAction Stop) } catch { Show-Message "Cannot create local folder: $LocalDir" "Error"; return @() } }
+    if ($AskCredential -and -not $Credential) { $Credential = Read-FleetCredential }
+    Initialize-FleetClient -Targets $pcs
+    $rows = @(); $work = @()
+    try {
+        # phase 1: connect and list everything (so the overall bar knows the grand total)
+        foreach ($pc in $pcs) {
+            $sess = $null; $trees = @(); $fail = @()
+            try {
+                $sa = @{ ComputerName = $pc; ErrorAction = 'Stop' }; if ($Credential) { $sa.Credential = $Credential }
+                $sess = New-PSSession @sa
+                foreach ($rp in $rps) {
+                    try { $trees += , @(Invoke-Command -Session $sess -ScriptBlock $script:RemoteTreeSb -ArgumentList $rp -ErrorAction Stop) }
+                    catch { $fail += ("{0}: {1}" -f $rp, "$($_.Exception.Message)".Split("`n")[0]) }
+                }
+                $work += [pscustomobject]@{ Pc = $pc; Sess = $sess; Trees = $trees; Fail = $fail }
+            } catch {
+                if ($sess) { Remove-PSSession $sess -ErrorAction SilentlyContinue }
+                $em = "$($_.Exception.Message)".Split("`n")[0]; $hint = Get-WinrmHint $em
+                $rows += [pscustomobject]@{ Computer = $pc; Name = 'get files'; ID = 'copy'; Code = $null; Detail = $(if ($hint) { "$em -> $hint" } else { $em }) }
+            }
+        }
+        $all = @($work | ForEach-Object { foreach ($t in $_.Trees) { @($t | Where-Object { -not $_.IsDir }) } })
+        $st = @{ Done = [int64]0; Total = [int64](($all | Measure-Object Size -Sum).Sum); FileNo = 0; FileCnt = $all.Count; T0 = [datetime]::UtcNow }
+        # phase 2: copy
+        foreach ($w in $work) {
+            $dest = if ($pcs.Count -gt 1) { Join-Path $LocalDir (($w.Pc -replace '[\\/:*?"<>|]', '_')) } else { $LocalDir }
+            $lab = ("{0} item(s) -> {1}" -f $w.Trees.Count, $dest); $before = $st.Done
+            try {
+                foreach ($t in $w.Trees) { Copy-ItemsFromRemote -Session $w.Sess -Items $t -LocalDir $dest -St $st -Label $w.Pc }
+                if ($w.Fail.Count -gt 0) { $rows += [pscustomobject]@{ Computer = $w.Pc; Name = $lab; ID = 'copy'; Code = $(if ($w.Trees.Count -gt 0) { 0 } else { $null }); Detail = ("{0} received; not copied: {1}" -f (Format-FleetSize ($st.Done - $before)), ($w.Fail -join ' | ')) } }
+                else { $rows += [pscustomobject]@{ Computer = $w.Pc; Name = $lab; ID = 'copy'; Code = 0; Detail = ("{0} received" -f (Format-FleetSize ($st.Done - $before))) } }
+            } catch {
+                if ("$($_.Exception.Message)" -match 'cancel') { throw }
+                $rows += [pscustomobject]@{ Computer = $w.Pc; Name = $lab; ID = 'copy'; Code = $null; Detail = "$($_.Exception.Message)".Split("`n")[0] }
+            }
+        }
+    } finally { foreach ($w in $work) { if ($w.Sess) { Remove-PSSession $w.Sess -ErrorAction SilentlyContinue } }; Complete-Progress -Id 7; Complete-Progress -Id 6 }
+    Write-FleetRows -Rows $rows -Action 'Remote get files'
+    return @($rows)
+}
+
 # ---- Credential manager (v4.20.0) -----------------------------------------------------------------
 # Saved logins for remote / local PCs. The password is protected with DPAPI (Windows: only this user on this
 # PC can read it). File: fleet\creds.json. Auth specs: 'current' (this script's permissions) | 'ask' |
@@ -4928,12 +4988,13 @@ function Show-FleetMenu {
         Write-Host "   [I] Check installed apps on PCs  (catalog vs what is installed)" -ForegroundColor Cyan
         Write-Host ("   [T] Agent check speed: every {0} s  (the list re-checks when it redraws)" -f $ivs) -ForegroundColor DarkGray
         Write-Host "   [F] Send files / folders to PCs" -ForegroundColor Cyan
+        Write-Host "   [G] Get files / folders from PCs  (to a local folder)" -ForegroundColor Cyan
         Write-Host "   [E] Explore files of a PC  (create / rename / delete / upload / download)" -ForegroundColor Cyan
         Write-Host "   [C] Credentials manager  (saved logins for one or several PCs)" -ForegroundColor Cyan
         Write-Host "   [W] Add PCs to Wake on LAN  (MAC detected automatically)" -ForegroundColor Cyan
         Write-Host "   [8] How it works / setup guide" -ForegroundColor White
         Write-Host "   [O] Turn Orchestrator off  (to use this PC as an Agent)" -ForegroundColor DarkGray
-        Show-PageFooter "[1-8, I, T, F, E, C, W, O] Choose`n[B] Back"
+        Show-PageFooter "[1-8, I, T, F, G, E, C, W, O] Choose`n[B] Back"
         switch ((Read-Host).Trim().ToUpper()) {
             '1' {
                 $g = (Read-Host " Group (ENTER = none)").Trim()
@@ -4996,6 +5057,14 @@ function Show-FleetMenu {
                 if (@($script:AppsConfig).Count -eq 0) { Show-Message "The catalog is empty." "Warning"; Wait-KeyPress; break }
                 $ac = Read-FleetAuthChoice
                 [void](Invoke-FleetInventory -Computers $pcs -Auth $ac)
+                Wait-KeyPress
+            }
+            'G' {
+                $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { break }
+                $rp = @((Read-Host " Remote files / folders to get (full paths on the PCs, separated by ;)") -split ';' | ForEach-Object { $_.Trim().Trim('"') } | Where-Object { $_ }); if ($rp.Count -eq 0) { break }
+                $ld = (Read-Host " Local folder to save into (one sub folder per PC when several)").Trim(); if (-not $ld) { break }
+                $ac = Read-FleetAuthChoice
+                [void](Receive-FleetFiles -Computers $pcs -RemotePaths $rp -LocalDir $ld -Auth $ac)
                 Wait-KeyPress
             }
             'F' {
@@ -20016,7 +20085,7 @@ function Show-MainMenu {
 # Pure ASCII, PS 5.1 and 7+. Internal prefix: functions UI-*, variables $script:UI_*.
 # ============================================================================
 
-$script:UI_Version    = '1.16.0'
+$script:UI_Version    = '1.17.0'
 $script:UI_Sync       = $null       # synchronized hashtable shared with the listener runspace
 $script:UI_Job        = $null       # task running on the main thread
 $script:UI_JobActive  = $false      # prompts / screen clears / output are bridged to the browser
@@ -20855,6 +20924,19 @@ function UI-BuildOps {
         if (-not (Test-FleetDestPath "$dest\")) { throw 'Destination must be an absolute path on the remote PC (C:\Folder or \\server\share).' }
         Show-PageTitle ("SEND {0} ITEM(S) TO {1} PC(S)" -f $paths.Count, $pcs.Count)
         $rows = @(Send-FleetFiles -Computers $pcs -Paths $paths -Dest $dest -Auth (UI-Str $a.auth 60))
+        UI-Result @{ rows = @($rows | ForEach-Object { [ordered]@{ Computer = "$($_.Computer)"; Name = "$($_.Name)"; Result = (Get-ExitResult $_.Code); Code = "$($_.Code)"; Detail = "$($_.Detail)" } }) }
+    }
+    UI-Op 'fleet.get' $true $false 'Get files' {
+        param($a)
+        Assert-ItbOrchestrator
+        $pcs = @(ConvertTo-ComputerList (UI-Str $a.computers 4000)); if ($pcs.Count -eq 0) { throw 'No valid computer names.' }
+        $paths = @((UI-Str $a.paths 8000) -split "[`r`n;]+" | ForEach-Object { $_.Trim().Trim('"') } | Where-Object { $_ })
+        $dir = UI-Str $a.dir 500
+        if ($paths.Count -eq 0) { throw 'Give at least one remote file or folder path.' }
+        if (-not $dir) { throw 'Give the local destination folder.' }
+        foreach ($q in $paths) { if (-not (Test-FleetDestPath $q)) { throw "Remote path must be absolute (C:\Folder or \\server\share): $q" } }
+        Show-PageTitle ("GET {0} ITEM(S) FROM {1} PC(S)" -f $paths.Count, $pcs.Count)
+        $rows = @(Receive-FleetFiles -Computers $pcs -RemotePaths $paths -LocalDir $dir -Auth (UI-Str $a.auth 60))
         UI-Result @{ rows = @($rows | ForEach-Object { [ordered]@{ Computer = "$($_.Computer)"; Name = "$($_.Name)"; Result = (Get-ExitResult $_.Code); Code = "$($_.Code)"; Detail = "$($_.Detail)" } }) }
     }
     UI-Op 'fleet.power' $true $false 'Remote power' {
@@ -22779,7 +22861,7 @@ var ES = {
   'Prerequisite type': 'Tipo de prerrequisito', 'Prerequisite ID / URL': 'ID / URL del prerrequisito', 'Prerequisite parameters': 'Par\u00e1metros del prerrequisito', 'What the app does or what it is for': 'Qu\u00e9 hace la app o para qu\u00e9 sirve', 'Prerequisite SHA-256': 'SHA-256 del prerrequisito', 'optional - Download prerequisite only': 'opcional - solo prerrequisito Download', 'Installer SHA-256': 'SHA-256 del instalador', 'optional - the installer only runs if it matches': 'opcional - el instalador solo se ejecuta si coincide', 'Compute': 'Calcular', 'Uninstall match': 'Coincidencia para desinstalar', 'exact name in Apps and Features (* ? allowed) or MSI {ProductCode}': 'nombre exacto en Aplicaciones (* ? permitidos) o {ProductCode} MSI', 'On other PCs': 'En otros PCs', 'Inventory report': 'Informe de inventario', 'History': 'Historial', 'Inventory': 'Inventario', 'Filter (app, action, result, PC, date)': 'Filtrar (app, accion, resultado, PC, fecha)', 'Export CSV': 'Exportar CSV', 'Date': 'Fecha', 'Action': 'Acci\u00f3n', 'Result': 'Resultado', 'Source': 'Origen', 'Detail': 'Detalle', 'No entries yet.': 'A\u00fan no hay entradas.', 'Installs, uninstalls and updates are recorded here.': 'Aqu\u00ed se registran instalaciones, desinstalaciones y actualizaciones.', 'Exported': 'Exportado', 'Delete the whole history?': '\u00bfBorrar todo el historial?', 'Run inventory': 'Hacer inventario', 'Open HTML': 'Abrir HTML', 'Open CSV': 'Abrir CSV', 'Installed and available version of every catalog app.': 'Versi\u00f3n instalada y disponible de cada app del cat\u00e1logo.', 'The report is saved as CSV and HTML in the reports folder.': 'El informe se guarda en CSV y HTML en la carpeta reports.', 'with updates': 'con actualizaciones', 'Installed': 'Instalada', 'Version': 'Versi\u00f3n', 'update available': 'actualizaci\u00f3n disponible', 'Scheduled tasks': 'Tareas programadas', 'Windows Task Scheduler: runs ITToolBox hidden with -RunTask, as you, elevated, while you are logged on.': 'Programador de tareas de Windows: ejecuta ITToolBox oculto con -RunTask, como t\u00fa, elevado, mientras tengas la sesi\u00f3n iniciada.', 'Next run': 'Pr\u00f3xima', 'Last run': '\u00daltima', 'Run now': 'Ejecutar ahora', 'No ITToolBox tasks yet.': 'A\u00fan no hay tareas de ITToolBox.', 'New task': 'Nueva tarea', 'Task': 'Tarea', 'Frequency': 'Frecuencia', 'Daily': 'Diaria', 'Weekly': 'Semanal', 'Day (weekly)': 'D\u00eda (semanal)', 'Time': 'Hora', 'Monday': 'Lunes', 'Tuesday': 'Martes', 'Wednesday': 'Mi\u00e9rcoles', 'Thursday': 'Jueves', 'Friday': 'Viernes', 'Saturday': 'S\u00e1bado', 'Sunday': 'Domingo', 'Started in the background.': 'Iniciada en segundo plano.', 'Install on other PCs (WinRM):': 'Instalar en otros PCs (WinRM):', 'Uninstall on other PCs (WinRM):': 'Desinstalar en otros PCs (WinRM):', 'Computers': 'Equipos', 'Use other credentials (asked in the next step)': 'Usar otras credenciales (se piden en el siguiente paso)', 'Needs PowerShell remoting on the targets, an admin account there and winget for Winget / Store apps. Downloads run on each PC with the SHA-256 check.': 'Requiere PowerShell remoting en los destinos, una cuenta de administrador all\u00ed y winget para apps Winget / Store. Las descargas se ejecutan en cada PC con la comprobaci\u00f3n SHA-256.', 'Install on other PCs': 'Instalar en otros PCs', 'Uninstall on other PCs': 'Desinstalar en otros PCs', 'Update all apps (winget upgrade --all)': 'Actualizar todas las apps (winget upgrade --all)', 'Catalog sync from the default source (safe changes only, https)': 'Sincronizar el cat\u00e1logo desde el origen por defecto (solo cambios seguros, https)', 'Inventory report (CSV + HTML)': 'Informe de inventario (CSV + HTML)', 'latest release': '\u00faltima versi\u00f3n publicada', 'Check it against the vendor published hash if there is one.': 'Comprueba que coincide con el hash publicado por el fabricante, si lo hay.',
   'Always ask (UI / Verbose / AI / Agent)': 'Preguntar siempre (UI / Verbose / IA / Agente)', 'Agent Mode (receive orders)': 'Modo Agente (recibir \u00f3rdenes)',
    'Find the PCs that run ITToolBox and send them orders (WinRM).': 'Encuentra los PCs que ejecutan ITToolBox y env\u00eda-les \u00f3rdenes (WinRM).', 'Add PC': 'A\u00f1adir PC', 'Discover': 'Descubrir', 'answers': 'responde', 'manual': 'manual', 'not seen': 'no visto',
-  'WinRM off': 'WinRM apagado', 'Check every': 'Comprobar cada', 'How often the PCs are checked for the agent': 'Cada cu\u00e1nto se comprueba si los PCs tienen el agente', 'WoL only - no agent': 'Solo WoL - sin agente', 'No agent answered: only usable for Wake on LAN. It is checked again in the background.': 'Ning\u00fan agente respondi\u00f3: solo sirve para Wake on LAN. Se vuelve a comprobar en segundo plano.', 'Check apps': 'Comprobar apps', 'Check installed apps': 'Comprobar apps instaladas', 'Check': 'Comprobar', 'Apps to check (optional: IDs separated by spaces; empty = the whole catalog)': 'Apps a comprobar (opcional: IDs separados por espacios; vac\u00edo = todo el cat\u00e1logo)', 'Last seen': '\u00daltima vez', 'Install apps': 'Instalar apps', 'Uninstall apps': 'Desinstalar apps', 'Update all apps': 'Actualizar todas las apps', 'Test connection': 'Probar conexi\u00f3n', 'Remove from list': 'Quitar de la lista',
+  'WinRM off': 'WinRM apagado', 'Check every': 'Comprobar cada', 'Browse remote...': 'Examinar remoto...', 'Browse PC': 'Examinar PC', 'Choose a remote folder': 'Elegir una carpeta remota', 'Choose remote files / folders': 'Elegir archivos / carpetas remotos', 'New folder name': 'Nombre de la carpeta nueva', 'Create folder': 'Crear carpeta', 'Refreshes every': 'Se actualiza cada', 'Get files': 'Obtener archivos', 'Get': 'Obtener', 'Files / folders on the remote PCs (one path per line)': 'Archivos / carpetas en los PCs remotos (una ruta por l\u00ednea)', 'Copies over WinRM in 1 MB chunks, with overall and per-file progress. With several PCs, each one goes into its own sub folder. Existing files with the same name are overwritten.': 'Copia por WinRM en bloques de 1 MB, con progreso general y por archivo. Con varios PCs, cada uno va a su propia subcarpeta. Los archivos con el mismo nombre se sobrescriben.', 'How often the PCs are checked for the agent': 'Cada cu\u00e1nto se comprueba si los PCs tienen el agente', 'WoL only - no agent': 'Solo WoL - sin agente', 'No agent answered: only usable for Wake on LAN. It is checked again in the background.': 'Ning\u00fan agente respondi\u00f3: solo sirve para Wake on LAN. Se vuelve a comprobar en segundo plano.', 'Check apps': 'Comprobar apps', 'Check installed apps': 'Comprobar apps instaladas', 'Check': 'Comprobar', 'Apps to check (optional: IDs separated by spaces; empty = the whole catalog)': 'Apps a comprobar (opcional: IDs separados por espacios; vac\u00edo = todo el cat\u00e1logo)', 'Last seen': '\u00daltima vez', 'Install apps': 'Instalar apps', 'Uninstall apps': 'Desinstalar apps', 'Update all apps': 'Actualizar todas las apps', 'Test connection': 'Probar conexi\u00f3n', 'Remove from list': 'Quitar de la lista',
   'No PCs yet': 'A\u00fan no hay PCs', 'Run Discover (the PCs need agent mode ON) or add PCs by name / IP.': 'Pulsa Descubrir (los PCs necesitan el modo agente activado) o a\u00f1ade PCs por nombre / IP.', 'This PC: agent mode': 'Este PC: modo agente',
   'Prepare this PC so another ITToolBox can find it and send it orders. Needs Administrator.': 'Prepara este PC para que otro ITToolBox lo encuentre y le env\u00ede \u00f3rdenes. Requiere Administrador.', 'Startup task': 'Tarea de inicio', 'Firewall (discovery)': 'Firewall (descubrimiento)',
   'Answers discovery': 'Responde al descubrimiento', 'Allowed from': 'Permitido desde', 'Group': 'Grupo', 'Script copy': 'Copia del script', 'Prepare this PC': 'Preparar este PC', 'Turn off': 'Apagar', 'How it works': 'C\u00f3mo funciona',
@@ -24310,7 +24392,7 @@ PAGES.remote = {
       var allOn = pcs.length && pcs.every(function (p) { return S.sel.fleet[p.Name]; });
       var bulk = n ? '<div class="bulk"><b>' + n + ' ' + esc(t('selected')) + '</b><div class="sp"></div>' + btn(t('Install'), 'fleetDeploy', { kind: 'pri', ic: 'download', data: 'data-v="Install"' }) + btn(t('Uninstall'), 'fleetDeploy', { ic: 'trash', data: 'data-v="Uninstall"' }) +
         btn(t('Check apps'), 'fleetInventory', { ic: 'check' }) + btn(t('Update all apps'), 'fleetUpgrade', { ic: 'refresh' }) + btn(t('Wake'), 'fleetPower', { ic: 'play', data: 'data-act="Wake"' }) + btn(t('Restart'), 'fleetPower', { ic: 'refresh', data: 'data-act="Restart"' }) + btn(t('Shut down'), 'fleetPower', { ic: 'power', data: 'data-act="Shutdown"' }) + btn(t('Scheduled'), 'fleetPower', { ic: 'clock', data: 'data-act="Sched"' }) + btn(t('Cancel scheduled'), 'fleetPower', { ic: 'x', data: 'data-act="Cancel"' }) +
-        btn(t('Send files'), 'fleetSend', { ic: 'upload' }) + btn(t('Add to Wake on LAN'), 'fleetWol', { ic: 'plus' }) + btn(t('Test connection'), 'fleetTest', { ic: 'zap' }) + btn(t('Remove from list'), 'fleetForget', { kind: 'danger', ic: 'trash' }) + btn(t('Clear'), 'clearSel', { kind: 'ghost', data: 'data-k="fleet"' }) + '</div>' : '';
+        btn(t('Send files'), 'fleetSend', { ic: 'upload' }) + btn(t('Get files'), 'fleetGet', { ic: 'download' }) + btn(t('Add to Wake on LAN'), 'fleetWol', { ic: 'plus' }) + btn(t('Test connection'), 'fleetTest', { ic: 'zap' }) + btn(t('Remove from list'), 'fleetForget', { kind: 'danger', ic: 'trash' }) + btn(t('Clear'), 'clearSel', { kind: 'ghost', data: 'data-k="fleet"' }) + '</div>' : '';
       out += pcs.length ? '<div class="row mt" style="justify-content:space-between"><label class="row" style="cursor:pointer"><input type="checkbox" class="chk" id="fleetAll" ' + (allOn ? 'checked' : '') + '><span class="muted small">' + esc(t('Select all')) + '</span></label></div><div class="rb-pcs">' + cards + '</div>' + bulk :
         '<div class="mt">' + emptyBox('server', t('No PCs yet'), fl ? t('Run Discover (the PCs need agent mode ON) or add PCs by name / IP.') : t('Working...'), btn(t('Discover'), 'fleetDiscover', { kind: 'pri', ic: 'wifi' }) + btn(t('Add PC'), 'fleetAdd', { ic: 'plus' })) + '</div>';
     }
@@ -24369,7 +24451,7 @@ A.fleetSend = function () {
   var l = fleetTargets(); if (!l.length) { return; }
   formBox({ title: t('Send files'), ok: t('Send'), wide: true, body: '<label class="f">' + esc(t('Computers')) + '<textarea class="in mono" name="pcs" rows="2">' + esc(l.join(' ')) + '</textarea></label>' +
     '<label class="f mt">' + esc(t('Files / folders on this PC (one path per line)')) + '<textarea class="in mono" name="paths" rows="4" placeholder="C:\\Installers\\app.msi" autofocus></textarea></label>' + pkBtn('paths', 'files') +
-    '<label class="f mt">' + esc(t('Destination folder on the remote PCs')) + '<input class="in mono" name="dest" placeholder="C:\\Temp\\ITB"></label>' +
+    '<label class="f mt">' + esc(t('Destination folder on the remote PCs')) + '<input class="in mono" name="dest" placeholder="C:\\Temp\\ITB"></label>' + rkBtn('dest', 'folder') +
     '' + authSel() + '' +
     '<div class="note mt">' + esc(t('Copies over WinRM in 1 MB chunks, with overall and per-file progress. Existing files with the same name are overwritten.')) + '</div>',
     check: function (v) { if (!v.pcs.trim()) { return t('Computers') + ': ' + t('Required'); } if (!v.paths.trim()) { return t('Files / folders on this PC (one path per line)'); } return /^([A-Za-z]:\\|\\\\[^\\]+\\[^\\]+)/.test(v.dest.trim()) ? '' : t('Destination folder on the remote PCs') + ': C:\\Folder'; } }).then(function (v) {
@@ -24522,6 +24604,77 @@ A.pkBrowse = function (el) {
   pickLocal({ mode: m, title: m === 'folder' ? t('Choose a local folder') : t('Choose local files / folders'), start: m === 'folder' ? f.value.trim() : '' }).then(function (r) {
     if (!r || !r.length) { return; }
     if (m === 'folder') { f.value = r[0]; } else { f.value = (f.value.trim() ? f.value.trim() + '\n' : '') + r.join('\n'); }
+  });
+};
+/* ---- remote picker (Browse remote): folders of a remote PC, refreshed every N s (the Remote Box check speed) ---- */
+function pickRemote(o) {
+  var cur = o.start || '', out = null, folder = o.mode === 'folder', pc = o.pcs[0], timer = 0, ticked = {}, busyL = false;
+  return formBox({ title: o.title, wide: true, ok: folder ? t('Use this folder') : t('Add selected'),
+    body: (o.pcs.length > 1 ? '<label class="f">' + esc(t('Browse PC')) + '<select class="in" id="rkPc">' + o.pcs.map(function (n) { return '<option>' + esc(n) + '</option>'; }).join('') + '</select></label>' : '<div class="muted small">' + esc(o.pcs[0]) + '</div>') +
+      '<div class="rb-crumbs mono small mt" id="rkCr"></div><div class="rb-pick" id="rkList" style="max-height:320px;border:1px solid var(--line);border-radius:9px;margin-top:8px"></div>' +
+      '<input class="in mono mt" id="rkPath" placeholder="' + esc(t('Type a path and press Enter')) + '">' +
+      (cur !== undefined ? '<div class="row mt" style="gap:8px"><input class="in" id="rkNew" placeholder="' + esc(t('New folder name')) + '" style="flex:1"><button class="btn sm" type="button" id="rkMk">' + esc(t('Create folder')) + '</button></div>' : '') +
+      '<div class="muted small mt" id="rkSt"></div>',
+    onOpen: function (box) {
+      var list = $('#rkList', box), cr = $('#rkCr', box), pi = $('#rkPath', box), st = $('#rkSt', box), sel = $('#rkPc', box), parent = '';
+      function keep() { $$('input[data-p]', box).forEach(function (i) { if (i.checked) { ticked[i.getAttribute('data-p')] = 1; } else { delete ticked[i.getAttribute('data-p')]; } }); }
+      function load(p, quiet) {
+        if (busyL) { return; } busyL = true; if (!quiet) { st.textContent = t('Working...'); }
+        api('rfs.list', { pc: pc, path: p, auth: o.auth }).then(function (j) {
+          busyL = false;
+          if (!j.ok || (j.result && j.result.Ok === false)) { st.textContent = (j.error || (j.result && j.result.Detail) || t('Error')); return; }
+          keep(); var r = j.result; cur = r.Path || ''; parent = rfParent(cur); if (!pi.matches(':focus')) { pi.value = cur; } cr.textContent = cur || t('(drives)');
+          var h = cur ? '<div class="rb-opt" data-up="1" style="cursor:pointer"><span>..</span></div>' : '';
+          h += arr(r.Items).map(function (it) {
+            var full = cur ? rfJoin(cur, it.Name) : it.Name;
+            var cb = (folder || !cur) ? '' : '<input type="checkbox" class="chk" data-p="' + esc(full) + '"' + (ticked[full] ? ' checked' : '') + '>';
+            if (it.IsDir) { return '<div class="rb-opt">' + cb + '<a href="#" data-dir="' + esc(full) + '" class="rb-ent"><b>' + ico('layers') + ' ' + esc(it.Name) + '</b></a></div>'; }
+            return folder ? '' : '<label class="rb-opt">' + cb + '<span>' + esc(it.Name) + '</span><em>' + esc(rfSize(it.Size)) + '</em></label>';
+          }).join('');
+          list.innerHTML = h || '<div class="muted small" style="padding:10px">' + esc(t('Empty folder.')) + '</div>';
+          st.textContent = t('Refreshes every') + ' ' + (Number(S.fleet && S.fleet.interval) || 10) + ' s';
+        }, function () { busyL = false; });
+      }
+      box.addEventListener('click', function (e) {
+        var d = e.target.closest('[data-dir]'); if (d) { e.preventDefault(); keep(); load(d.getAttribute('data-dir')); return; }
+        if (e.target.closest('[data-up]')) { keep(); load(parent); return; }
+        if (e.target.closest('#rkMk')) {
+          var nm = $('#rkNew', box).value.trim(); if (!cur) { toast(t('Open a folder first.'), 'warn'); return; } if (!nm) { toast(t('New folder name'), 'warn'); return; }
+          api('rfs.act', { pc: pc, op: 'Mkdir', path: cur, arg: nm, auth: o.auth }).then(function (j) { if (!j.ok) { toast(j.error || t('Error'), 'err'); return; } $('#rkNew', box).value = ''; toast(t('Saved.'), 'ok'); busyL = false; load(cur); });
+        }
+      });
+      pi.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); keep(); load(pi.value.trim()); } });
+      if (sel) { sel.addEventListener('change', function () { pc = sel.value; ticked = {}; cur = ''; load(''); }); }
+      timer = setInterval(function () { if (!document.body.contains(box)) { clearInterval(timer); return; } if (!pi.matches(':focus') && !$('#rkNew', box).matches(':focus')) { load(cur, true); } }, Math.max(3, Number(S.fleet && S.fleet.interval) || 10) * 1000);
+      load(cur);
+    },
+    check: function (v, box) {
+      if (folder) { out = cur ? [cur] : []; return cur ? '' : t('Open a folder first.'); }
+      keep(); out = Object.keys(ticked); return out.length ? '' : t('Tick at least one file or folder.');
+    } }).then(function (v) { clearInterval(timer); return v ? out : null; });
+}
+function rkAuth() { var a = document.querySelector('[name="auth"]'); return a ? a.value : 'current'; }
+function rkPcs(name) { var f = document.querySelector('[name="' + name + '"]'); return f ? f.value.split(/[\s,;]+/).filter(Boolean) : []; }
+A.rkBrowse = function (el) {
+  var f = document.querySelector('[name="' + el.getAttribute('data-t') + '"]'), m = el.getAttribute('data-m'), pcs = rkPcs('pcs');
+  if (!f) { return; }
+  if (!pcs.length) { toast(t('Computers') + ': ' + t('Required'), 'warn'); return; }
+  var au = rkAuth(); if (au === 'ask') { toast(t("'Another user' is only available in the console explorer."), 'warn'); return; }
+  pickRemote({ pcs: pcs, auth: au, mode: m, title: m === 'folder' ? t('Choose a remote folder') : t('Choose remote files / folders'), start: m === 'folder' ? f.value.trim() : '' }).then(function (r) {
+    if (!r || !r.length) { return; }
+    if (m === 'folder') { f.value = r[0]; } else { f.value = (f.value.trim() ? f.value.trim() + '\n' : '') + r.join('\n'); }
+  });
+};
+function rkBtn(target, mode) { return btn(t('Browse remote...'), 'rkBrowse', { sm: true, ic: 'server', data: 'data-t="' + target + '" data-m="' + mode + '"' }); }
+A.fleetGet = function () {
+  var l = fleetTargets(); if (!l.length) { return; }
+  formBox({ title: t('Get files'), ok: t('Get'), wide: true, body: '<label class="f">' + esc(t('Computers')) + '<textarea class="in mono" name="pcs" rows="2">' + esc(l.join(' ')) + '</textarea></label>' +
+    '<label class="f mt">' + esc(t('Files / folders on the remote PCs (one path per line)')) + '<textarea class="in mono" name="paths" rows="4" placeholder="C:\\Logs\\app.log" autofocus></textarea></label>' + rkBtn('paths', 'files') +
+    '<label class="f mt">' + esc(t('Local folder to save into (on this PC)')) + '<input class="in mono" name="dir" placeholder="C:\\Downloads\\FromPCs"></label>' + pkBtn('dir', 'folder') +
+    '' + authSel() + '' +
+    '<div class="note mt">' + esc(t('Copies over WinRM in 1 MB chunks, with overall and per-file progress. With several PCs, each one goes into its own sub folder. Existing files with the same name are overwritten.')) + '</div>',
+    check: function (v) { if (!v.pcs.trim()) { return t('Computers') + ': ' + t('Required'); } if (!v.paths.trim()) { return t('Files / folders on the remote PCs (one path per line)'); } return v.dir.trim() ? '' : t('Local folder to save into (on this PC)'); } }).then(function (v) {
+    if (v) { job('fleet.get', { computers: v.pcs, paths: v.paths, dir: v.dir.trim(), auth: v.auth }, t('Get files'), { keepOpen: true }); }
   });
 };
 function pkBtn(target, mode) { return btn(t('Browse...'), 'pkBrowse', { sm: true, ic: 'plus', data: 'data-t="' + target + '" data-m="' + mode + '"' }); }

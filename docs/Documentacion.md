@@ -1,6 +1,6 @@
-# ITToolBox v4.25.0 - Documentacion de producto y manual de usuario
+# ITToolBox v4.26.0 - Documentacion de producto y manual de usuario
 
-> Version documentada: **4.25.0** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
+> Version documentada: **4.26.0** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
 
 ---
 
@@ -85,6 +85,7 @@ Dos papeles dentro del mismo script. Las ordenes viajan por **WinRM** (PowerShel
 - **Instalacion remota (4.18.0):** `[2]` Instalar en PCs combina **apps, packs y scripts** de la biblioteca (`Select-RemoteInstallItems`); en la web, dialogo *Instalar en PCs* con filtro y tres secciones. Los packs se expanden a sus apps (sin duplicados). Los scripts se ejecutan en cada PC con su propio PowerShell (5.1 o 7 segun el motor; los de enlace se descargan una vez aqui) y devuelven codigo de salida + ultima linea (`Invoke-RemoteScripts`). IA `deploy_apps` acepta `packs` y `scripts`.
 - **Energia (4.18.0):** `[5]` Energia / web (botones por PC y barra masiva) / IA `remote_power`: **Encender** (Wake on LAN con la MAC guardada), **Apagar**, **Reiniciar**, **Reinicio / apagado programado** (`30s`, `30m`, `2h`, `1d` o `HH:mm`; maximo 30 dias) y **Cancelar** el programado; mensaje al usuario y `Forzar` opcionales. Apagar / reiniciar / cancelar usan `shutdown.exe` por WinRM (`Invoke-FleetPower`, `Invoke-FleetJob`); queda en el historial por PC.
 - **Wake on LAN automatico (4.18.0):** el agente (4.18+) incluye en su respuesta `Mac` y `Bcast` de su NIC principal; el orquestador los guarda en `known.json`. `[W]` / *Anadir a Wake on LAN* / IA `pcs_to_wol` (`Add-FleetPcToWol`) crean el dispositivo WoL; si falta la MAC se obtiene por WinRM y, como ultimo recurso, de la cache ARP (`Resolve-FleetMac`). Tras *Descubrir* se ofrece anadir los PCs encontrados.
+- **Examinar remoto y Obtener archivos (4.26.0):** en *Enviar archivos* el boton **Examinar remoto...** abre un selector de carpetas del PC remoto (si hay varios PCs eliges cual), se actualiza cada N s (la velocidad de comprobacion de Remote Box) y permite **crear carpeta** y elegirla como destino. **Obtener archivos** (web: barra de PCs seleccionados; consola `[G]`; op `fleet.get`; `Receive-FleetFiles`) copia archivos y carpetas completas de uno o varios PCs a una carpeta local (una subcarpeta por PC si son varios), con *Examinar remoto...* para marcar origenes y *Examinar...* para el destino local; progreso general y por archivo, sin limite de tamano.
 - **Velocidad de comprobacion (4.25.0):** web *Comprobar cada* 5 / 10 / 20 s (defecto 10 s); consola `[T]` (3-600 s, ENTER = 10); IA `remote_check_interval` (cualquier valor 3-600 s). Se guarda en `fleet\settings.json` (`Get-FleetCheckSec` / `Set-FleetCheckSec`).
 - **PCs sin agente (4.24.0):** los PCs que llegan desde Wake on LAN o se agregan a mano y no tienen agente salen en **rojo** ("Solo WoL - sin agente"): solo sirven para encender. La web comprueba en segundo plano cada 10 s (configurable) con un sondeo unicast al PC (`Test-FleetAgents`) y lo pone en verde con la version del agente en cuanto responde; la consola comprueba una vez al abrir el menu.
 - **Comprobar apps instaladas (4.23.0):** `[I]` / web *Comprobar apps* (barra masiva) / IA `remote_inventory`: lectura sin cambios; compara el catalogo (todo o las apps elegidas) con lo instalado en los PCs (registro Uninstall + winget: ruta real en WindowsApps o, si falla bajo WinRM, una vez como SYSTEM con tarea programada temporal; `$script:RemoteInventorySb`), muestra instaladas / no instaladas con version por PC, deja historial por PC y un CSV en `reports`.
@@ -335,6 +336,7 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 
 | Version | Cambios principales |
 |---|---|
+| **4.26.0** | Selector de carpetas remotas (Examinar remoto..., refresco cada N s, crear carpeta) y *Obtener archivos* de PCs remotos (web, consola [G]; `Receive-FleetFiles`). |
 | **4.25.0** | Velocidad de la comprobacion de agentes en Remote: web 5 / 10 / 20 s (defecto 10 s), consola [T], IA `remote_check_interval` (3-600 s). |
 | **4.24.0** | Remote Box: PCs sin agente en rojo ("Solo WoL - sin agente") con comprobacion en segundo plano cada 60 s (`Test-FleetAgents`, op `fleet.agents`). |
 | **4.23.1** | Comprobacion remota: winget localizado en WindowsApps y, si falla, ejecutado como SYSTEM con tarea programada temporal. |
