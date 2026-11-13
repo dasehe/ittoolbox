@@ -4283,6 +4283,20 @@ function AI-BuildActionsExtra {
         $op = switch -regex ([string]$a.operation) { '^(?i)on|enable|activ' { 'on' } '^(?i)off|disable|desact' { 'off' } default { 'status' } }
         return @{ Ctx = @{ Op = $op }; Risk = $(if ($op -eq 'status') { 'safe' } else { 'confirm' }); Lines = @("ORCHESTRATOR $($op.ToUpper())") }
     }
+    AI-Def 'send_files' 'services' 'danger' 'Remote Box: copies files or folders from THIS PC to a folder on other PCs over WinRM (orchestrator only). Paths must exist on this PC; destination is an absolute path on the targets.' ([ordered]@{
+        paths = (AI-PA 'Full paths of files / folders on this PC'); destination = (AI-PS 'Absolute destination folder on the remote PCs, e.g. C:\\Temp\\ITB'); computers = (AI-PS 'Computer names, separated by commas or spaces'); other_credentials = (AI-PB 'true to ask for another user / password')
+    }) @('paths', 'destination', 'computers') {
+        param($a, $ctx)
+        Assert-ItbOrchestrator
+        $rows = @(Send-FleetFiles -Computers $ctx.Pcs -Paths $ctx.Paths -Dest $ctx.Dest -AskCredential:([bool]$a.other_credentials))
+        return "REAL result per PC (do not invent causes):`n" + ((@($rows | ForEach-Object { "$($_.Computer) | $(Get-ExitResult $_.Code) $($_.Detail)" })) -join "`n")
+    } {
+        param($a)
+        $pcs = @(ConvertTo-ComputerList ([string]$a.computers)); if ($pcs.Count -eq 0) { return @{ Error = 'No valid computer names.' } }
+        $paths = @($a.paths | Where-Object { $_ }); if ($paths.Count -eq 0) { return @{ Error = 'Give the file paths.' } }
+        if (-not (Test-FleetDestPath ("$($a.destination)".Trim().TrimEnd('\') + '\'))) { return @{ Error = 'Destination must be an absolute path (C:\\Folder or \\\\server\\share).' } }
+        return @{ Ctx = @{ Pcs = $pcs; Paths = $paths; Dest = "$($a.destination)".Trim() }; Risk = 'danger'; Lines = @("SEND FILES to $($pcs.Count) PC(s): $($pcs -join ', ')", "   -> $($a.destination)") + @($paths | ForEach-Object { "   $_" }) }
+    }
     AI-Def 'pcs_to_wol' 'services' 'confirm' 'Adds known Remote Box PCs to Wake on LAN; the MAC / broadcast are obtained automatically (from discovery, WinRM or the ARP cache).' ([ordered]@{
         computers = (AI-PS 'Known PC names, separated by commas or spaces')
     }) @('computers') {
@@ -5198,7 +5212,7 @@ function AI-SelectTools([string]$UserText) {
         @{ re = 'actualiz|upgrade|update|forzad|force'; add = @('pending_upgrades', 'upgrade_all', 'upgrade_apps') },
         @{ re = 'instal|descarg|pon(er|me)|quiero|necesito|winget|busca|desinstal|quita|elimin|borra|remove|uninstall|install|download|need|want|search|find|delete|get'; add = @('install_apps', 'uninstall_apps', 'install_category', 'search_winget', 'pending_upgrades', 'upgrade_all', 'upgrade_apps', 'add_app', 'run_script_source') },
         @{ re = 'pack|lista|grupo|conjunto'; add = @('install_pack', 'uninstall_pack', 'create_pack', 'add_to_pack', 'remove_from_pack', 'delete_pack', 'rename_pack', 'export_data', 'import_data') },
-        @{ re = 'histor|registro|log\b|inventar|inventory|versi[oo]n|programad|schedul|tarea|task|remot|otros (pc|equipos)|other pcs|equipos|winrm|deploy|desplieg|nocturn|nightly|agente|agent|orquest|descubr|discover|fleet|flota|apag|reinici|shutdown|restart|reboot|wake|encend|enciende|remote box'; add = @('show_history', 'inventory_report', 'list_scheduled_tasks', 'schedule_task', 'delete_scheduled_task', 'deploy_apps', 'discover_pcs', 'agent_mode', 'remote_power', 'orchestrator_mode', 'pcs_to_wol') },
+        @{ re = 'histor|registro|log\b|inventar|inventory|versi[oo]n|programad|schedul|tarea|task|remot|otros (pc|equipos)|other pcs|equipos|winrm|deploy|desplieg|nocturn|nightly|agente|agent|orquest|descubr|discover|fleet|flota|apag|reinici|envia.*archiv|send.*file|copia.*archiv|shutdown|restart|reboot|wake|encend|enciende|remote box'; add = @('show_history', 'inventory_report', 'list_scheduled_tasks', 'schedule_task', 'delete_scheduled_task', 'deploy_apps', 'discover_pcs', 'agent_mode', 'remote_power', 'orchestrator_mode', 'pcs_to_wol', 'send_files') },
         @{ re = 'cat[a]?logo|categor|a[nn]ad|agreg|edit|cambi|modific|renombr|mueve|mover|borra|elimin|url|exe|msi|requisito|prerequisito|argumento|par[a]?metro|depend|reset|vaciar|catalog|add|change|modify|rename|move|delete|requirement|prereq|argument|param|empty'; add = @('add_app', 'search_winget', 'edit_app', 'delete_apps', 'move_apps', 'rename_category', 'delete_category', 'reset_database') },
         @{ re = 'export|import|json|copia|backup|sincron|sync|base de datos|archivo|fichero|espejo|fusion|merge|database|file|mirror'; add = @('export_data', 'import_data', 'sync_catalog', 'get_sync_settings', 'set_sync_settings') },
         @{ re = 'wol|wake|enciende|despierta|arranca|lan|mac|dispositivo|device|turn on|power on'; add = @('list_wol', 'wake_devices', 'add_wol_device', 'edit_wol_device', 'delete_wol_devices', 'edit_wol_pack', 'export_data', 'import_data') },

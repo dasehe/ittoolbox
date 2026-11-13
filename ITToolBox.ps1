@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.18.0
+    ITToolBox v4.19.0
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -62,6 +62,10 @@
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
 
+    CHANGELOG v4.19.0:
+      NEW   REMOTE BOX: SEND FILES. Copies files / folders from the orchestrator to a folder on the
+            remote PCs over WinRM (Copy-Item -ToSession, creates the folder, overwrites, max 2 GB).
+            Console [F], Web UI "Send files" (bulk bar), AI send_files; per-PC result in the history.
     CHANGELOG v4.18.0:
       CHG   REMOTE BOX: "Remote PCs" is now Remote Box (Tools). ROLE: a PC is either ORCHESTRATOR or
             AGENT, never both (fleet\role.json). Enabling one locks the other (menu, Web UI, start
@@ -563,7 +567,7 @@ try {
 try { $Host.UI.RawUI.BackgroundColor = "Black" } catch {}
 Clear-Host
 
-$SCRIPT_VERSION    = "4.18.0"
+$SCRIPT_VERSION    = "4.19.0"
 $script:CliArgs    = @($args)                # command line (-UI -Port N -Lan -NoBrowser -UISelfTest), read by Module 16
 $ScriptPath        = $PSCommandPath          # Path to this script (for self-modification)
 $script:AppsConfig = @()                     # App database (in memory)
@@ -4226,6 +4230,43 @@ function Select-RemoteInstallItems {
     } while ($true)
 }
 
+# Copies local files / folders to a folder on remote PCs over a WinRM session (Copy-Item -ToSession).
+# Returns rows { Computer; Name; ID; Code; Detail } (Code 0 = OK). Destination must be an absolute path on the target.
+function Test-FleetDestPath { param([string]$Path) return [bool]("$Path".Trim() -match '^([A-Za-z]:\\|\\\\[^\\]+\\[^\\]+)[^<>"|?*]*$') }
+function Send-FleetFiles {
+    param([string[]]$Computers, [string[]]$Paths, [string]$Dest, [pscredential]$Credential, [switch]$AskCredential)
+    $pcs = @($Computers | Where-Object { $_ }); $src = @(); $dst = "$Dest".Trim().TrimEnd('\')
+    if ($pcs.Count -eq 0) { Show-Message "No computers selected." "Warning"; return @() }
+    if (-not (Test-FleetDestPath "$dst\")) { Show-Message "Destination must be an absolute path on the remote PC (C:\Folder or \\server\share)." "Error"; return @() }
+    foreach ($x in @($Paths | Where-Object { $_ })) {
+        $q = "$x".Trim().Trim('"')
+        if (Test-Path -LiteralPath $q) { $src += (Resolve-Path -LiteralPath $q).ProviderPath } else { Show-Message "Not found here (skipped): $q" "Warning" }
+    }
+    if ($src.Count -eq 0) { Show-Message "No valid files or folders to send." "Warning"; return @() }
+    $bytes = 0; foreach ($f in $src) { $it = Get-Item -LiteralPath $f; if ($it.PSIsContainer) { $bytes += [int64](Get-ChildItem -LiteralPath $f -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum } else { $bytes += $it.Length } }
+    if ($bytes -gt 2GB) { Show-Message ("Too large ({0:N0} MB). Maximum 2 GB per send." -f ($bytes / 1MB)) "Error"; return @() }
+    if ($AskCredential -and -not $Credential) { $Credential = Read-FleetCredential }
+    Initialize-FleetClient -Targets $pcs
+    $rows = @(); $i = 0; $lab = ("{0} item(s) -> {1}" -f $src.Count, $dst)
+    foreach ($pc in $pcs) {
+        $i++; Show-Progress -Activity "Sending files" -Status ("{0}/{1}: {2}" -f $i, $pcs.Count, $pc) -Percent ([int](($i - 1) * 100 / $pcs.Count)) -Id 6
+        $sess = $null
+        try {
+            $sa = @{ ComputerName = $pc; ErrorAction = 'Stop' }; if ($Credential) { $sa.Credential = $Credential }
+            $sess = New-PSSession @sa
+            Invoke-Command -Session $sess -ScriptBlock { param($d) if (-not (Test-Path -LiteralPath $d)) { [void](New-Item -ItemType Directory -Path $d -Force) } } -ArgumentList $dst -ErrorAction Stop
+            foreach ($f in $src) { Copy-Item -LiteralPath $f -Destination $dst -ToSession $sess -Recurse -Force -ErrorAction Stop }
+            $rows += [pscustomobject]@{ Computer = $pc; Name = $lab; ID = 'copy'; Code = 0; Detail = ("{0:N1} MB sent" -f ($bytes / 1MB)) }
+        } catch {
+            $em = "$($_.Exception.Message)".Split("`n")[0]; $hint = Get-WinrmHint $em
+            $rows += [pscustomobject]@{ Computer = $pc; Name = $lab; ID = 'copy'; Code = $null; Detail = $(if ($hint) { "$em -> $hint" } else { $em }) }
+        } finally { if ($sess) { Remove-PSSession $sess -ErrorAction SilentlyContinue } }
+    }
+    Complete-Progress -Id 6
+    Write-FleetRows -Rows $rows -Action 'Remote send files'
+    return @($rows)
+}
+
 function Show-RemoteInstallMenu {
     $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { return }
     $sel = Select-RemoteInstallItems; if (-not $sel) { return }
@@ -4308,10 +4349,11 @@ function Show-FleetMenu {
         Write-Host "   [5] Power: wake, shut down, restart, scheduled restart" -ForegroundColor Yellow
         Write-Host "   [6] Test connection (WinRM) to PCs" -ForegroundColor Yellow
         Write-Host "   [7] Add / remove PCs in the list" -ForegroundColor Yellow
+        Write-Host "   [F] Send files / folders to PCs" -ForegroundColor Cyan
         Write-Host "   [W] Add PCs to Wake on LAN  (MAC detected automatically)" -ForegroundColor Cyan
         Write-Host "   [8] How it works / setup guide" -ForegroundColor White
         Write-Host "   [O] Turn Orchestrator off  (to use this PC as an Agent)" -ForegroundColor DarkGray
-        Show-PageFooter "[1-8, W, O] Choose`n[B] Back"
+        Show-PageFooter "[1-8, F, W, O] Choose`n[B] Back"
         switch ((Read-Host).Trim().ToUpper()) {
             '1' {
                 $g = (Read-Host " Group (ENTER = none)").Trim()
@@ -4359,6 +4401,15 @@ function Show-FleetMenu {
                         if ($x.StartsWith('-')) { Remove-FleetPc -Names @($x.Substring(1)) } else { try { Add-FleetPc $x } catch { Write-Host "  $($_.Exception.Message)" -ForegroundColor Red } }
                     }
                 }
+            }
+            'F' {
+                $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { break }
+                $fp = @((Read-Host " Files / folders to send (full paths, separated by ;)") -split ';' | ForEach-Object { $_.Trim().Trim('"') } | Where-Object { $_ }); if ($fp.Count -eq 0) { break }
+                $dd = (Read-Host " Destination folder on the remote PCs (e.g. C:\Temp\ITB)").Trim(); if (-not $dd) { break }
+                $ac = ((Read-Host " Use other credentials? (Y/N)").Trim().ToUpper() -in @('Y', 'S'))
+                if ((Read-Host (" Send {0} item(s) to {1} PC(s). Type YES to continue" -f $fp.Count, $pcs.Count)).Trim().ToUpper() -ne 'YES') { break }
+                [void](Send-FleetFiles -Computers $pcs -Paths $fp -Dest $dd -AskCredential:$ac)
+                Wait-KeyPress
             }
             'W' {
                 $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { break }
@@ -16384,6 +16435,20 @@ function AI-BuildActionsExtra {
         $op = switch -regex ([string]$a.operation) { '^(?i)on|enable|activ' { 'on' } '^(?i)off|disable|desact' { 'off' } default { 'status' } }
         return @{ Ctx = @{ Op = $op }; Risk = $(if ($op -eq 'status') { 'safe' } else { 'confirm' }); Lines = @("ORCHESTRATOR $($op.ToUpper())") }
     }
+    AI-Def 'send_files' 'services' 'danger' 'Remote Box: copies files or folders from THIS PC to a folder on other PCs over WinRM (orchestrator only). Paths must exist on this PC; destination is an absolute path on the targets.' ([ordered]@{
+        paths = (AI-PA 'Full paths of files / folders on this PC'); destination = (AI-PS 'Absolute destination folder on the remote PCs, e.g. C:\\Temp\\ITB'); computers = (AI-PS 'Computer names, separated by commas or spaces'); other_credentials = (AI-PB 'true to ask for another user / password')
+    }) @('paths', 'destination', 'computers') {
+        param($a, $ctx)
+        Assert-ItbOrchestrator
+        $rows = @(Send-FleetFiles -Computers $ctx.Pcs -Paths $ctx.Paths -Dest $ctx.Dest -AskCredential:([bool]$a.other_credentials))
+        return "REAL result per PC (do not invent causes):`n" + ((@($rows | ForEach-Object { "$($_.Computer) | $(Get-ExitResult $_.Code) $($_.Detail)" })) -join "`n")
+    } {
+        param($a)
+        $pcs = @(ConvertTo-ComputerList ([string]$a.computers)); if ($pcs.Count -eq 0) { return @{ Error = 'No valid computer names.' } }
+        $paths = @($a.paths | Where-Object { $_ }); if ($paths.Count -eq 0) { return @{ Error = 'Give the file paths.' } }
+        if (-not (Test-FleetDestPath ("$($a.destination)".Trim().TrimEnd('\') + '\'))) { return @{ Error = 'Destination must be an absolute path (C:\\Folder or \\\\server\\share).' } }
+        return @{ Ctx = @{ Pcs = $pcs; Paths = $paths; Dest = "$($a.destination)".Trim() }; Risk = 'danger'; Lines = @("SEND FILES to $($pcs.Count) PC(s): $($pcs -join ', ')", "   -> $($a.destination)") + @($paths | ForEach-Object { "   $_" }) }
+    }
     AI-Def 'pcs_to_wol' 'services' 'confirm' 'Adds known Remote Box PCs to Wake on LAN; the MAC / broadcast are obtained automatically (from discovery, WinRM or the ARP cache).' ([ordered]@{
         computers = (AI-PS 'Known PC names, separated by commas or spaces')
     }) @('computers') {
@@ -17299,7 +17364,7 @@ function AI-SelectTools([string]$UserText) {
         @{ re = 'actualiz|upgrade|update|forzad|force'; add = @('pending_upgrades', 'upgrade_all', 'upgrade_apps') },
         @{ re = 'instal|descarg|pon(er|me)|quiero|necesito|winget|busca|desinstal|quita|elimin|borra|remove|uninstall|install|download|need|want|search|find|delete|get'; add = @('install_apps', 'uninstall_apps', 'install_category', 'search_winget', 'pending_upgrades', 'upgrade_all', 'upgrade_apps', 'add_app', 'run_script_source') },
         @{ re = 'pack|lista|grupo|conjunto'; add = @('install_pack', 'uninstall_pack', 'create_pack', 'add_to_pack', 'remove_from_pack', 'delete_pack', 'rename_pack', 'export_data', 'import_data') },
-        @{ re = 'histor|registro|log\b|inventar|inventory|versi[oo]n|programad|schedul|tarea|task|remot|otros (pc|equipos)|other pcs|equipos|winrm|deploy|desplieg|nocturn|nightly|agente|agent|orquest|descubr|discover|fleet|flota|apag|reinici|shutdown|restart|reboot|wake|encend|enciende|remote box'; add = @('show_history', 'inventory_report', 'list_scheduled_tasks', 'schedule_task', 'delete_scheduled_task', 'deploy_apps', 'discover_pcs', 'agent_mode', 'remote_power', 'orchestrator_mode', 'pcs_to_wol') },
+        @{ re = 'histor|registro|log\b|inventar|inventory|versi[oo]n|programad|schedul|tarea|task|remot|otros (pc|equipos)|other pcs|equipos|winrm|deploy|desplieg|nocturn|nightly|agente|agent|orquest|descubr|discover|fleet|flota|apag|reinici|envia.*archiv|send.*file|copia.*archiv|shutdown|restart|reboot|wake|encend|enciende|remote box'; add = @('show_history', 'inventory_report', 'list_scheduled_tasks', 'schedule_task', 'delete_scheduled_task', 'deploy_apps', 'discover_pcs', 'agent_mode', 'remote_power', 'orchestrator_mode', 'pcs_to_wol', 'send_files') },
         @{ re = 'cat[a]?logo|categor|a[nn]ad|agreg|edit|cambi|modific|renombr|mueve|mover|borra|elimin|url|exe|msi|requisito|prerequisito|argumento|par[a]?metro|depend|reset|vaciar|catalog|add|change|modify|rename|move|delete|requirement|prereq|argument|param|empty'; add = @('add_app', 'search_winget', 'edit_app', 'delete_apps', 'move_apps', 'rename_category', 'delete_category', 'reset_database') },
         @{ re = 'export|import|json|copia|backup|sincron|sync|base de datos|archivo|fichero|espejo|fusion|merge|database|file|mirror'; add = @('export_data', 'import_data', 'sync_catalog', 'get_sync_settings', 'set_sync_settings') },
         @{ re = 'wol|wake|enciende|despierta|arranca|lan|mac|dispositivo|device|turn on|power on'; add = @('list_wol', 'wake_devices', 'add_wol_device', 'edit_wol_device', 'delete_wol_devices', 'edit_wol_pack', 'export_data', 'import_data') },
@@ -19297,7 +19362,7 @@ function Show-MainMenu {
 # Pure ASCII, PS 5.1 and 7+. Internal prefix: functions UI-*, variables $script:UI_*.
 # ============================================================================
 
-$script:UI_Version    = '1.10.0'
+$script:UI_Version    = '1.11.0'
 $script:UI_Sync       = $null       # synchronized hashtable shared with the listener runspace
 $script:UI_Job        = $null       # task running on the main thread
 $script:UI_JobActive  = $false      # prompts / screen clears / output are bridged to the browser
@@ -20063,6 +20128,18 @@ function UI-BuildOps {
         $rows = @(Invoke-FleetWake -Names @(UI-Arr $a.names))
         if ($rows.Count -eq 0) { throw 'No PC selected.' }
         UI-Result @{ rows = @($rows | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; Mac = "$($_.Mac)"; Ok = ($_.Sent -gt 0); Detail = "$($_.Detail)" } }) }
+    }
+    UI-Op 'fleet.send' $true $false 'Send files' {
+        param($a)
+        Assert-ItbOrchestrator
+        $pcs = @(ConvertTo-ComputerList (UI-Str $a.computers 4000)); if ($pcs.Count -eq 0) { throw 'No valid computer names.' }
+        $paths = @((UI-Str $a.paths 8000) -split "[`r`n;]+" | ForEach-Object { $_.Trim().Trim('"') } | Where-Object { $_ })
+        $dest = UI-Str $a.dest 260
+        if ($paths.Count -eq 0) { throw 'Give at least one file or folder path (on this PC).' }
+        if (-not (Test-FleetDestPath "$dest\")) { throw 'Destination must be an absolute path on the remote PC (C:\Folder or \\server\share).' }
+        Show-PageTitle ("SEND {0} ITEM(S) TO {1} PC(S)" -f $paths.Count, $pcs.Count)
+        $rows = @(Send-FleetFiles -Computers $pcs -Paths $paths -Dest $dest -AskCredential:([bool]$a.altcred))
+        UI-Result @{ rows = @($rows | ForEach-Object { [ordered]@{ Computer = "$($_.Computer)"; Name = "$($_.Name)"; Result = (Get-ExitResult $_.Code); Code = "$($_.Code)"; Detail = "$($_.Detail)" } }) }
     }
     UI-Op 'fleet.power' $true $false 'Remote power' {
         param($a)
@@ -21847,6 +21924,10 @@ function debounce(fn, ms) { var t; return function () { var a = arguments, th = 
 
 /* ---------------------------------------------------------------- i18n --- */
 var ES = {
+  'Send files': 'Enviar archivos',
+  'Files / folders on this PC (one path per line)': 'Archivos / carpetas de este PC (una ruta por l\u00ednea)',
+  'Destination folder on the remote PCs': 'Carpeta de destino en los PCs remotos',
+  'Copies over WinRM (max 2 GB). Existing files with the same name are overwritten.': 'Copia por WinRM (m\u00e1x. 2 GB). Los archivos con el mismo nombre se sobrescriben.',
   'Remote Box': 'Remote Box',
   'Control other PCs from here (Orchestrator) or let this PC be controlled (Agent).': 'Controla otros PCs desde aqu\u00ed (Orquestador) o deja que este PC sea controlado (Agente).',
   'Orchestrator': 'Orquestador',
@@ -23443,7 +23524,7 @@ PAGES.remote = {
       var allOn = pcs.length && pcs.every(function (p) { return S.sel.fleet[p.Name]; });
       var bulk = n ? '<div class="bulk"><b>' + n + ' ' + esc(t('selected')) + '</b><div class="sp"></div>' + btn(t('Install'), 'fleetDeploy', { kind: 'pri', ic: 'download', data: 'data-v="Install"' }) + btn(t('Uninstall'), 'fleetDeploy', { ic: 'trash', data: 'data-v="Uninstall"' }) +
         btn(t('Update all apps'), 'fleetUpgrade', { ic: 'refresh' }) + btn(t('Wake'), 'fleetPower', { ic: 'play', data: 'data-act="Wake"' }) + btn(t('Restart'), 'fleetPower', { ic: 'refresh', data: 'data-act="Restart"' }) + btn(t('Shut down'), 'fleetPower', { ic: 'power', data: 'data-act="Shutdown"' }) + btn(t('Scheduled'), 'fleetPower', { ic: 'clock', data: 'data-act="Sched"' }) + btn(t('Cancel scheduled'), 'fleetPower', { ic: 'x', data: 'data-act="Cancel"' }) +
-        btn(t('Add to Wake on LAN'), 'fleetWol', { ic: 'plus' }) + btn(t('Test connection'), 'fleetTest', { ic: 'zap' }) + btn(t('Remove from list'), 'fleetForget', { kind: 'danger', ic: 'trash' }) + btn(t('Clear'), 'clearSel', { kind: 'ghost', data: 'data-k="fleet"' }) + '</div>' : '';
+        btn(t('Send files'), 'fleetSend', { ic: 'upload' }) + btn(t('Add to Wake on LAN'), 'fleetWol', { ic: 'plus' }) + btn(t('Test connection'), 'fleetTest', { ic: 'zap' }) + btn(t('Remove from list'), 'fleetForget', { kind: 'danger', ic: 'trash' }) + btn(t('Clear'), 'clearSel', { kind: 'ghost', data: 'data-k="fleet"' }) + '</div>' : '';
       out += pcs.length ? '<div class="row mt" style="justify-content:space-between"><label class="row" style="cursor:pointer"><input type="checkbox" class="chk" id="fleetAll" ' + (allOn ? 'checked' : '') + '><span class="muted small">' + esc(t('Select all')) + '</span></label></div><div class="rb-pcs">' + cards + '</div>' + bulk :
         '<div class="mt">' + emptyBox('server', t('No PCs yet'), fl ? t('Run Discover (the PCs need agent mode ON) or add PCs by name / IP.') : t('Working...'), btn(t('Discover'), 'fleetDiscover', { kind: 'pri', ic: 'wifi' }) + btn(t('Add PC'), 'fleetAdd', { ic: 'plus' })) + '</div>';
     }
@@ -23484,6 +23565,17 @@ A.fleetForget = function () {
   confirmBox(t('Remove from list'), '<p>' + esc(l.join(', ')) + '</p>', { danger: true, ok: t('Remove from list') }).then(function (ok) { if (ok) { quick('fleet.forget', { names: l }, t('Deleted.')).then(function () { S.sel.fleet = {}; A.fleetLoad(); }); } });
 };
 A.fleetTest = function () { var l = fleetTargets(); if (l.length) { job('fleet.test', { names: l }, t('Test connection'), { keepOpen: true }); } };
+A.fleetSend = function () {
+  var l = fleetTargets(); if (!l.length) { return; }
+  formBox({ title: t('Send files'), ok: t('Send'), wide: true, body: '<label class="f">' + esc(t('Computers')) + '<textarea class="in mono" name="pcs" rows="2">' + esc(l.join(' ')) + '</textarea></label>' +
+    '<label class="f mt">' + esc(t('Files / folders on this PC (one path per line)')) + '<textarea class="in mono" name="paths" rows="4" placeholder="C:\\Installers\\app.msi" autofocus></textarea></label>' +
+    '<label class="f mt">' + esc(t('Destination folder on the remote PCs')) + '<input class="in mono" name="dest" placeholder="C:\\Temp\\ITB"></label>' +
+    '<label class="row mt" style="cursor:pointer"><input type="checkbox" class="chk" name="alt"><span>' + esc(t('Use other credentials (asked in the next step)')) + '</span></label>' +
+    '<div class="note mt">' + esc(t('Copies over WinRM (max 2 GB). Existing files with the same name are overwritten.')) + '</div>',
+    check: function (v) { if (!v.pcs.trim()) { return t('Computers') + ': ' + t('Required'); } if (!v.paths.trim()) { return t('Files / folders on this PC (one path per line)'); } return /^([A-Za-z]:\\|\\\\[^\\]+\\[^\\]+)/.test(v.dest.trim()) ? '' : t('Destination folder on the remote PCs') + ': C:\\Folder'; } }).then(function (v) {
+    if (v) { job('fleet.send', { computers: v.pcs, paths: v.paths, dest: v.dest.trim(), altcred: !!v.alt }, t('Send files'), { keepOpen: true }); }
+  });
+};
 A.fleetWol = function () {
   var l = selKeys('fleet'); if (!l.length) { return; }
   quick('fleet.wol', { names: l }).then(function (x) { if (x) { rowsBox(t('Add to Wake on LAN'), x.rows, [['Name', 'PC'], ['Ok', 'Result'], ['Detail', 'Detail']]); A.fleetLoad(); } });

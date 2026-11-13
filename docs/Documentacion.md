@@ -1,6 +1,6 @@
-# ITToolBox v4.18.0 - Documentacion de producto y manual de usuario
+# ITToolBox v4.19.0 - Documentacion de producto y manual de usuario
 
-> Version documentada: **4.18.0** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
+> Version documentada: **4.19.0** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
 
 ---
 
@@ -85,6 +85,7 @@ Dos papeles dentro del mismo script. Las ordenes viajan por **WinRM** (PowerShel
 - **Instalacion remota (4.18.0):** `[2]` Instalar en PCs combina **apps, packs y scripts** de la biblioteca (`Select-RemoteInstallItems`); en la web, dialogo *Instalar en PCs* con filtro y tres secciones. Los packs se expanden a sus apps (sin duplicados). Los scripts se ejecutan en cada PC con su propio PowerShell (5.1 o 7 segun el motor; los de enlace se descargan una vez aqui) y devuelven codigo de salida + ultima linea (`Invoke-RemoteScripts`). IA `deploy_apps` acepta `packs` y `scripts`.
 - **Energia (4.18.0):** `[5]` Energia / web (botones por PC y barra masiva) / IA `remote_power`: **Encender** (Wake on LAN con la MAC guardada), **Apagar**, **Reiniciar**, **Reinicio / apagado programado** (`30s`, `30m`, `2h`, `1d` o `HH:mm`; maximo 30 dias) y **Cancelar** el programado; mensaje al usuario y `Forzar` opcionales. Apagar / reiniciar / cancelar usan `shutdown.exe` por WinRM (`Invoke-FleetPower`, `Invoke-FleetJob`); queda en el historial por PC.
 - **Wake on LAN automatico (4.18.0):** el agente (4.18+) incluye en su respuesta `Mac` y `Bcast` de su NIC principal; el orquestador los guarda en `known.json`. `[W]` / *Anadir a Wake on LAN* / IA `pcs_to_wol` (`Add-FleetPcToWol`) crean el dispositivo WoL; si falta la MAC se obtiene por WinRM y, como ultimo recurso, de la cache ARP (`Resolve-FleetMac`). Tras *Descubrir* se ofrece anadir los PCs encontrados.
+- **Enviar archivos (4.19.0):** `[F]` / web *Enviar archivos* (barra masiva) / IA `send_files`: copia archivos o carpetas de este PC (rutas locales) a una carpeta absoluta de los PCs remotos por una sesion WinRM (`Send-FleetFiles`: crea la carpeta, sobrescribe, maximo 2 GB). Resultado por PC en el historial.
 - **Ayuda WinRM**: el cliente arranca el servicio WinRM y, fuera de dominio, ofrece anadir los destinos a *TrustedHosts*; un fallo explica la causa probable (acceso denegado, nombre, firewall / agente apagado). Guia integrada: `[R]` > `[8]` y tarjeta *Como funciona* de la web.
 - **Modo de inicio "Modo Agente" (4.17.0):** opcion `[4]` de la pantalla de inicio (o *Ajustes > Modo de inicio*, tambien en los ajustes de la web). Activa directamente el modo agente (reutiliza el ambito / grupo guardados; fuera de dominio permite administradores locales remotos, y *Apagar* lo revierte) y muestra el estado: `LISTO` = este PC puede ser descubierto y controlado desde el orquestador. `[R]` refrescar, `[O]` apagar, `[M]` menu principal, `[Q]` salir (el agente sigue en segundo plano).
 
@@ -326,7 +327,8 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 
 | Version | Cambios principales |
 |---|---|
-| **4.18.0** | **Remote Box**: renombrado y en Tools; rol Orquestador / Agente excluyentes; instalacion remota de apps, packs y scripts; energia (encender por WoL, apagar, reiniciar, programado, cancelar); alta automatica en Wake on LAN (MAC por beacon / WinRM / ARP); pagina web redisenada; IA `remote_power`, `orchestrator_mode`, `pcs_to_wol`. |
+| **4.19.0** | **Enviar archivos** a PCs remotos desde el orquestador (consola `[F]`, web, IA `send_files`). |
+| 4.18.0 | **Remote Box**: renombrado y en Tools; rol Orquestador / Agente excluyentes; instalacion remota de apps, packs y scripts; energia (encender por WoL, apagar, reiniciar, programado, cancelar); alta automatica en Wake on LAN (MAC por beacon / WinRM / ARP); pagina web redisenada; IA `remote_power`, `orchestrator_mode`, `pcs_to_wol`. |
 | 4.17.0 | Modo de inicio **Modo Agente**: activa directamente el modo agente al arrancar y muestra su estado (pantalla de inicio `[4]`, Ajustes, web 1.9.0) |
 | 4.16.1 | Interfaz web 1.8.1 sin informacion repetida: la barra lateral muestra programa, version / SO, nombre del equipo y version de PowerShell; la barra superior solo el nombre de la pagina; las paginas ya no repiten su titulo (el Dashboard empieza directamente por su contenido) |
 | 4.16.0 | **PCs remotos**: modo **agente** (prepara el PC: WinRM + firewall acotado + tarea SYSTEM oculta que responde al descubrimiento UDP 47820; `-EnableAgent` / `-DisableAgent` sin interfaz) y **orquestador** (descubre los PCs con ITToolBox, lista conocida, instalar / desinstalar / actualizar todo, probar conexion); ayuda WinRM (servicio cliente, TrustedHosts, causas probables); menu `[R]`, web 1.8.0 (pagina *PCs remotos*), IA `discover_pcs` / `agent_mode` / `deploy_apps` con `UpdateAll` |

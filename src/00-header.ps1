@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.18.0
+    ITToolBox v4.19.0
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -62,6 +62,10 @@
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
 
+    CHANGELOG v4.19.0:
+      NEW   REMOTE BOX: SEND FILES. Copies files / folders from the orchestrator to a folder on the
+            remote PCs over WinRM (Copy-Item -ToSession, creates the folder, overwrites, max 2 GB).
+            Console [F], Web UI "Send files" (bulk bar), AI send_files; per-PC result in the history.
     CHANGELOG v4.18.0:
       CHG   REMOTE BOX: "Remote PCs" is now Remote Box (Tools). ROLE: a PC is either ORCHESTRATOR or
             AGENT, never both (fleet\role.json). Enabling one locks the other (menu, Web UI, start

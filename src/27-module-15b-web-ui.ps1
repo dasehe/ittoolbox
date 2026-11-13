@@ -23,7 +23,7 @@
 # Pure ASCII, PS 5.1 and 7+. Internal prefix: functions UI-*, variables $script:UI_*.
 # ============================================================================
 
-$script:UI_Version    = '1.10.0'
+$script:UI_Version    = '1.11.0'
 $script:UI_Sync       = $null       # synchronized hashtable shared with the listener runspace
 $script:UI_Job        = $null       # task running on the main thread
 $script:UI_JobActive  = $false      # prompts / screen clears / output are bridged to the browser
@@ -789,6 +789,18 @@ function UI-BuildOps {
         $rows = @(Invoke-FleetWake -Names @(UI-Arr $a.names))
         if ($rows.Count -eq 0) { throw 'No PC selected.' }
         UI-Result @{ rows = @($rows | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; Mac = "$($_.Mac)"; Ok = ($_.Sent -gt 0); Detail = "$($_.Detail)" } }) }
+    }
+    UI-Op 'fleet.send' $true $false 'Send files' {
+        param($a)
+        Assert-ItbOrchestrator
+        $pcs = @(ConvertTo-ComputerList (UI-Str $a.computers 4000)); if ($pcs.Count -eq 0) { throw 'No valid computer names.' }
+        $paths = @((UI-Str $a.paths 8000) -split "[`r`n;]+" | ForEach-Object { $_.Trim().Trim('"') } | Where-Object { $_ })
+        $dest = UI-Str $a.dest 260
+        if ($paths.Count -eq 0) { throw 'Give at least one file or folder path (on this PC).' }
+        if (-not (Test-FleetDestPath "$dest\")) { throw 'Destination must be an absolute path on the remote PC (C:\Folder or \\server\share).' }
+        Show-PageTitle ("SEND {0} ITEM(S) TO {1} PC(S)" -f $paths.Count, $pcs.Count)
+        $rows = @(Send-FleetFiles -Computers $pcs -Paths $paths -Dest $dest -AskCredential:([bool]$a.altcred))
+        UI-Result @{ rows = @($rows | ForEach-Object { [ordered]@{ Computer = "$($_.Computer)"; Name = "$($_.Name)"; Result = (Get-ExitResult $_.Code); Code = "$($_.Code)"; Detail = "$($_.Detail)" } }) }
     }
     UI-Op 'fleet.power' $true $false 'Remote power' {
         param($a)
@@ -2573,6 +2585,10 @@ function debounce(fn, ms) { var t; return function () { var a = arguments, th = 
 
 /* ---------------------------------------------------------------- i18n --- */
 var ES = {
+  'Send files': 'Enviar archivos',
+  'Files / folders on this PC (one path per line)': 'Archivos / carpetas de este PC (una ruta por l\u00ednea)',
+  'Destination folder on the remote PCs': 'Carpeta de destino en los PCs remotos',
+  'Copies over WinRM (max 2 GB). Existing files with the same name are overwritten.': 'Copia por WinRM (m\u00e1x. 2 GB). Los archivos con el mismo nombre se sobrescriben.',
   'Remote Box': 'Remote Box',
   'Control other PCs from here (Orchestrator) or let this PC be controlled (Agent).': 'Controla otros PCs desde aqu\u00ed (Orquestador) o deja que este PC sea controlado (Agente).',
   'Orchestrator': 'Orquestador',
@@ -4169,7 +4185,7 @@ PAGES.remote = {
       var allOn = pcs.length && pcs.every(function (p) { return S.sel.fleet[p.Name]; });
       var bulk = n ? '<div class="bulk"><b>' + n + ' ' + esc(t('selected')) + '</b><div class="sp"></div>' + btn(t('Install'), 'fleetDeploy', { kind: 'pri', ic: 'download', data: 'data-v="Install"' }) + btn(t('Uninstall'), 'fleetDeploy', { ic: 'trash', data: 'data-v="Uninstall"' }) +
         btn(t('Update all apps'), 'fleetUpgrade', { ic: 'refresh' }) + btn(t('Wake'), 'fleetPower', { ic: 'play', data: 'data-act="Wake"' }) + btn(t('Restart'), 'fleetPower', { ic: 'refresh', data: 'data-act="Restart"' }) + btn(t('Shut down'), 'fleetPower', { ic: 'power', data: 'data-act="Shutdown"' }) + btn(t('Scheduled'), 'fleetPower', { ic: 'clock', data: 'data-act="Sched"' }) + btn(t('Cancel scheduled'), 'fleetPower', { ic: 'x', data: 'data-act="Cancel"' }) +
-        btn(t('Add to Wake on LAN'), 'fleetWol', { ic: 'plus' }) + btn(t('Test connection'), 'fleetTest', { ic: 'zap' }) + btn(t('Remove from list'), 'fleetForget', { kind: 'danger', ic: 'trash' }) + btn(t('Clear'), 'clearSel', { kind: 'ghost', data: 'data-k="fleet"' }) + '</div>' : '';
+        btn(t('Send files'), 'fleetSend', { ic: 'upload' }) + btn(t('Add to Wake on LAN'), 'fleetWol', { ic: 'plus' }) + btn(t('Test connection'), 'fleetTest', { ic: 'zap' }) + btn(t('Remove from list'), 'fleetForget', { kind: 'danger', ic: 'trash' }) + btn(t('Clear'), 'clearSel', { kind: 'ghost', data: 'data-k="fleet"' }) + '</div>' : '';
       out += pcs.length ? '<div class="row mt" style="justify-content:space-between"><label class="row" style="cursor:pointer"><input type="checkbox" class="chk" id="fleetAll" ' + (allOn ? 'checked' : '') + '><span class="muted small">' + esc(t('Select all')) + '</span></label></div><div class="rb-pcs">' + cards + '</div>' + bulk :
         '<div class="mt">' + emptyBox('server', t('No PCs yet'), fl ? t('Run Discover (the PCs need agent mode ON) or add PCs by name / IP.') : t('Working...'), btn(t('Discover'), 'fleetDiscover', { kind: 'pri', ic: 'wifi' }) + btn(t('Add PC'), 'fleetAdd', { ic: 'plus' })) + '</div>';
     }
@@ -4210,6 +4226,17 @@ A.fleetForget = function () {
   confirmBox(t('Remove from list'), '<p>' + esc(l.join(', ')) + '</p>', { danger: true, ok: t('Remove from list') }).then(function (ok) { if (ok) { quick('fleet.forget', { names: l }, t('Deleted.')).then(function () { S.sel.fleet = {}; A.fleetLoad(); }); } });
 };
 A.fleetTest = function () { var l = fleetTargets(); if (l.length) { job('fleet.test', { names: l }, t('Test connection'), { keepOpen: true }); } };
+A.fleetSend = function () {
+  var l = fleetTargets(); if (!l.length) { return; }
+  formBox({ title: t('Send files'), ok: t('Send'), wide: true, body: '<label class="f">' + esc(t('Computers')) + '<textarea class="in mono" name="pcs" rows="2">' + esc(l.join(' ')) + '</textarea></label>' +
+    '<label class="f mt">' + esc(t('Files / folders on this PC (one path per line)')) + '<textarea class="in mono" name="paths" rows="4" placeholder="C:\\Installers\\app.msi" autofocus></textarea></label>' +
+    '<label class="f mt">' + esc(t('Destination folder on the remote PCs')) + '<input class="in mono" name="dest" placeholder="C:\\Temp\\ITB"></label>' +
+    '<label class="row mt" style="cursor:pointer"><input type="checkbox" class="chk" name="alt"><span>' + esc(t('Use other credentials (asked in the next step)')) + '</span></label>' +
+    '<div class="note mt">' + esc(t('Copies over WinRM (max 2 GB). Existing files with the same name are overwritten.')) + '</div>',
+    check: function (v) { if (!v.pcs.trim()) { return t('Computers') + ': ' + t('Required'); } if (!v.paths.trim()) { return t('Files / folders on this PC (one path per line)'); } return /^([A-Za-z]:\\|\\\\[^\\]+\\[^\\]+)/.test(v.dest.trim()) ? '' : t('Destination folder on the remote PCs') + ': C:\\Folder'; } }).then(function (v) {
+    if (v) { job('fleet.send', { computers: v.pcs, paths: v.paths, dest: v.dest.trim(), altcred: !!v.alt }, t('Send files'), { keepOpen: true }); }
+  });
+};
 A.fleetWol = function () {
   var l = selKeys('fleet'); if (!l.length) { return; }
   quick('fleet.wol', { names: l }).then(function (x) { if (x) { rowsBox(t('Add to Wake on LAN'), x.rows, [['Name', 'PC'], ['Ok', 'Result'], ['Detail', 'Detail']]); A.fleetLoad(); } });

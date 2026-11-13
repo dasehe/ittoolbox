@@ -164,9 +164,9 @@ Check 'fleet: agent beacon answers discovery (UDP round trip, group filter, save
 Check 'fleet: agent needs Administrator / ps1 file' { if ($isWin) { $true } else { $r = $false; try { [void](Enable-ItbAgent) } catch { $r = ("$($_.Exception.Message)" -match 'Administrator') }; $r } }
 Check 'fleet: Web UI operations and AI actions exist' {
     UI-BuildOps
-    $ops = @('fleet.list', 'fleet.discover', 'fleet.add', 'fleet.forget', 'fleet.test', 'agent.enable', 'agent.disable', 'remote.deploy', 'role.set', 'fleet.wol', 'fleet.wake', 'fleet.power') | Where-Object { -not $script:UI_Ops.ContainsKey($_) }
+    $ops = @('fleet.list', 'fleet.discover', 'fleet.add', 'fleet.forget', 'fleet.test', 'agent.enable', 'agent.disable', 'remote.deploy', 'role.set', 'fleet.wol', 'fleet.wake', 'fleet.power', 'fleet.send') | Where-Object { -not $script:UI_Ops.ContainsKey($_) }
     AI-BuildActions
-    $ai = @('discover_pcs', 'agent_mode', 'deploy_apps', 'remote_power', 'orchestrator_mode', 'pcs_to_wol') | Where-Object { -not $script:AI_Actions.Contains($_) }
+    $ai = @('discover_pcs', 'agent_mode', 'deploy_apps', 'remote_power', 'orchestrator_mode', 'pcs_to_wol', 'send_files') | Where-Object { -not $script:AI_Actions.Contains($_) }
     @($ops).Count -eq 0 -and @($ai).Count -eq 0 -and ($text -match "id: 'remote'") -and ($text -match 'PAGES\.remote') -and $text.Contains('Show-FleetMenu')
 }
 
@@ -226,6 +226,22 @@ Check 'remote box: beacon carries MAC / broadcast, WoL import and wake' {
         $script:WolDevices = $oldW
         if ($null -ne $bak) { [IO.File]::WriteAllText($ff, $bak) } else { Remove-Item -LiteralPath $ff -Force -ErrorAction SilentlyContinue }
     }
+}
+
+Check 'remote box: send files (destination check, WinRM session mocked)' {
+    $okD = (Test-FleetDestPath 'C:\Temp\ITB') -and (Test-FleetDestPath '\\srv\share\x') -and -not (Test-FleetDestPath 'Temp\x') -and -not (Test-FleetDestPath 'C:\a|b')
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ('itb_send_' + [Guid]::NewGuid().ToString('N') + '.txt'); [IO.File]::WriteAllText($tmp, 'hello')
+    $script:calls = @()
+    function Initialize-FleetClient { param($Targets) }
+    function New-PSSession { param($ComputerName, $ErrorAction, $Credential) if ($ComputerName -eq 'BAD') { throw 'Access is denied' }; $script:calls += "S:$ComputerName"; return 'sess' }
+    function Invoke-Command { param($Session, $ScriptBlock, $ArgumentList, $ErrorAction) $script:calls += "D:$ArgumentList" }
+    function Copy-Item { param($LiteralPath, $Destination, $ToSession, [switch]$Recurse, [switch]$Force, $ErrorAction) $script:calls += "C:$Destination" }
+    function Remove-PSSession { param($Session, $ErrorAction) }
+    try {
+        $rows = @(Send-FleetFiles -Computers @('PCA', 'BAD') -Paths @($tmp, (Join-Path $tmp 'nope')) -Dest 'C:\Temp\ITB\')
+        $none = @(Send-FleetFiles -Computers @('PCA') -Paths @($tmp) -Dest 'relative')
+        $okD -and $rows.Count -eq 2 -and $rows[0].Code -eq 0 -and $null -eq $rows[1].Code -and $rows[1].Detail -match 'denied' -and ($script:calls -contains 'D:C:\Temp\ITB') -and ($script:calls -contains 'C:C:\Temp\ITB') -and $none.Count -eq 0
+    } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
 }
 
 Check 'start mode: Agent Mode wired (selector, setting, web, dispatch)' {

@@ -3,6 +3,10 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.19.0:
+  NEW   REMOTE BOX: SEND FILES. Copies files / folders from the orchestrator to a folder on the
+        remote PCs over WinRM (Copy-Item -ToSession, creates the folder, overwrites, max 2 GB).
+        Console [F], Web UI "Send files" (bulk bar), AI send_files; per-PC result in the history.
 CHANGELOG v4.18.0:
   CHG   REMOTE BOX: "Remote PCs" is now Remote Box (Tools). ROLE: a PC is either ORCHESTRATOR or
         AGENT, never both (fleet\role.json). Enabling one locks the other (menu, Web UI, start

@@ -763,6 +763,43 @@ function Select-RemoteInstallItems {
     } while ($true)
 }
 
+# Copies local files / folders to a folder on remote PCs over a WinRM session (Copy-Item -ToSession).
+# Returns rows { Computer; Name; ID; Code; Detail } (Code 0 = OK). Destination must be an absolute path on the target.
+function Test-FleetDestPath { param([string]$Path) return [bool]("$Path".Trim() -match '^([A-Za-z]:\\|\\\\[^\\]+\\[^\\]+)[^<>"|?*]*$') }
+function Send-FleetFiles {
+    param([string[]]$Computers, [string[]]$Paths, [string]$Dest, [pscredential]$Credential, [switch]$AskCredential)
+    $pcs = @($Computers | Where-Object { $_ }); $src = @(); $dst = "$Dest".Trim().TrimEnd('\')
+    if ($pcs.Count -eq 0) { Show-Message "No computers selected." "Warning"; return @() }
+    if (-not (Test-FleetDestPath "$dst\")) { Show-Message "Destination must be an absolute path on the remote PC (C:\Folder or \\server\share)." "Error"; return @() }
+    foreach ($x in @($Paths | Where-Object { $_ })) {
+        $q = "$x".Trim().Trim('"')
+        if (Test-Path -LiteralPath $q) { $src += (Resolve-Path -LiteralPath $q).ProviderPath } else { Show-Message "Not found here (skipped): $q" "Warning" }
+    }
+    if ($src.Count -eq 0) { Show-Message "No valid files or folders to send." "Warning"; return @() }
+    $bytes = 0; foreach ($f in $src) { $it = Get-Item -LiteralPath $f; if ($it.PSIsContainer) { $bytes += [int64](Get-ChildItem -LiteralPath $f -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum } else { $bytes += $it.Length } }
+    if ($bytes -gt 2GB) { Show-Message ("Too large ({0:N0} MB). Maximum 2 GB per send." -f ($bytes / 1MB)) "Error"; return @() }
+    if ($AskCredential -and -not $Credential) { $Credential = Read-FleetCredential }
+    Initialize-FleetClient -Targets $pcs
+    $rows = @(); $i = 0; $lab = ("{0} item(s) -> {1}" -f $src.Count, $dst)
+    foreach ($pc in $pcs) {
+        $i++; Show-Progress -Activity "Sending files" -Status ("{0}/{1}: {2}" -f $i, $pcs.Count, $pc) -Percent ([int](($i - 1) * 100 / $pcs.Count)) -Id 6
+        $sess = $null
+        try {
+            $sa = @{ ComputerName = $pc; ErrorAction = 'Stop' }; if ($Credential) { $sa.Credential = $Credential }
+            $sess = New-PSSession @sa
+            Invoke-Command -Session $sess -ScriptBlock { param($d) if (-not (Test-Path -LiteralPath $d)) { [void](New-Item -ItemType Directory -Path $d -Force) } } -ArgumentList $dst -ErrorAction Stop
+            foreach ($f in $src) { Copy-Item -LiteralPath $f -Destination $dst -ToSession $sess -Recurse -Force -ErrorAction Stop }
+            $rows += [pscustomobject]@{ Computer = $pc; Name = $lab; ID = 'copy'; Code = 0; Detail = ("{0:N1} MB sent" -f ($bytes / 1MB)) }
+        } catch {
+            $em = "$($_.Exception.Message)".Split("`n")[0]; $hint = Get-WinrmHint $em
+            $rows += [pscustomobject]@{ Computer = $pc; Name = $lab; ID = 'copy'; Code = $null; Detail = $(if ($hint) { "$em -> $hint" } else { $em }) }
+        } finally { if ($sess) { Remove-PSSession $sess -ErrorAction SilentlyContinue } }
+    }
+    Complete-Progress -Id 6
+    Write-FleetRows -Rows $rows -Action 'Remote send files'
+    return @($rows)
+}
+
 function Show-RemoteInstallMenu {
     $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { return }
     $sel = Select-RemoteInstallItems; if (-not $sel) { return }
@@ -845,10 +882,11 @@ function Show-FleetMenu {
         Write-Host "   [5] Power: wake, shut down, restart, scheduled restart" -ForegroundColor Yellow
         Write-Host "   [6] Test connection (WinRM) to PCs" -ForegroundColor Yellow
         Write-Host "   [7] Add / remove PCs in the list" -ForegroundColor Yellow
+        Write-Host "   [F] Send files / folders to PCs" -ForegroundColor Cyan
         Write-Host "   [W] Add PCs to Wake on LAN  (MAC detected automatically)" -ForegroundColor Cyan
         Write-Host "   [8] How it works / setup guide" -ForegroundColor White
         Write-Host "   [O] Turn Orchestrator off  (to use this PC as an Agent)" -ForegroundColor DarkGray
-        Show-PageFooter "[1-8, W, O] Choose`n[B] Back"
+        Show-PageFooter "[1-8, F, W, O] Choose`n[B] Back"
         switch ((Read-Host).Trim().ToUpper()) {
             '1' {
                 $g = (Read-Host " Group (ENTER = none)").Trim()
@@ -896,6 +934,15 @@ function Show-FleetMenu {
                         if ($x.StartsWith('-')) { Remove-FleetPc -Names @($x.Substring(1)) } else { try { Add-FleetPc $x } catch { Write-Host "  $($_.Exception.Message)" -ForegroundColor Red } }
                     }
                 }
+            }
+            'F' {
+                $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { break }
+                $fp = @((Read-Host " Files / folders to send (full paths, separated by ;)") -split ';' | ForEach-Object { $_.Trim().Trim('"') } | Where-Object { $_ }); if ($fp.Count -eq 0) { break }
+                $dd = (Read-Host " Destination folder on the remote PCs (e.g. C:\Temp\ITB)").Trim(); if (-not $dd) { break }
+                $ac = ((Read-Host " Use other credentials? (Y/N)").Trim().ToUpper() -in @('Y', 'S'))
+                if ((Read-Host (" Send {0} item(s) to {1} PC(s). Type YES to continue" -f $fp.Count, $pcs.Count)).Trim().ToUpper() -ne 'YES') { break }
+                [void](Send-FleetFiles -Computers $pcs -Paths $fp -Dest $dd -AskCredential:$ac)
+                Wait-KeyPress
             }
             'W' {
                 $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { break }
