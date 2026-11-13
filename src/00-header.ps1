@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.23.0
+    ITToolBox v4.23.1
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -62,6 +62,11 @@
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
 
+    CHANGELOG v4.23.1:
+      CHG   Remote app check: winget is now found even under WinRM (real winget.exe path in
+            WindowsApps) and, if it still cannot run, it is executed once as SYSTEM through a
+            temporary scheduled task whose export is read back and returned to the orchestrator.
+            (A child powershell does not help: it inherits the same WinRM token.)
     CHANGELOG v4.23.0:
       NEW   Remote Box > CHECK INSTALLED APPS (console [I], web "Check apps", AI remote_inventory):
             read-only check of which catalog apps (all, or the ones you choose) are installed on

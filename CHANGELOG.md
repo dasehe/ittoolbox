@@ -3,6 +3,11 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.23.1:
+  CHG   Remote app check: winget is now found even under WinRM (real winget.exe path in
+        WindowsApps) and, if it still cannot run, it is executed once as SYSTEM through a
+        temporary scheduled task whose export is read back and returned to the orchestrator.
+        (A child powershell does not help: it inherits the same WinRM token.)
 CHANGELOG v4.23.0:
   NEW   Remote Box > CHECK INSTALLED APPS (console [I], web "Check apps", AI remote_inventory):
         read-only check of which catalog apps (all, or the ones you choose) are installed on

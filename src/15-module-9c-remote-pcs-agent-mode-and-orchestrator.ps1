@@ -477,13 +477,30 @@ $script:RemoteInventorySb = {
     $rp = @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*')
     $reg = @(Get-ItemProperty $rp -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName })
     $wg = @{}
+    # winget under WinRM: the PATH alias is not available (network logon, no app execution alias), and a child powershell
+    # has the same token. 1) resolve the real winget.exe in WindowsApps; 2) if it still fails, run it ONCE as SYSTEM
+    # through a temporary scheduled task (SYSTEM can run it), write the export to a file and read it back here.
     try {
-        if (Get-Command winget -ErrorAction SilentlyContinue) {
-            $tmp = Join-Path $env:TEMP ('itb_inv_' + [Guid]::NewGuid().ToString('N') + '.json')
-            try { & winget export -o $tmp --include-versions --accept-source-agreements --disable-interactivity 2>&1 | Out-Null
-                if (Test-Path -LiteralPath $tmp) { $j = Get-Content -LiteralPath $tmp -Raw | ConvertFrom-Json; foreach ($s in @($j.Sources)) { foreach ($q in @($s.Packages)) { if ($q.PackageIdentifier) { $wg["$($q.PackageIdentifier)".ToLowerInvariant()] = "$($q.Version)" } } } }
-            } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
-        }
+        $exe = $null; $c0 = Get-Command winget -ErrorAction SilentlyContinue; if ($c0) { $exe = $c0.Source }
+        if (-not $exe) { $c1 = @(Resolve-Path (Join-Path $env:ProgramFiles 'WindowsApps\Microsoft.DesktopAppInstaller_*_8wekyb3d8bbwe\winget.exe') -ErrorAction SilentlyContinue | Sort-Object Path -Descending); if ($c1.Count -gt 0) { $exe = $c1[0].Path } }
+        $tmp = Join-Path $env:ProgramData ('itb_inv_' + [Guid]::NewGuid().ToString('N') + '.json')
+        try {
+            if ($exe) { & $exe export -o $tmp --include-versions --accept-source-agreements --disable-interactivity 2>&1 | Out-Null }
+            if (-not (Test-Path -LiteralPath $tmp)) {
+                $cmd = '$e = (Get-Command winget -ErrorAction SilentlyContinue).Source; if (-not $e) { $r = @(Resolve-Path (Join-Path $env:ProgramFiles "WindowsApps\Microsoft.DesktopAppInstaller_*_8wekyb3d8bbwe\winget.exe") -ErrorAction SilentlyContinue | Sort-Object Path -Descending); if ($r.Count) { $e = $r[0].Path } }; if ($e) { & $e export -o "' + $tmp + '" --include-versions --accept-source-agreements --disable-interactivity 2>&1 | Out-Null }'
+                $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd))
+                $tn = 'ITB_inv_' + [Guid]::NewGuid().ToString('N').Substring(0, 8)
+                try {
+                    $act = New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -Argument ('-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand ' + $enc)
+                    $pr = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+                    [void](Register-ScheduledTask -TaskName $tn -Action $act -Principal $pr -Force -ErrorAction Stop)
+                    Start-ScheduledTask -TaskName $tn -ErrorAction Stop
+                    $t0 = Get-Date
+                    do { Start-Sleep -Seconds 2; $st = (Get-ScheduledTask -TaskName $tn -ErrorAction SilentlyContinue).State } while ($st -eq 'Running' -and ((Get-Date) - $t0).TotalSeconds -lt 120)
+                } finally { Unregister-ScheduledTask -TaskName $tn -Confirm:$false -ErrorAction SilentlyContinue }
+            }
+            if (Test-Path -LiteralPath $tmp) { $j = Get-Content -LiteralPath $tmp -Raw | ConvertFrom-Json; foreach ($s in @($j.Sources)) { foreach ($q in @($s.Packages)) { if ($q.PackageIdentifier) { $wg["$($q.PackageIdentifier)".ToLowerInvariant()] = "$($q.Version)" } } } }
+        } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
     } catch { }
     foreach ($it in @($Items)) {
         $ok = $false; $ver = ''; $src = ''
