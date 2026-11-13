@@ -27,7 +27,7 @@ $text = [System.IO.File]::ReadAllText($path)
 
 # ---- whole-file checks -------------------------------------------------------------------
 Check 'script parses without errors' { $t = $null; $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$t, [ref]$e); @($e).Count -eq 0 }
-Check 'script is pure ASCII' { -not [regex]::IsMatch($text, '[^\x00-\x7F]') }
+Check 'script is pure ASCII' { (-not [regex]::IsMatch($text, '[^\x00-\x7F]')) -and (@([IO.File]::ReadAllBytes($path) | Where-Object { $_ -gt 127 }).Count -eq 0) }
 Check 'delivered clean (no apps / packs / scripts / WoL data)' {
     $a = [regex]::Match($text, '(?s)# <<APPSCONFIG_START>>(.*?)# <<APPSCONFIG_END>>').Groups[1].Value
     $l = [regex]::Match($text, '(?s)# <<LISTS_START>>(.*?)# <<LISTS_END>>').Groups[1].Value
