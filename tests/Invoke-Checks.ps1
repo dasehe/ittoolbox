@@ -31,7 +31,8 @@ Check 'script is pure ASCII' { -not [regex]::IsMatch($text, '[^\x00-\x7F]') }
 Check 'delivered clean (no apps / packs / scripts / WoL data)' {
     $a = [regex]::Match($text, '(?s)# <<APPSCONFIG_START>>(.*?)# <<APPSCONFIG_END>>').Groups[1].Value
     $l = [regex]::Match($text, '(?s)# <<LISTS_START>>(.*?)# <<LISTS_END>>').Groups[1].Value
-    ($a -notmatch '@\{Name=') -and ($l -notmatch '@\{Name=')
+    $w = [regex]::Match($text, '(?s)# <<WOL_START>>(.*?)# <<WOL_END>>').Groups[1].Value
+    ($a -notmatch '@\{Name=') -and ($l -notmatch '@\{Name=') -and ($w -notmatch '@\{Name=')
 }
 Check 'version in header matches $SCRIPT_VERSION' {
     $v = [regex]::Match($text, '\$SCRIPT_VERSION\s*=\s*"([\d.]+)"').Groups[1].Value
