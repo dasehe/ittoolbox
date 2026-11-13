@@ -3,6 +3,9 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.20.1:
+  NEW   Web UI: local file picker ("Browse...") for the paths of Send files, Upload and Download
+        (browse this PC, tick files / folders, or choose the destination folder).
 CHANGELOG v4.20.0:
   NEW   REMOTE FILE EXPLORER (orchestrator -> agent PCs, WinRM): browse drives / folders, create
         folders and files, edit text files (max 512 KB), rename, delete (system folders refused),

@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.20.0
+    ITToolBox v4.20.1
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -62,6 +62,9 @@
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
 
+    CHANGELOG v4.20.1:
+      NEW   Web UI: local file picker ("Browse...") for the paths of Send files, Upload and Download
+            (browse this PC, tick files / folders, or choose the destination folder).
     CHANGELOG v4.20.0:
       NEW   REMOTE FILE EXPLORER (orchestrator -> agent PCs, WinRM): browse drives / folders, create
             folders and files, edit text files (max 512 KB), rename, delete (system folders refused),

@@ -972,6 +972,21 @@ function Receive-FleetFile {
         return $null
     } catch { return "$($_.Exception.Message)".Split("`n")[0] } finally { if ($sess) { Remove-PSSession $sess -ErrorAction SilentlyContinue } }
 }
+# Lists a folder of THIS PC for the Web UI file picker (drives / root when empty). Returns { Path; Parent; Items }.
+function Get-ItbLocalList {
+    param([string]$Path = '')
+    $items = @(); $parent = ''; $p = "$Path".Trim().Trim('"')
+    if (-not $p) {
+        $items = @([IO.DriveInfo]::GetDrives() | Where-Object { $_.IsReady } | ForEach-Object { [ordered]@{ Name = $_.Name; IsDir = $true; Size = [int64]0; Modified = '' } })
+    } else {
+        if (-not (Test-Path -LiteralPath $p -PathType Container)) { throw "Folder not found: $p" }
+        $full = (Resolve-Path -LiteralPath $p).ProviderPath; $p = $full
+        $pp = Split-Path -Parent $full; if ($pp) { $parent = $pp }
+        $all = @(Get-ChildItem -LiteralPath $full -Force -ErrorAction Stop | Sort-Object @{ e = { -not $_.PSIsContainer } }, Name | Select-Object -First 1500)
+        $items = @($all | ForEach-Object { [ordered]@{ Name = $_.Name; IsDir = [bool]$_.PSIsContainer; Size = $(if ($_.PSIsContainer) { [int64]0 } else { [int64]$_.Length }); Modified = $_.LastWriteTime.ToString('yyyy-MM-dd HH:mm') } })
+    }
+    return [ordered]@{ Path = $p; Parent = $parent; Items = $items }
+}
 function Join-RemotePath { param([string]$Dir, [string]$Name) return ("$Dir".TrimEnd('\') + '\' + $Name) }
 function Get-RemoteParent { param([string]$Path) $p = "$Path".TrimEnd('\'); if ($p -match '^[A-Za-z]:$') { return '' }; $i = $p.LastIndexOf('\'); if ($i -lt 0) { return '' }; $r = $p.Substring(0, $i); if ($r -match '^[A-Za-z]:$') { return $r + '\' }; return $r }
 

@@ -164,7 +164,7 @@ Check 'fleet: agent beacon answers discovery (UDP round trip, group filter, save
 Check 'fleet: agent needs Administrator / ps1 file' { if ($isWin) { $true } else { $r = $false; try { [void](Enable-ItbAgent) } catch { $r = ("$($_.Exception.Message)" -match 'Administrator') }; $r } }
 Check 'fleet: Web UI operations and AI actions exist' {
     UI-BuildOps
-    $ops = @('fleet.list', 'fleet.discover', 'fleet.add', 'fleet.forget', 'fleet.test', 'agent.enable', 'agent.disable', 'remote.deploy', 'role.set', 'fleet.wol', 'fleet.wake', 'fleet.power', 'fleet.send', 'cred.save', 'cred.delete', 'rfs.list', 'rfs.read', 'rfs.act', 'rfs.get') | Where-Object { -not $script:UI_Ops.ContainsKey($_) }
+    $ops = @('fleet.list', 'fleet.discover', 'fleet.add', 'fleet.forget', 'fleet.test', 'agent.enable', 'agent.disable', 'remote.deploy', 'role.set', 'fleet.wol', 'fleet.wake', 'fleet.power', 'fleet.send', 'cred.save', 'cred.delete', 'rfs.list', 'rfs.read', 'rfs.act', 'rfs.get', 'local.list') | Where-Object { -not $script:UI_Ops.ContainsKey($_) }
     AI-BuildActions
     $ai = @('discover_pcs', 'agent_mode', 'deploy_apps', 'remote_power', 'orchestrator_mode', 'pcs_to_wol', 'send_files', 'list_credentials', 'remote_files') | Where-Object { -not $script:AI_Actions.Contains($_) }
     @($ops).Count -eq 0 -and @($ai).Count -eq 0 -and ($text -match "id: 'remote'") -and ($text -match 'PAGES\.remote') -and $text.Contains('Show-FleetMenu')
@@ -290,6 +290,13 @@ Check 'remote box: Invoke-FleetFs validates paths and goes through WinRM (mocked
     $e = $false; try { [void](Invoke-FleetFs -Computer 'PC1' -Op Delete -Path 'relative\x') } catch { $e = $true }
     $e2 = $false; try { [void](Invoke-FleetFs -Computer 'PC1' -Op Delete -Path '') } catch { $e2 = $true }
     $r.Ok -and $script:cap.Pc -eq 'PC1' -and ($script:cap.Args -join '|') -eq 'Rename|C:\Temp\a.txt|b.txt' -and $e -and $e2 -and ((Get-RemoteParent 'C:\a\b') -eq 'C:\a') -and ((Get-RemoteParent 'C:\a') -eq 'C:\') -and ((Get-RemoteParent 'C:\') -eq '')
+}
+Check 'web ui: local file picker listing' {
+    $d = Join-Path ([IO.Path]::GetTempPath()) ('itb_pk_' + [Guid]::NewGuid().ToString('N')); [void](New-Item -ItemType Directory -Path (Join-Path $d 'sub')); [IO.File]::WriteAllText((Join-Path $d 'f.txt'), 'x')
+    try {
+        $r = Get-ItbLocalList $d; $root = Get-ItbLocalList ''; $bad = $false; try { [void](Get-ItbLocalList (Join-Path $d 'nope')) } catch { $bad = $true }
+        @($r.Items).Count -eq 2 -and $r.Items[0].IsDir -and $r.Items[1].Name -eq 'f.txt' -and $r.Parent -and @($root.Items).Count -ge 1 -and $bad
+    } finally { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }
 }
 Check 'start mode: Agent Mode wired (selector, setting, web, dispatch)' {
     $text.Contains("'4' { `$script:ItbAgentStart = `$true; return }") -and $text.Contains("'Classic', 'AI', 'UI', 'Agent') -notcontains") -and $text.Contains("'AI', 'Classic', 'UI', 'Agent') | Where-Object") -and $text.Contains('Show-ItbAgentMode') -and $text.Contains("['Agent', t('Agent Mode (receive orders)')]")

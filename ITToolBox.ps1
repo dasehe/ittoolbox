@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.20.0
+    ITToolBox v4.20.1
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -62,6 +62,9 @@
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
 
+    CHANGELOG v4.20.1:
+      NEW   Web UI: local file picker ("Browse...") for the paths of Send files, Upload and Download
+            (browse this PC, tick files / folders, or choose the destination folder).
     CHANGELOG v4.20.0:
       NEW   REMOTE FILE EXPLORER (orchestrator -> agent PCs, WinRM): browse drives / folders, create
             folders and files, edit text files (max 512 KB), rename, delete (system folders refused),
@@ -578,7 +581,7 @@ try {
 try { $Host.UI.RawUI.BackgroundColor = "Black" } catch {}
 Clear-Host
 
-$SCRIPT_VERSION    = "4.20.0"
+$SCRIPT_VERSION    = "4.20.1"
 $script:CliArgs    = @($args)                # command line (-UI -Port N -Lan -NoBrowser -UISelfTest), read by Module 16
 $ScriptPath        = $PSCommandPath          # Path to this script (for self-modification)
 $script:AppsConfig = @()                     # App database (in memory)
@@ -4450,6 +4453,21 @@ function Receive-FleetFile {
         Write-ItbHistory -Action 'Remote file: Download' -Result 'OK' -Target $Computer -Detail "$RemotePath -> $LocalDir"
         return $null
     } catch { return "$($_.Exception.Message)".Split("`n")[0] } finally { if ($sess) { Remove-PSSession $sess -ErrorAction SilentlyContinue } }
+}
+# Lists a folder of THIS PC for the Web UI file picker (drives / root when empty). Returns { Path; Parent; Items }.
+function Get-ItbLocalList {
+    param([string]$Path = '')
+    $items = @(); $parent = ''; $p = "$Path".Trim().Trim('"')
+    if (-not $p) {
+        $items = @([IO.DriveInfo]::GetDrives() | Where-Object { $_.IsReady } | ForEach-Object { [ordered]@{ Name = $_.Name; IsDir = $true; Size = [int64]0; Modified = '' } })
+    } else {
+        if (-not (Test-Path -LiteralPath $p -PathType Container)) { throw "Folder not found: $p" }
+        $full = (Resolve-Path -LiteralPath $p).ProviderPath; $p = $full
+        $pp = Split-Path -Parent $full; if ($pp) { $parent = $pp }
+        $all = @(Get-ChildItem -LiteralPath $full -Force -ErrorAction Stop | Sort-Object @{ e = { -not $_.PSIsContainer } }, Name | Select-Object -First 1500)
+        $items = @($all | ForEach-Object { [ordered]@{ Name = $_.Name; IsDir = [bool]$_.PSIsContainer; Size = $(if ($_.PSIsContainer) { [int64]0 } else { [int64]$_.Length }); Modified = $_.LastWriteTime.ToString('yyyy-MM-dd HH:mm') } })
+    }
+    return [ordered]@{ Path = $p; Parent = $parent; Items = $items }
 }
 function Join-RemotePath { param([string]$Dir, [string]$Name) return ("$Dir".TrimEnd('\') + '\' + $Name) }
 function Get-RemoteParent { param([string]$Path) $p = "$Path".TrimEnd('\'); if ($p -match '^[A-Za-z]:$') { return '' }; $i = $p.LastIndexOf('\'); if ($i -lt 0) { return '' }; $r = $p.Substring(0, $i); if ($r -match '^[A-Za-z]:$') { return $r + '\' }; return $r }
@@ -19662,7 +19680,7 @@ function Show-MainMenu {
 # Pure ASCII, PS 5.1 and 7+. Internal prefix: functions UI-*, variables $script:UI_*.
 # ============================================================================
 
-$script:UI_Version    = '1.12.0'
+$script:UI_Version    = '1.12.1'
 $script:UI_Sync       = $null       # synchronized hashtable shared with the listener runspace
 $script:UI_Job        = $null       # task running on the main thread
 $script:UI_JobActive  = $false      # prompts / screen clears / output are bridged to the browser
@@ -20441,6 +20459,10 @@ function UI-BuildOps {
         param($a)
         Assert-ItbOrchestrator
         Remove-FleetCred -Names @(UI-Arr $a.names); UI-Result 'ok'
+    }
+    UI-Op 'local.list' $false $false 'Local files' {
+        param($a)
+        UI-Result (Get-ItbLocalList (UI-Str $a.path 1000))
     }
     UI-Op 'rfs.list' $false $false 'Remote files' {
         param($a)
@@ -22268,6 +22290,14 @@ function debounce(fn, ms) { var t; return function () { var a = arguments, th = 
 
 /* ---------------------------------------------------------------- i18n --- */
 var ES = {
+  'Use this folder': 'Usar esta carpeta',
+  'Add selected': 'A\u00f1adir seleccionados',
+  'Type a path and press Enter': 'Escribe una ruta y pulsa Enter',
+  '(drives)': '(unidades)',
+  'Choose a local folder': 'Elige una carpeta local',
+  'Choose local files / folders': 'Elige archivos / carpetas locales',
+  'Open a folder first.': 'Abre primero una carpeta.',
+  'Tick at least one file or folder.': 'Marca al menos un archivo o carpeta.',
   'Run with': 'Ejecutar con',
   'Current account (this script\'s permissions)': 'Cuenta actual (permisos de este script)',
   'Saved: automatic per PC': 'Guardada: autom\u00e1tica por PC',
@@ -23943,7 +23973,7 @@ A.fleetTest = function () { var l = fleetTargets(); if (l.length) { job('fleet.t
 A.fleetSend = function () {
   var l = fleetTargets(); if (!l.length) { return; }
   formBox({ title: t('Send files'), ok: t('Send'), wide: true, body: '<label class="f">' + esc(t('Computers')) + '<textarea class="in mono" name="pcs" rows="2">' + esc(l.join(' ')) + '</textarea></label>' +
-    '<label class="f mt">' + esc(t('Files / folders on this PC (one path per line)')) + '<textarea class="in mono" name="paths" rows="4" placeholder="C:\\Installers\\app.msi" autofocus></textarea></label>' +
+    '<label class="f mt">' + esc(t('Files / folders on this PC (one path per line)')) + '<textarea class="in mono" name="paths" rows="4" placeholder="C:\\Installers\\app.msi" autofocus></textarea></label>' + pkBtn('paths', 'files') +
     '<label class="f mt">' + esc(t('Destination folder on the remote PCs')) + '<input class="in mono" name="dest" placeholder="C:\\Temp\\ITB"></label>' +
     '' + authSel() + '' +
     '<div class="note mt">' + esc(t('Copies over WinRM (max 2 GB). Existing files with the same name are overwritten.')) + '</div>',
@@ -24052,6 +24082,48 @@ A.credDel = function (el) {
   var n = el.getAttribute('data-n');
   confirmBox(t('Delete'), '<p>' + esc(n) + '</p>', { danger: true, ok: t('Delete') }).then(function (ok) { if (ok) { quick('cred.delete', { names: [n] }, t('Deleted.')).then(A.fleetLoad); } });
 };
+/* ---- local file picker (browse THIS PC) ---- */
+function pickLocal(o) {
+  var cur = o.start || '', out = null, folder = o.mode === 'folder';
+  return formBox({ title: o.title, wide: true, ok: folder ? t('Use this folder') : t('Add selected'),
+    body: '<div class="rb-crumbs mono small" id="pkCr"></div><div class="rb-pick" id="pkList" style="max-height:340px;border:1px solid var(--line);border-radius:9px;margin-top:8px"></div><input class="in mono mt" id="pkPath" placeholder="' + esc(t('Type a path and press Enter')) + '">',
+    onOpen: function (box) {
+      var list = $('#pkList', box), cr = $('#pkCr', box), pi = $('#pkPath', box), parent = '';
+      function load(p) {
+        api('local.list', { path: p }).then(function (j) {
+          if (!j.ok) { toast(j.error || t('Error'), 'err'); return; }
+          var r = j.result; cur = r.Path || ''; parent = r.Parent || ''; pi.value = cur; cr.textContent = cur || t('(drives)');
+          var h = cur ? '<div class="rb-opt" data-up="1" style="cursor:pointer"><span>..</span></div>' : '';
+          h += arr(r.Items).map(function (it) {
+            var full = cur ? (cur.replace(/[\\\/]+$/, '') + (cur.indexOf('/') >= 0 && cur.indexOf('\\') < 0 ? '/' : '\\') + it.Name) : it.Name;
+            if (it.IsDir) { return '<div class="rb-opt">' + (folder || !cur ? '' : '<input type="checkbox" class="chk" data-p="' + esc(full) + '">') + '<a href="#" data-dir="' + esc(full) + '" class="rb-ent"><b>' + ico('layers') + ' ' + esc(it.Name) + '</b></a></div>'; }
+            return folder ? '' : '<label class="rb-opt"><input type="checkbox" class="chk" data-p="' + esc(full) + '"><span>' + esc(it.Name) + '</span><em>' + esc(rfSize(it.Size)) + '</em></label>';
+          }).join('');
+          list.innerHTML = h || '<div class="muted small" style="padding:10px">' + esc(t('Empty folder.')) + '</div>';
+        });
+      }
+      box.addEventListener('click', function (e) {
+        var d = e.target.closest('[data-dir]'); if (d) { e.preventDefault(); load(d.getAttribute('data-dir')); return; }
+        if (e.target.closest('[data-up]')) { load(parent); }
+      });
+      pi.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); load(pi.value.trim()); } });
+      load(cur);
+    },
+    check: function (v, box) {
+      if (folder) { out = cur ? [cur] : []; return cur ? '' : t('Open a folder first.'); }
+      out = $$('input[data-p]:checked', box).map(function (i) { return i.getAttribute('data-p'); });
+      return out.length ? '' : t('Tick at least one file or folder.');
+    } }).then(function (v) { return v ? out : null; });
+}
+A.pkBrowse = function (el) {
+  var f = document.querySelector('[name="' + el.getAttribute('data-t') + '"]'), m = el.getAttribute('data-m');
+  if (!f) { return; }
+  pickLocal({ mode: m, title: m === 'folder' ? t('Choose a local folder') : t('Choose local files / folders'), start: m === 'folder' ? f.value.trim() : '' }).then(function (r) {
+    if (!r || !r.length) { return; }
+    if (m === 'folder') { f.value = r[0]; } else { f.value = (f.value.trim() ? f.value.trim() + '\n' : '') + r.join('\n'); }
+  });
+};
+function pkBtn(target, mode) { return btn(t('Browse...'), 'pkBrowse', { sm: true, ic: 'plus', data: 'data-t="' + target + '" data-m="' + mode + '"' }); }
 /* ---- remote file explorer (page 'rfiles') ---- */
 function rfJoin(d, n) { return d.replace(/\\+$/, '') + '\\' + n; }
 function rfParent(p) { p = p.replace(/\\+$/, ''); if (/^[A-Za-z]:$/.test(p)) { return ''; } var i = p.lastIndexOf('\\'); if (i < 0) { return ''; } var r = p.substring(0, i); return /^[A-Za-z]:$/.test(r) ? r + '\\' : r; }
@@ -24118,12 +24190,12 @@ A.rfEdit = function (el) {
 };
 A.rfGet = function (el) {
   var it = S.rf.items[+el.getAttribute('data-i')], p = rfJoin(S.rf.path, it.Name);
-  formBox({ title: t('Download'), ok: t('Download'), body: '<p class="mono small">' + esc(S.rf.pc + ': ' + p) + '</p><label class="f">' + esc(t('Local folder to save into (on this PC)')) + '<input class="in mono" name="d" placeholder="C:\\Downloads" autofocus></label>', check: function (v) { return v.d.trim() ? '' : t('Required'); } }).then(function (v) {
+  formBox({ title: t('Download'), ok: t('Download'), body: '<p class="mono small">' + esc(S.rf.pc + ': ' + p) + '</p><label class="f">' + esc(t('Local folder to save into (on this PC)')) + '<input class="in mono" name="d" placeholder="C:\\Downloads" autofocus></label>' + pkBtn('d', 'folder'), check: function (v) { return v.d.trim() ? '' : t('Required'); } }).then(function (v) {
     if (v) { quick('rfs.get', { pc: S.rf.pc, path: p, dir: v.d.trim(), auth: S.rf.auth }).then(function (x) { toast(x && x.Ok ? t('Downloaded.') : ((x && x.Detail) || t('Error')), x && x.Ok ? 'ok' : 'err', 7000); }); }
   });
 };
 A.rfUpload = function () {
-  formBox({ title: t('Upload'), ok: t('Upload'), wide: true, body: '<p class="mono small">' + esc(S.rf.pc + ': ' + S.rf.path) + '</p><label class="f">' + esc(t('Files / folders on this PC (one path per line)')) + '<textarea class="in mono" name="paths" rows="4" autofocus></textarea></label>', check: function (v) { return v.paths.trim() ? '' : t('Required'); } }).then(function (v) {
+  formBox({ title: t('Upload'), ok: t('Upload'), wide: true, body: '<p class="mono small">' + esc(S.rf.pc + ': ' + S.rf.path) + '</p><label class="f">' + esc(t('Files / folders on this PC (one path per line)')) + '<textarea class="in mono" name="paths" rows="4" autofocus></textarea></label>' + pkBtn('paths', 'files'), check: function (v) { return v.paths.trim() ? '' : t('Required'); } }).then(function (v) {
     if (v) { job('fleet.send', { computers: S.rf.pc, paths: v.paths, dest: S.rf.path, auth: S.rf.auth }, t('Upload'), { keepOpen: true }).then(function () { A.rfLoad(); }); }
   });
 };
