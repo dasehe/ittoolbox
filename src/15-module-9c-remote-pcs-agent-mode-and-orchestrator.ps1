@@ -95,10 +95,11 @@ function Get-ItbBeaconInfo {
     $winrm = $false
     try { $s = Get-Service -Name WinRM -ErrorAction Stop; $winrm = ($s.Status -eq 'Running') } catch { }
     $fq = ''; try { $fq = [Net.Dns]::GetHostEntry([Environment]::MachineName).HostName } catch { }
+    $nic = & $script:ItbNicSb
     return [ordered]@{
         Tool = 'ITToolBox'; Proto = 1; Host = [Environment]::MachineName; Fqdn = $fq; Version = $SCRIPT_VERSION
         OS = [Environment]::OSVersion.VersionString; Ips = @((Get-ItbLocalNets) | ForEach-Object { $_.Ip })
-        WinRM = $winrm; Admin = (Test-FleetAdmin); Group = $Group
+        WinRM = $winrm; Admin = (Test-FleetAdmin); Group = $Group; Mac = "$($nic.Mac)"; Bcast = "$($nic.Bcast)"
     }
 }
 
@@ -157,6 +158,7 @@ function Invoke-FleetStep {
 # with a LOCAL admin account). Returns the step log.
 function Enable-ItbAgent {
     param([string]$Group = '', [string]$AllowFrom = 'LocalSubnet', [switch]$Workgroup)
+    if (Test-ItbOrchestrator) { throw 'This PC is an Orchestrator. Turn Orchestrator off first (Remote Box): a PC is either Orchestrator or Agent, never both.' }
     if (-not (Test-FleetAdmin)) { throw 'Run ITToolBox as Administrator to prepare this PC.' }
     if ([string]::IsNullOrEmpty($ScriptPath)) { throw 'The script must run from a .ps1 file (not pasted in the console).' }
     $Group = "$Group".Trim(); if ($Group.Length -gt 64 -or $Group -match '[^\x20-\x7E]') { throw 'Invalid group name (max. 64 ASCII characters).' }
@@ -253,7 +255,7 @@ function Get-FleetPcs {
 }
 function Save-FleetPcs {
     param([object[]]$Pcs)
-    $rows = @($Pcs | Where-Object { $_ } | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; Target = "$($_.Target)"; Ip = "$($_.Ip)"; Version = "$($_.Version)"; OS = "$($_.OS)"; WinRM = [bool]$_.WinRM; Group = "$($_.Group)"; LastSeen = "$($_.LastSeen)"; Manual = [bool]$_.Manual } })
+    $rows = @($Pcs | Where-Object { $_ } | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; Target = "$($_.Target)"; Ip = "$($_.Ip)"; Version = "$($_.Version)"; OS = "$($_.OS)"; WinRM = [bool]$_.WinRM; Group = "$($_.Group)"; LastSeen = "$($_.LastSeen)"; Manual = [bool]$_.Manual; Mac = "$(ConvertTo-WolMac "$($_.Mac)")"; Bcast = "$($_.Bcast)" } })
     [IO.File]::WriteAllText((Get-FleetFile), (ConvertTo-Json -InputObject @($rows) -Depth 4), (New-Object Text.UTF8Encoding($false)))
 }
 function Add-FleetPc {
@@ -262,12 +264,244 @@ function Add-FleetPc {
     if ($n -notmatch '^[A-Za-z0-9][A-Za-z0-9\.\-]{0,252}$') { throw "Invalid name or IP '$n'." }
     $all = @(Get-FleetPcs)
     if ($all | Where-Object { $_.Name -ieq $n -or $_.Target -ieq $n -or $_.Ip -eq $n }) { return }
-    $all += [pscustomobject]@{ Name = $n; Target = $n; Ip = $(if ($n -match '^\d+\.\d+\.\d+\.\d+$') { $n } else { '' }); Version = ''; OS = ''; WinRM = $false; Group = ''; LastSeen = ''; Manual = $true }
+    $all += [pscustomobject]@{ Name = $n; Target = $n; Ip = $(if ($n -match '^\d+\.\d+\.\d+\.\d+$') { $n } else { '' }); Version = ''; OS = ''; WinRM = $false; Group = ''; LastSeen = ''; Manual = $true; Mac = ''; Bcast = '' }
     Save-FleetPcs $all
 }
 function Remove-FleetPc {
     param([string[]]$Names)
     Save-FleetPcs @(Get-FleetPcs | Where-Object { $Names -inotcontains $_.Name })
+}
+
+# ---- Remote Box (v4.18.0): role, wake, power, remote scripts ------------------------------------
+# A PC is EITHER Orchestrator (controls others) OR Agent (is controlled), never both.
+function Get-ItbRoleFile { return (Join-Path (Get-ItbSubDir 'fleet') 'role.json') }
+function Test-ItbAgentInstalled {
+    try { $f = Join-Path (Get-ItbAgentDir) 'agent.json'; if (Test-Path -LiteralPath $f) { return [bool](Get-Content -LiteralPath $f -Raw | ConvertFrom-Json).Enabled } } catch { }
+    return $false
+}
+function Test-ItbOrchestrator {
+    try { $f = Get-ItbRoleFile; if (Test-Path -LiteralPath $f) { return [bool](Get-Content -LiteralPath $f -Raw | ConvertFrom-Json).Orchestrator } } catch { }
+    return $false
+}
+function Get-ItbRole {
+    if (Test-ItbAgentInstalled) { return 'Agent' }
+    if (Test-ItbOrchestrator) { return 'Orchestrator' }
+    return 'None'
+}
+# Returns $null when done, or the reason it was refused.
+function Set-ItbOrchestrator {
+    param([bool]$On)
+    if ($On -and (Test-ItbAgentInstalled)) { return 'This PC is an Agent. Turn agent mode off first: a PC is either Orchestrator or Agent, never both.' }
+    try { [IO.File]::WriteAllText((Get-ItbRoleFile), (ConvertTo-Json -InputObject ([ordered]@{ Orchestrator = $On; Changed = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') })), (New-Object Text.UTF8Encoding($false))) }
+    catch { return "Could not save the role: $($_.Exception.Message)" }
+    Write-ItbHistory -Action $(if ($On) { 'Orchestrator on' } else { 'Orchestrator off' }) -Result 'OK'
+    return $null
+}
+function Assert-ItbOrchestrator {
+    if (Test-ItbAgentInstalled) { throw 'This PC is an Agent: it cannot control other PCs. Turn agent mode off and enable Orchestrator in Remote Box.' }
+    if (-not (Test-ItbOrchestrator)) { throw 'Orchestrator is off. Enable it in Remote Box first (a PC is either Orchestrator or Agent).' }
+}
+
+# Main NIC (default gateway first): Mac (AA:BB:..), Ip, Bcast. Runs locally and, as a script block, on remote PCs.
+$script:ItbNicSb = {
+    $best = $null
+    try {
+        foreach ($ni in [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+            if ($ni.OperationalStatus -ne [Net.NetworkInformation.OperationalStatus]::Up -or $ni.NetworkInterfaceType -eq [Net.NetworkInformation.NetworkInterfaceType]::Loopback) { continue }
+            $hex = $ni.GetPhysicalAddress().ToString(); if ($hex -notmatch '^[0-9A-F]{12}$') { continue }
+            $ip4 = $null
+            foreach ($ua in $ni.GetIPProperties().UnicastAddresses) { if ($ua.Address.AddressFamily -eq [Net.Sockets.AddressFamily]::InterNetwork -and $ua.IPv4Mask -and -not $ua.Address.ToString().StartsWith('169.254.')) { $ip4 = $ua; break } }
+            if (-not $ip4) { continue }
+            $ib = $ip4.Address.GetAddressBytes(); $mb = $ip4.IPv4Mask.GetAddressBytes()
+            $o = [pscustomobject]@{ Mac = ((0..5 | ForEach-Object { $hex.Substring($_ * 2, 2) }) -join ':'); Ip = $ip4.Address.ToString(); Bcast = ((0..3 | ForEach-Object { [int]$ib[$_] -bor (255 - [int]$mb[$_]) }) -join '.'); Gw = ($ni.GetIPProperties().GatewayAddresses.Count -gt 0) }
+            if (-not $best -or ($o.Gw -and -not $best.Gw)) { $best = $o }
+        }
+    } catch { }
+    if ($best) { return [pscustomobject]@{ Mac = $best.Mac; Ip = $best.Ip; Bcast = $best.Bcast } }
+    return [pscustomobject]@{ Mac = ''; Ip = ''; Bcast = '' }
+}
+
+function Read-FleetCredential {
+    $u = (Read-Host " User for the remote PCs (DOMAIN\user)").Trim()
+    if (-not $u) { return $null }
+    $pw = Read-Host " Password" -AsSecureString
+    return (New-Object System.Management.Automation.PSCredential($u, $pw))
+}
+
+# MAC of a known PC: saved value, then WinRM query, then the ARP / neighbor cache. Saves what it finds.
+function Resolve-FleetMac {
+    param([string]$Name, [pscredential]$Credential)
+    $all = @(Get-FleetPcs); $pc = $all | Where-Object { $_.Name -ieq $Name } | Select-Object -First 1
+    if (-not $pc) { return $null }
+    if ($pc.Mac -and (ConvertTo-WolMac $pc.Mac)) { return $pc }
+    $nic = $null
+    try {
+        $tgt = if ($pc.Target) { "$($pc.Target)" } else { "$($pc.Name)" }
+        Initialize-FleetClient -Targets @($tgt)
+        $ia = @{ ComputerName = $tgt; ScriptBlock = $script:ItbNicSb; ErrorAction = 'Stop' }; if ($Credential) { $ia.Credential = $Credential }
+        $nic = Invoke-Command @ia
+    } catch { }
+    if (-not $nic -or -not (ConvertTo-WolMac "$($nic.Mac)")) {
+        $nic = $null
+        try {
+            $ip = "$($pc.Ip)"
+            if ($ip -match '^\d+\.\d+\.\d+\.\d+$') {
+                $m = ''
+                if (Get-Command Get-NetNeighbor -ErrorAction SilentlyContinue) { $m = "$((Get-NetNeighbor -IPAddress $ip -ErrorAction SilentlyContinue | Where-Object { $_.LinkLayerAddress -and $_.State -ne 'Unreachable' } | Select-Object -First 1).LinkLayerAddress)" }
+                if (-not (ConvertTo-WolMac $m)) { $a = (& arp -a $ip 2>$null | Out-String); $mm = [regex]::Match($a, '([0-9A-Fa-f]{2}[-:]){5}[0-9A-Fa-f]{2}'); if ($mm.Success) { $m = $mm.Value } }
+                if (ConvertTo-WolMac $m) { $nic = [pscustomobject]@{ Mac = $m; Ip = $ip; Bcast = '' } }
+            }
+        } catch { }
+    }
+    if (-not $nic) { return $pc }
+    $pc.Mac = ConvertTo-WolMac "$($nic.Mac)"
+    if ($nic.Bcast) { $pc.Bcast = "$($nic.Bcast)" }
+    if (-not $pc.Ip -and $nic.Ip) { $pc.Ip = "$($nic.Ip)" }
+    Save-FleetPcs $all
+    return $pc
+}
+
+# Adds a known PC to Wake on LAN (MAC and broadcast are obtained automatically). Returns $null or the reason it failed.
+function Add-FleetPcToWol {
+    param([string]$Name, [pscredential]$Credential)
+    $pc = Resolve-FleetMac -Name $Name -Credential $Credential
+    if (-not $pc) { return "PC '$Name' is not in the list." }
+    $mac = ConvertTo-WolMac "$($pc.Mac)"
+    if (-not $mac) { return "Could not get the MAC of '$($pc.Name)'. Discover it again (agent v4.18+), make WinRM reachable, or add it by hand in Wake on LAN." }
+    if (Get-WolDeviceByMac $mac) { return $null }
+    $bc = "$($pc.Bcast)"; if ($bc -and -not (Test-WolBroadcast $bc)) { $bc = '' }
+    return (Add-WolDevice -Name $pc.Name -Mac $mac -Broadcast $bc -IP "$($pc.Ip)")
+}
+
+# Wakes known PCs (MAC from the list, Wake on LAN devices or auto-detected). Returns rows { Name; Mac; Sent; Detail }.
+function Invoke-FleetWake {
+    param([string[]]$Names)
+    $rows = @()
+    foreach ($n in @($Names | Where-Object { $_ })) {
+        $pc = Resolve-FleetMac -Name $n; $mac = $null; $bc = ''
+        if ($pc) { $mac = ConvertTo-WolMac "$($pc.Mac)"; $bc = "$($pc.Bcast)" }
+        if (-not $mac) { $w = Get-WolDevice $n; if ($w) { $mac = $w.MAC; $bc = "$($w.Broadcast)" } }
+        if (-not $mac) { $rows += [pscustomobject]@{ Name = $n; Mac = ''; Sent = 0; Detail = 'MAC unknown (discover it with an agent v4.18+ or add it to Wake on LAN)' }; continue }
+        if ($bc -and -not (Test-WolBroadcast $bc)) { $bc = '' }
+        $r = Send-WolPacket -Mac $mac -Broadcast $bc
+        $rows += [pscustomobject]@{ Name = $n; Mac = $mac; Sent = [int]$r.Sent; Detail = $(if ($r.Sent -gt 0) { 'magic packet sent' } else { 'could not send' }) }
+        Write-ItbHistory -Action 'Remote wake' -Result $(if ($r.Sent -gt 0) { 'OK' } else { 'FAILED' }) -Target $n -Detail $mac
+    }
+    return @($rows)
+}
+
+# "90" (s) | 30s | 10m | 2h | 1d | 22:30 (next time today/tomorrow) -> seconds, or -1 when invalid. Max 30 days.
+function ConvertTo-DelaySeconds {
+    param([string]$Text)
+    $t = "$Text".Trim().ToLowerInvariant(); $s = -1
+    if ($t -match '^(\d{1,7})\s*(s|m|h|d)?$') { $mul = switch ($Matches[2]) { 'm' { 60 } 'h' { 3600 } 'd' { 86400 } default { 1 } }; $s = [int64]$Matches[1] * $mul }
+    elseif ($t -match '^([01]?\d|2[0-3]):([0-5]\d)$') { $at = (Get-Date).Date.AddHours([int]$Matches[1]).AddMinutes([int]$Matches[2]); if ($at -le (Get-Date)) { $at = $at.AddDays(1) }; $s = [int64][Math]::Ceiling(($at - (Get-Date)).TotalSeconds) }
+    if ($s -lt 0 -or $s -gt 2592000) { return -1 }
+    return [int]$s
+}
+function Get-FleetPowerArgs {
+    param([ValidateSet('Shutdown', 'Restart', 'Cancel')][string]$Action, [int]$DelaySec = 0, [string]$Message = '', [switch]$Force)
+    if ($Action -eq 'Cancel') { return @('/a') }
+    $d = [Math]::Max(0, [Math]::Min($DelaySec, 2592000))
+    $a = @($(if ($Action -eq 'Restart') { '/r' } else { '/s' }), '/t', "$d")
+    if ($Force) { $a += '/f' }
+    $m = ("$Message" -replace '[^\x20-\x7E]', '').Trim(); if ($m.Length -gt 200) { $m = $m.Substring(0, 200) }
+    if ($m) { $a += '/c'; $a += $m }
+    return $a
+}
+
+$script:RemotePowerSb = {
+    param([string[]]$A, [string]$Action)
+    $o = & (Join-Path $env:SystemRoot 'System32\shutdown.exe') @A 2>&1 | Out-String
+    [pscustomobject]@{ Computer = $env:COMPUTERNAME; Name = $Action; ID = 'shutdown.exe'; Code = $LASTEXITCODE; Detail = (($o -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 1) -join '').Trim() }
+}
+$script:RemoteScriptSb = {
+    param($Items)
+    foreach ($it in @($Items)) {
+        $r = @{ Code = $null; Detail = '' }
+        $tmp = Join-Path $env:TEMP ('itb_' + [Guid]::NewGuid().ToString('N') + '.ps1')
+        try {
+            [IO.File]::WriteAllText($tmp, [string]$it.Code, (New-Object Text.UTF8Encoding($true)))
+            $exe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+            if ($it.Engine -eq '7') { $p7 = (Get-Command pwsh.exe -ErrorAction SilentlyContinue).Source; if (-not $p7) { throw 'PowerShell 7 is not installed on this PC' }; $exe = $p7 }
+            $o = & $exe -NoProfile -ExecutionPolicy Bypass -File $tmp @($it.Args) 2>&1 | Out-String
+            $r.Code = $LASTEXITCODE; $r.Detail = (($o -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 1) -join '').Trim()
+        } catch { $r.Detail = $_.Exception.Message } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+        [pscustomobject]@{ Computer = $env:COMPUTERNAME; Name = $it.Name; ID = 'script'; Code = $r.Code; Detail = $r.Detail }
+    }
+}
+
+# Runs a script block on several PCs over WinRM (check, parallel job, live progress). Returns rows { Computer; Name; ID; Code; Detail }.
+function Invoke-FleetJob {
+    param([string[]]$Computers, [scriptblock]$Sb, [object[]]$Arg = @(), [string]$Activity = 'Remote task', [string]$Label = 'task', [pscredential]$Credential)
+    $pcs = @($Computers | Where-Object { $_ }); $ok = @(); $rows = @(); $i = 0
+    if ($pcs.Count -eq 0) { return @() }
+    Initialize-FleetClient -Targets $pcs
+    foreach ($pc in $pcs) {
+        $i++; Show-Progress -Activity $Activity -Status ("Checking WinRM {0}/{1}: {2}" -f $i, $pcs.Count, $pc) -Percent ([int]($i * 20 / $pcs.Count)) -Id 6
+        try { $wa = @{ ComputerName = $pc; ErrorAction = 'Stop' }; if ($Credential) { $wa.Credential = $Credential; $wa.Authentication = 'Default' }; [void](Test-WSMan @wa); $ok += $pc }
+        catch { $em = "$($_.Exception.Message)".Split("`n")[0]; $hint = Get-WinrmHint $em; Write-Host "  [X] $pc : WinRM not reachable ($em)" -ForegroundColor Red; if ($hint) { Write-Host "      -> $hint" -ForegroundColor Yellow }; $rows += [pscustomobject]@{ Computer = $pc; Name = $Label; ID = ''; Code = $null; Detail = $(if ($hint) { "WinRM not reachable: $hint" } else { 'WinRM not reachable' }) } }
+    }
+    if ($ok.Count -gt 0) {
+        $ia = @{ ComputerName = $ok; ScriptBlock = $Sb; ArgumentList = $Arg; AsJob = $true; ThrottleLimit = 16 }
+        if ($Credential) { $ia.Credential = $Credential }
+        $job = Invoke-Command @ia; $t0 = [datetime]::UtcNow
+        try {
+            while ($job.State -eq 'Running' -or $job.State -eq 'NotStarted') {
+                $done = @($job.ChildJobs | Where-Object { $_.State -ne 'Running' -and $_.State -ne 'NotStarted' }).Count
+                Show-Progress -Activity $Activity -Status ("{0}/{1} PC(s) finished - {2}" -f $done, $ok.Count, (Format-Elapsed ([datetime]::UtcNow - $t0).TotalSeconds)) -Percent (20 + [int]($done * 80 / $ok.Count)) -Id 6
+                if ($global:ITB_ProgressHook -and (Get-Command UI-CheckCancel -ErrorAction SilentlyContinue)) { try { UI-CheckCancel } catch { Stop-Job $job; throw } }
+                Start-Sleep -Milliseconds 500
+            }
+            $rows += @(Receive-Job $job -ErrorAction SilentlyContinue | Select-Object Computer, Name, ID, Code, Detail)
+            foreach ($cj in @($job.ChildJobs | Where-Object { $_.State -eq 'Failed' })) { $rows += [pscustomobject]@{ Computer = $cj.Location; Name = $Label; ID = ''; Code = $null; Detail = "$($cj.JobStateInfo.Reason.Message)".Split("`n")[0] } }
+        } finally { Remove-Job $job -Force -ErrorAction SilentlyContinue; Complete-Progress -Id 6 }
+    } else { Complete-Progress -Id 6 }
+    return @($rows)
+}
+function Write-FleetRows {
+    param([object[]]$Rows, [string]$Action)
+    Write-Host ""
+    foreach ($r in @($Rows)) {
+        $res = Get-ExitResult $r.Code
+        Write-ItbHistory -Action $Action -App @{ Name = $r.Name; ID = $r.ID; Type = '' } -Result $res -Code $r.Code -Detail $r.Detail -Target $r.Computer
+        $col = switch ($res) { 'OK' { 'Green' } 'NO CHANGE' { 'Gray' } default { 'Red' } }
+        Write-Host ("  {0,-18} {1,-28} {2,-9} {3}" -f $r.Computer, $r.Name, $res, $(if ($null -ne $r.Code) { "code $($r.Code) " } else { '' }) + $r.Detail) -ForegroundColor $col
+    }
+    $nOk = @($Rows | Where-Object { (Get-ExitResult $_.Code) -notin @('FAILED', 'UNKNOWN') }).Count
+    Show-Message ("{0}: {1} of {2} result(s) OK." -f $Action, $nOk, @($Rows).Count) $(if ($nOk -eq @($Rows).Count) { 'Success' } else { 'Warning' })
+}
+
+# Power control on remote PCs: Shutdown | Restart | Cancel (scheduled). -DelaySec 0 = now; > 0 = scheduled restart / shutdown.
+function Invoke-FleetPower {
+    param([string[]]$Computers, [ValidateSet('Shutdown', 'Restart', 'Cancel')][string]$Action, [int]$DelaySec = 0, [string]$Message = '', [switch]$Force, [pscredential]$Credential, [switch]$AskCredential)
+    $pcs = @($Computers | Where-Object { $_ })
+    if ($pcs.Count -eq 0) { Show-Message "No computers selected." "Warning"; return @() }
+    if ($AskCredential -and -not $Credential) { $Credential = Read-FleetCredential }
+    $a = Get-FleetPowerArgs -Action $Action -DelaySec $DelaySec -Message $Message -Force:$Force
+    $lab = if ($Action -eq 'Cancel') { 'Cancel scheduled' } elseif ($DelaySec -gt 0) { "Scheduled $($Action.ToLower()) (${DelaySec}s)" } else { $Action }
+    $rows = Invoke-FleetJob -Computers $pcs -Sb $script:RemotePowerSb -Arg (@(, $a) + @($Action)) -Activity "Remote $($Action.ToLower())" -Label $lab -Credential $Credential
+    foreach ($r in @($rows)) { if ($r.Name -eq $Action) { $r.Name = $lab } }
+    Write-FleetRows -Rows $rows -Action "Remote $($Action.ToLower())"
+    return @($rows)
+}
+
+# Runs library scripts ({Name; Engine; Source; Url; Code; Params}) on remote PCs. Link scripts are downloaded here once.
+function Invoke-RemoteScripts {
+    param([string[]]$Computers, [object[]]$Scripts, [pscredential]$Credential, [switch]$AskCredential)
+    $pcs = @($Computers | Where-Object { $_ }); $items = @()
+    if ($pcs.Count -eq 0 -or @($Scripts).Count -eq 0) { Show-Message "Nothing to run (no computers or no scripts)." "Warning"; return @() }
+    if ($AskCredential -and -not $Credential) { $Credential = Read-FleetCredential }
+    foreach ($s in @($Scripts)) {
+        $code = if ($s.Source -eq 'Url') { Get-RemoteScriptContent -Url $s.Url } else { $s.Code }
+        if ($null -eq $code -or "$code".Trim() -eq '') { Show-Message "$($s.Name): no code to run (skipped)." "Warning"; continue }
+        $items += [pscustomobject]@{ Name = "$($s.Name)"; Engine = $(if ($s.Engine -eq '7') { '7' } else { '5.1' }); Code = [string]$code; Args = @(Split-ArgumentString "$($s.Params)") }
+    }
+    if ($items.Count -eq 0) { return @() }
+    Write-Host (" Running {0} script(s) on {1} PC(s): {2}" -f $items.Count, $pcs.Count, (($items | ForEach-Object { $_.Name }) -join ', ')) -ForegroundColor Cyan
+    $rows = Invoke-FleetJob -Computers $pcs -Sb $script:RemoteScriptSb -Arg @(, $items) -Activity 'Remote scripts' -Label 'scripts' -Credential $Credential
+    Write-FleetRows -Rows $rows -Action 'Remote script'
+    return @($rows)
 }
 
 # Broadcasts a discovery request and collects the answers for -Seconds. -Extra: more targets (CIDR / IP / name),
@@ -296,7 +530,7 @@ function Find-ItbPcs {
                 if ($b.Length -gt 4096) { continue }
                 $j = [Text.Encoding]::UTF8.GetString($b) | ConvertFrom-Json
                 if ($j.Tool -ne 'ITToolBox' -or -not $j.Host -or "$($j.Host)" -notmatch '^[A-Za-z0-9][A-Za-z0-9\.\-_]{0,63}$') { continue }
-                $found["$($j.Host)".ToLowerInvariant()] = [pscustomobject]@{ Name = "$($j.Host)"; Target = "$($j.Host)"; Ip = $ep.Address.ToString(); Version = "$($j.Version)"; OS = "$($j.OS)"; WinRM = [bool]$j.WinRM; Group = "$($j.Group)"; LastSeen = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); Manual = $false; Online = $true }
+                $found["$($j.Host)".ToLowerInvariant()] = [pscustomobject]@{ Name = "$($j.Host)"; Target = "$($j.Host)"; Ip = $ep.Address.ToString(); Version = "$($j.Version)"; OS = "$($j.OS)"; WinRM = [bool]$j.WinRM; Group = "$($j.Group)"; LastSeen = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); Manual = $false; Online = $true; Mac = $(ConvertTo-WolMac "$($j.Mac)"); Bcast = "$($j.Bcast)" }
             } catch { }
         }
     } finally { try { $udp.Close() } catch { }; Complete-Progress -Id 7 }
@@ -307,6 +541,8 @@ function Find-ItbPcs {
         if (-not $ok) { $p.Target = $p.Ip }
     }
     $res = @($found.Values | Sort-Object Name)
+    $prev = @{}; foreach ($o in @(Get-FleetPcs)) { $prev["$($o.Name)".ToLowerInvariant()] = $o }
+    foreach ($p in $res) { $o = $prev[$p.Name.ToLowerInvariant()]; if ($o) { if (-not $p.Mac -and $o.Mac) { $p.Mac = "$($o.Mac)" }; if (-not $p.Bcast -and $o.Bcast) { $p.Bcast = "$($o.Bcast)" } } }
     if (-not $NoSave -and $res.Count -gt 0) {
         $all = @(Get-FleetPcs | Where-Object { -not $found.ContainsKey("$($_.Name)".ToLowerInvariant()) }) + $res
         Save-FleetPcs ($all | Sort-Object Name)
@@ -360,19 +596,22 @@ function Get-FleetGuideLines {
     return @(
         'HOW IT WORKS',
         '  Orders travel over WinRM (PowerShell remoting, port 5985) with a Windows administrator account.',
-        '  ITToolBox adds two things on top: AGENT mode (prepares a PC) and the ORCHESTRATOR (finds PCs and deploys).',
+        '  ITToolBox adds two things on top: AGENT mode (prepares a PC) and the ORCHESTRATOR (finds PCs and controls them).',
         '',
         '1) ON EACH PC YOU WANT TO MANAGE  (agent)',
-        '   Run ITToolBox as Administrator > Remote PCs > "This PC: agent mode" > Prepare.',
+        '   Run ITToolBox as Administrator > Remote Box > "This PC: agent mode" > Prepare.',
         '   It enables WinRM, opens the firewall only for your subnet (or the scope you choose), keeps a copy of',
         '   the script in ProgramData and runs a hidden SYSTEM task at boot that answers discovery (UDP 47820).',
         '   Shortcut: choose "Agent Mode" on the start screen (or Settings > Start mode) and it does it for you.',
         '   Many PCs at once: run the same on each with a GPO / script, or use: ITToolBox.ps1 -EnableAgent',
         '',
         '2) ON YOUR PC  (orchestrator)',
-        '   Remote PCs > [1] Discover: finds every PC running the agent on your network(s).',
+        '   Remote Box > [1] Discover: finds every PC running the agent on your network(s).',
         '   Other subnets: type them (10.0.5.0/24) - broadcasts do not cross routers. You can also add PCs by name.',
-        '   Then pick PCs and: install / uninstall apps, or update everything.',
+        '   Then pick PCs and: install apps, packs and scripts, uninstall, update everything, or control their power:',
+        '   Wake on LAN (turn on saved PCs), shut down, restart, scheduled restart / shutdown (30m, 2h, 22:30) and cancel.',
+        '   Add PCs to Wake on LAN: the MAC and broadcast are detected automatically (discovery, WinRM or ARP cache).',
+        '   ROLE: a PC is either Orchestrator or Agent, never both. Enable the one you need in Remote Box; turn it off to switch.',
         '',
         '3) ACCOUNTS',
         '   Domain: your admin account just works (Kerberos). Nothing else to do.',
@@ -389,7 +628,7 @@ function Get-FleetGuideLines {
 }
 function Show-FleetGuide {
     Show-Header
-    Show-PageTitle "REMOTE PCs - HOW IT WORKS"
+    Show-PageTitle "REMOTE BOX - HOW IT WORKS"
     foreach ($l in (Get-FleetGuideLines)) { $c = if ($l -match '^[A-Z0-9\)]') { 'Cyan' } else { 'Gray' }; Write-Host (' ' + $l) -ForegroundColor $c }
     Wait-KeyPress
 }
@@ -486,7 +725,7 @@ function Show-ItbAgentMode {
         Write-Host (" WinRM: {0}   Firewall: {1}   Answers discovery: {2}" -f (& $y $s.WinRM), (& $y $s.Firewall), (& $y $s.Listening)) -ForegroundColor Gray
         Write-Host (" Allowed from  : {0}    Group: '{1}'" -f $s.AllowFrom, $s.Group) -ForegroundColor Gray
         Write-Host ""
-        if ($s.Running -and $s.WinRM) { Write-Host " READY: this PC can be found and controlled from the orchestrator (Remote PCs > Discover)." -ForegroundColor Green }
+        if ($s.Running -and $s.WinRM) { Write-Host " READY: this PC can be found and controlled from the orchestrator (Remote Box > Discover)." -ForegroundColor Green }
         else { Write-Host " NOT READY: see the status above." -ForegroundColor Red }
         Write-Host ""
         Write-Host "   [R] Refresh" -ForegroundColor Cyan
@@ -502,42 +741,135 @@ function Show-ItbAgentMode {
     } while ($true)
 }
 
+# Apps + packs + scripts picker for the remote install. Returns @{ Apps; Scripts } or $null.
+function Select-RemoteInstallItems {
+    $apps = @(); $scripts = @()
+    do {
+        Write-Host ""
+        Write-Host ("   Selected: {0} app(s), {1} script(s)" -f $apps.Count, $scripts.Count) -ForegroundColor DarkGray
+        Write-Host "   [A] Choose apps   [P] Choose packs   [S] Choose scripts   [G] Go   [B] Cancel" -ForegroundColor Cyan
+        switch ((Read-Host " Option").Trim().ToUpper()) {
+            'A' { $it = Get-AppItems; if ($it.Count) { $r = Invoke-SelectionMenu -Title "CHOOSE APPS" -Items $it -Actions @(@{ Key = 'G'; Text = 'Add the selected apps' }) -GroupByTag; if ($r -and $r.Action -eq 'G') { $apps += @($r.Items) } } }
+            'P' {
+                $pk = @($script:AppLists); if ($pk.Count -eq 0) { Show-Message "There are no packs." "Warning"; break }
+                $pi = @($pk | ForEach-Object { [pscustomobject]@{ Label = $_.Name; Value = $_; Tag = 'Packs'; Disabled = $false; Note = ("{0} app(s)" -f @($_.Apps).Count) } })
+                $r = Invoke-SelectionMenu -Title "CHOOSE PACKS" -Items $pi -Actions @(@{ Key = 'G'; Text = 'Add the apps of the selected packs' }) -GroupByTag
+                if ($r -and $r.Action -eq 'G') { foreach ($p in @($r.Items)) { $apps += @($p.Apps) } }
+            }
+            'S' { $it = Get-ScriptItems; if ($it.Count) { $r = Invoke-SelectionMenu -Title "CHOOSE SCRIPTS" -Items $it -Actions @(@{ Key = 'G'; Text = 'Add the selected scripts' }) -GroupByTag; if ($r -and $r.Action -eq 'G') { $scripts += @($r.Items) } } else { Show-Message "The script library is empty." "Warning" } }
+            'G' { if ($apps.Count + $scripts.Count -gt 0) { $seen = @{}; $ua = @($apps | Where-Object { $_ -and -not $seen["$($_.Name)".ToLowerInvariant()]++ }); return @{ Apps = $ua; Scripts = @($scripts | Select-Object -Unique) } } }
+            'B' { return $null }
+        }
+    } while ($true)
+}
+
+function Show-RemoteInstallMenu {
+    $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { return }
+    $sel = Select-RemoteInstallItems; if (-not $sel) { return }
+    $ac = ((Read-Host " Use other credentials? (Y/N, N = your current account)").Trim().ToUpper() -in @('Y', 'S'))
+    if ((Read-Host (" Install {0} app(s) and run {1} script(s) on {2} PC(s). Type YES to continue" -f @($sel.Apps).Count, @($sel.Scripts).Count, $pcs.Count)).Trim().ToUpper() -ne 'YES') { return }
+    $cred = $null; if ($ac) { $cred = Read-FleetCredential }
+    if (@($sel.Apps).Count -gt 0) { [void](Invoke-RemoteDeploy -Computers $pcs -Apps $sel.Apps -Verb Install -Credential $cred) }
+    if (@($sel.Scripts).Count -gt 0) { [void](Invoke-RemoteScripts -Computers $pcs -Scripts $sel.Scripts -Credential $cred) }
+    Wait-KeyPress
+}
+
+function Show-FleetPowerMenu {
+    do {
+        Show-Header
+        Show-PageTitle "REMOTE BOX: POWER"
+        Write-Host "   [1] Wake on LAN  (turn on saved PCs)" -ForegroundColor Green
+        Write-Host "   [2] Shut down PCs" -ForegroundColor Red
+        Write-Host "   [3] Restart PCs" -ForegroundColor Yellow
+        Write-Host "   [4] Scheduled restart / shutdown  (in 30m, 2h, or at 22:30)" -ForegroundColor Magenta
+        Write-Host "   [5] Cancel a scheduled restart / shutdown" -ForegroundColor Cyan
+        Show-PageFooter "[1-5] Choose`n[B] Back"
+        $o = (Read-Host).Trim().ToUpper()
+        if ($o -eq 'B') { return }
+        if ($o -notin @('1', '2', '3', '4', '5')) { continue }
+        $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { continue }
+        if ($o -eq '1') {
+            $rows = @(Invoke-FleetWake -Names $pcs)
+            foreach ($r in $rows) { Write-Host ("  {0,-18} {1,-18} {2}" -f $r.Name, $r.Mac, $r.Detail) -ForegroundColor $(if ($r.Sent -gt 0) { 'Green' } else { 'Red' }) }
+            Wait-KeyPress; continue
+        }
+        $act = 'Shutdown'; $delay = 0; $msg = ''
+        if ($o -eq '3') { $act = 'Restart' }
+        if ($o -eq '5') { $act = 'Cancel' }
+        if ($o -eq '4') {
+            if ((Read-Host " [R] Restart  [S] Shut down (ENTER = R)").Trim().ToUpper() -eq 'S') { $act = 'Shutdown' } else { $act = 'Restart' }
+            $delay = ConvertTo-DelaySeconds (Read-Host " When? 30s | 30m | 2h | 22:30")
+            if ($delay -le 0) { Show-Message "Invalid time." "Error"; Wait-KeyPress; continue }
+        }
+        if ($act -ne 'Cancel') { $msg = (Read-Host " Message shown to the user (ENTER = none)").Trim() }
+        $ac = ((Read-Host " Use other credentials? (Y/N)").Trim().ToUpper() -in @('Y', 'S'))
+        if ((Read-Host (" {0} {1} PC(s). Type YES to continue" -f $act, $pcs.Count)).Trim().ToUpper() -ne 'YES') { continue }
+        [void](Invoke-FleetPower -Computers $pcs -Action $act -DelaySec $delay -Message $msg -AskCredential:$ac)
+        Wait-KeyPress
+    } while ($true)
+}
+
 function Show-FleetMenu {
     $online = @()
     do {
+        $role = Get-ItbRole
         Show-Header
-        Show-PageTitle "REMOTE PCs (orchestrator)"
+        Show-PageTitle "REMOTE BOX"
+        Write-Host (" Role of this PC: {0}" -f $(switch ($role) { 'Orchestrator' { 'ORCHESTRATOR (controls other PCs)' } 'Agent' { 'AGENT (can be controlled; cannot control others)' } default { 'not set' } })) -ForegroundColor $(if ($role -eq 'None') { 'Yellow' } else { 'Green' })
+        if ($role -ne 'Orchestrator') {
+            Write-Host ""
+            if ($role -eq 'Agent') {
+                Write-Host "   [7] Agent mode status / turn it off" -ForegroundColor White
+            } else {
+                Write-Host "   [O] Enable ORCHESTRATOR on this PC  (find PCs, install, power, Wake on LAN)" -ForegroundColor Green
+                Write-Host "   [7] Enable AGENT mode on this PC    (be controlled by an orchestrator)" -ForegroundColor White
+            }
+            Write-Host "   [8] How it works / setup guide" -ForegroundColor White
+            Show-PageFooter "[O/7/8] Choose`n[B] Back"
+            switch ((Read-Host).Trim().ToUpper()) {
+                'O' { if ($role -eq 'None') { $e = Set-ItbOrchestrator $true; if ($e) { Show-Message $e "Error"; Wait-KeyPress } } }
+                '7' { Show-FleetAgentMenu }
+                '8' { Show-FleetGuide }
+                'B' { return }
+            }
+            continue
+        }
         $known = @(Get-FleetPcs)
         Write-Host (" Known PCs: {0}   |   answering now: {1}" -f $known.Count, @($online).Count) -ForegroundColor DarkGray
         Show-FleetPcTable -Pcs $known -OnlineNames @($online | ForEach-Object { $_.Name })
         Write-Host ""
         Write-Host "   [1] Discover PCs running ITToolBox  (broadcast + optional other subnets)" -ForegroundColor Cyan
-        Write-Host "   [2] Install apps on PCs" -ForegroundColor Green
+        Write-Host "   [2] Install on PCs  (apps, packs, scripts)" -ForegroundColor Green
         Write-Host "   [3] Uninstall apps on PCs" -ForegroundColor Red
         Write-Host "   [4] Update all apps on PCs  (winget upgrade --all)" -ForegroundColor Magenta
-        Write-Host "   [5] Test connection (WinRM) to PCs" -ForegroundColor Yellow
-        Write-Host "   [6] Add / remove PCs in the list" -ForegroundColor Yellow
-        Write-Host "   [7] THIS PC: agent mode  (prepare it to receive orders)" -ForegroundColor White
+        Write-Host "   [5] Power: wake, shut down, restart, scheduled restart" -ForegroundColor Yellow
+        Write-Host "   [6] Test connection (WinRM) to PCs" -ForegroundColor Yellow
+        Write-Host "   [7] Add / remove PCs in the list" -ForegroundColor Yellow
+        Write-Host "   [W] Add PCs to Wake on LAN  (MAC detected automatically)" -ForegroundColor Cyan
         Write-Host "   [8] How it works / setup guide" -ForegroundColor White
-        Show-PageFooter "[1-8] Choose`n[B] Back"
+        Write-Host "   [O] Turn Orchestrator off  (to use this PC as an Agent)" -ForegroundColor DarkGray
+        Show-PageFooter "[1-8, W, O] Choose`n[B] Back"
         switch ((Read-Host).Trim().ToUpper()) {
             '1' {
                 $g = (Read-Host " Group (ENTER = none)").Trim()
                 $x = (Read-Host " Other subnets / IPs to probe (e.g. 10.0.5.0/24 ; ENTER = only this LAN)").Trim()
                 $online = @(Find-ItbPcs -Group $g -Extra @($x))
                 if ($online.Count -eq 0) { Show-Message "No PC answered. Is agent mode ON there? (they must be on the same LAN or in the subnets you typed)" "Warning"; Wait-KeyPress }
-                else { Show-Message ("{0} PC(s) found and saved to the list." -f $online.Count) "Success"; Start-Sleep -Milliseconds 800 }
+                else {
+                    Show-Message ("{0} PC(s) found and saved to the list." -f $online.Count) "Success"
+                    if ((Read-Host " Add them to Wake on LAN too? (Y/N)").Trim().ToUpper() -in @('Y', 'S')) { foreach ($p in $online) { $e = Add-FleetPcToWol -Name $p.Name; Write-Host ("  {0,-18} {1}" -f $p.Name, $(if ($e) { $e } else { 'in Wake on LAN' })) -ForegroundColor $(if ($e) { 'Yellow' } else { 'Green' }) }; Wait-KeyPress }
+                }
             }
-            { $_ -in @('2', '3') } {
-                $verb = if ($_ -eq '2') { 'Install' } else { 'Uninstall' }
+            '2' { Show-RemoteInstallMenu }
+            '3' {
                 $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { break }
                 $items = Get-AppItems
                 if ($items.Count -eq 0) { Show-Message "The catalog is empty." "Warning"; Wait-KeyPress; break }
-                $res = Invoke-SelectionMenu -Title ("{0} ON {1} PC(S): CHOOSE APPS" -f $verb.ToUpper(), $pcs.Count) -Items $items -Actions @(@{ Key = 'G'; Text = "$verb on the selected PCs" }) -GroupByTag
+                $res = Invoke-SelectionMenu -Title ("UNINSTALL ON {0} PC(S): CHOOSE APPS" -f $pcs.Count) -Items $items -Actions @(@{ Key = 'G'; Text = "Uninstall on the selected PCs" }) -GroupByTag
                 if (-not $res -or $res.Action -ne 'G' -or @($res.Items).Count -eq 0) { break }
                 $ac = ((Read-Host " Use other credentials? (Y/N, N = your current account)").Trim().ToUpper() -in @('Y', 'S'))
-                if ((Read-Host (" {0} {1} app(s) on {2} PC(s). Type YES to continue" -f $verb, @($res.Items).Count, $pcs.Count)).Trim().ToUpper() -ne 'YES') { break }
-                [void](Invoke-RemoteDeploy -Computers $pcs -Apps $res.Items -Verb $verb -AskCredential:$ac)
+                if ((Read-Host (" Uninstall {0} app(s) on {1} PC(s). Type YES to continue" -f @($res.Items).Count, $pcs.Count)).Trim().ToUpper() -ne 'YES') { break }
+                [void](Invoke-RemoteDeploy -Computers $pcs -Apps $res.Items -Verb Uninstall -AskCredential:$ac)
                 Wait-KeyPress
             }
             '4' {
@@ -547,7 +879,8 @@ function Show-FleetMenu {
                 [void](Invoke-RemoteDeploy -Computers $pcs -Apps @() -Verb UpgradeAll -AskCredential:$ac)
                 Wait-KeyPress
             }
-            '5' {
+            '5' { Show-FleetPowerMenu }
+            '6' {
                 $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { break }
                 Initialize-FleetClient -Targets $pcs
                 foreach ($p in $pcs) {
@@ -556,7 +889,7 @@ function Show-FleetMenu {
                 }
                 Wait-KeyPress
             }
-            '6' {
+            '7' {
                 $t = (Read-Host " Add names / IPs (space separated) or type -name to remove (ENTER = cancel)").Trim()
                 if ($t) {
                     foreach ($x in @($t -split '[,;\s]+' | Where-Object { $_ })) {
@@ -564,10 +897,14 @@ function Show-FleetMenu {
                     }
                 }
             }
-            '7' { Show-FleetAgentMenu }
+            'W' {
+                $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { break }
+                foreach ($n in $pcs) { $e = Add-FleetPcToWol -Name $n; Write-Host ("  {0,-18} {1}" -f $n, $(if ($e) { $e } else { 'in Wake on LAN' })) -ForegroundColor $(if ($e) { 'Yellow' } else { 'Green' }) }
+                Wait-KeyPress
+            }
             '8' { Show-FleetGuide }
+            'O' { $e = Set-ItbOrchestrator $false; if ($e) { Show-Message $e "Error"; Wait-KeyPress } }
             'B' { return }
-            '' { }
         }
     } while ($true)
 }

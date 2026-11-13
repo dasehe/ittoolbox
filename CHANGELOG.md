@@ -3,6 +3,21 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.18.0:
+  CHG   REMOTE BOX: "Remote PCs" is now Remote Box (Tools). ROLE: a PC is either ORCHESTRATOR or
+        AGENT, never both (fleet\role.json). Enabling one locks the other (menu, Web UI, start
+        mode Agent, -EnableAgent and the AI refuse it); turn it off to switch. Orchestrator
+        features need the Orchestrator role.
+  NEW   REMOTE INSTALL: apps, PACKS and library SCRIPTS in one selection (console [2]; Web UI
+        dialog with filter). Scripts run on each PC with its own PowerShell (5.1 or 7).
+  NEW   POWER: Wake on LAN (saved PCs), shut down, restart, scheduled restart / shutdown
+        (30s, 30m, 2h, 22:30) and cancel, with message / force (shutdown.exe over WinRM).
+        Console [5], Web UI buttons per PC and bulk bar, AI remote_power.
+  NEW   WAKE ON LAN: PCs are added automatically; the MAC and broadcast come from the agent beacon
+        (agents v4.18+), else WinRM, else the ARP cache. Console [W], Web UI, AI pcs_to_wol.
+  CHG   Web UI 1.10.0: Remote Box page redesigned (role cards, stats, PC cards with status / MAC /
+        WoL, quick actions, bulk bar, collapsible guide). AI: orchestrator_mode, deploy_apps with
+        packs and scripts.
 CHANGELOG v4.17.0:
   NEW   START MODE "Agent Mode": [4] on the start screen (and Settings > Start mode, also in the
         Web UI settings). It turns agent mode on directly (WinRM + scoped firewall + startup

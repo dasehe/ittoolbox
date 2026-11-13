@@ -1090,7 +1090,7 @@ function Show-MainMenu {
         Write-Host "   [5] PowerShell scripts  (library | run from URL / file / paste)" -ForegroundColor Yellow
         Write-Host "   [6] Wake on LAN  ($(@($script:WolDevices).Count) device(s), $(@($script:WolPacks).Count) pack(s))" -ForegroundColor Yellow
         Write-Host "   [7] NetAgent  (AI network agent)" -ForegroundColor Yellow
-        Write-Host "   [R] Remote PCs  (find PCs running ITToolBox | deploy | agent mode on this PC)" -ForegroundColor Yellow
+        Write-Host "   [R] Remote Box  (find PCs running ITToolBox | install | power | Wake on LAN | agent mode)" -ForegroundColor Yellow
         Write-Host " SYSTEM" -ForegroundColor DarkGray
         Write-Host "   [8] Data and sync  (remote sync | export / import | sync at startup | reset)" -ForegroundColor Cyan
         Write-Host "   [9] Background services  (HTTP file server)" -ForegroundColor DarkCyan

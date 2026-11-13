@@ -164,10 +164,68 @@ Check 'fleet: agent beacon answers discovery (UDP round trip, group filter, save
 Check 'fleet: agent needs Administrator / ps1 file' { if ($isWin) { $true } else { $r = $false; try { [void](Enable-ItbAgent) } catch { $r = ("$($_.Exception.Message)" -match 'Administrator') }; $r } }
 Check 'fleet: Web UI operations and AI actions exist' {
     UI-BuildOps
-    $ops = @('fleet.list', 'fleet.discover', 'fleet.add', 'fleet.forget', 'fleet.test', 'agent.enable', 'agent.disable', 'remote.deploy') | Where-Object { -not $script:UI_Ops.ContainsKey($_) }
+    $ops = @('fleet.list', 'fleet.discover', 'fleet.add', 'fleet.forget', 'fleet.test', 'agent.enable', 'agent.disable', 'remote.deploy', 'role.set', 'fleet.wol', 'fleet.wake', 'fleet.power') | Where-Object { -not $script:UI_Ops.ContainsKey($_) }
     AI-BuildActions
-    $ai = @('discover_pcs', 'agent_mode', 'deploy_apps') | Where-Object { -not $script:AI_Actions.Contains($_) }
+    $ai = @('discover_pcs', 'agent_mode', 'deploy_apps', 'remote_power', 'orchestrator_mode', 'pcs_to_wol') | Where-Object { -not $script:AI_Actions.Contains($_) }
     @($ops).Count -eq 0 -and @($ai).Count -eq 0 -and ($text -match "id: 'remote'") -and ($text -match 'PAGES\.remote') -and $text.Contains('Show-FleetMenu')
+}
+
+Check 'remote box: Orchestrator and Agent are mutually exclusive' {
+    $rf = Get-ItbRoleFile; $bak = $null; if (Test-Path -LiteralPath $rf) { $bak = [IO.File]::ReadAllText($rf) }
+    $ad = Join-Path ([IO.Path]::GetTempPath()) ('itb_role_' + [Guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Path $ad | Out-Null
+    $env:ITB_AGENT_DIR = $ad
+    try {
+        $r1 = (Set-ItbOrchestrator $true) -eq $null -and (Get-ItbRole) -eq 'Orchestrator'
+        $r2 = $false; try { [void](Enable-ItbAgent) } catch { $r2 = ("$($_.Exception.Message)" -match 'Orchestrator') }
+        $r3 = (Set-ItbOrchestrator $false) -eq $null -and (Get-ItbRole) -eq 'None'
+        [IO.File]::WriteAllText((Join-Path $ad 'agent.json'), '{"Enabled":"2026-01-01 00:00:00","Group":"","AllowFrom":"LocalSubnet"}')
+        $r4 = (Get-ItbRole) -eq 'Agent' -and ("$(Set-ItbOrchestrator $true)" -match 'Agent') -and (Get-ItbRole) -eq 'Agent'
+        $r5 = $false; try { Assert-ItbOrchestrator } catch { $r5 = ("$($_.Exception.Message)" -match 'Agent') }
+        $r1 -and $r2 -and $r3 -and $r4 -and $r5
+    } finally {
+        Remove-Item Env:ITB_AGENT_DIR -ErrorAction SilentlyContinue; Remove-Item -LiteralPath $ad -Recurse -Force -ErrorAction SilentlyContinue
+        if ($null -ne $bak) { [IO.File]::WriteAllText($rf, $bak) } else { Remove-Item -LiteralPath $rf -Force -ErrorAction SilentlyContinue }
+    }
+}
+Check 'remote box: power arguments and delays' {
+    $a = Get-FleetPowerArgs -Action Restart -DelaySec 90 -Message 'Maintenance now'
+    $b = Get-FleetPowerArgs -Action Shutdown -Force
+    $c = Get-FleetPowerArgs -Action Cancel
+    ($a -join '|') -eq '/r|/t|90|/c|Maintenance now' -and ($b -join '|') -eq '/s|/t|0|/f' -and ($c -join '|') -eq '/a' -and
+    (ConvertTo-DelaySeconds '30m') -eq 1800 -and (ConvertTo-DelaySeconds '2h') -eq 7200 -and (ConvertTo-DelaySeconds '45') -eq 45 -and (ConvertTo-DelaySeconds 'abc') -eq -1 -and (ConvertTo-DelaySeconds '31d') -eq -1 -and
+    ((ConvertTo-DelaySeconds '22:30') -gt 0) -and ((ConvertTo-DelaySeconds '22:30') -le 86400)
+}
+Check 'remote box: Invoke-FleetPower / scripts go through the WinRM job (mocked)' {
+    $script:cap = $null
+    function Invoke-FleetJob { param($Computers, $Sb, $Arg, $Activity, $Label, $Credential) $script:cap = @{ Pcs = @($Computers); Arg = @($Arg); Label = $Label }; return @([pscustomobject]@{ Computer = 'PC1'; Name = $Label; ID = ''; Code = 0; Detail = 'ok' }) }
+    $rows = @(Invoke-FleetPower -Computers @('PC1', 'PC2') -Action Restart -DelaySec 1800 -Message 'x')
+    $ok1 = $rows.Count -eq 1 -and $script:cap.Pcs.Count -eq 2 -and (@($script:cap.Arg[0]) -join '|') -eq '/r|/t|1800|/c|x' -and $script:cap.Arg[1] -eq 'Restart' -and $script:cap.Label -match 'Scheduled restart'
+    $rows2 = @(Invoke-RemoteScripts -Computers @('PC1') -Scripts @(@{ Name = 'hello'; Engine = 'Any'; Source = 'Embedded'; Code = 'Write-Output 1'; Params = '-A 1' }))
+    $it = @($script:cap.Arg[0])[0]
+    $ok2 = $rows2.Count -eq 1 -and $it.Name -eq 'hello' -and $it.Engine -eq '5.1' -and $it.Code -eq 'Write-Output 1' -and @($it.Args).Count -eq 2
+    $ok1 -and $ok2
+}
+Check 'remote box: beacon carries MAC / broadcast, WoL import and wake' {
+    $nic = & $script:ItbNicSb; $info = Get-ItbBeaconInfo
+    $okNic = ($info.Contains('Mac') -and $info.Contains('Bcast')) -and ((-not $nic.Mac) -or ($nic.Mac -match '^([0-9A-F]{2}:){5}[0-9A-F]{2}$'))
+    $ff = Get-FleetFile; $bak = $null; if (Test-Path -LiteralPath $ff) { $bak = [IO.File]::ReadAllText($ff) }
+    $oldW = $script:WolDevices; $script:WolDevices = @()
+    function Save-WolToScript { return $true }
+    function Send-WolPacket { param($Mac, $Broadcast, $Port, $Repeat) $script:wk = "$Mac|$Broadcast"; return @{ Sent = 2; Routes = 1 } }
+    try {
+        Save-FleetPcs @([pscustomobject]@{ Name = 'RBPC1'; Target = 'RBPC1'; Ip = '10.9.9.5'; Version = '4.18.0'; OS = ''; WinRM = $true; Group = ''; LastSeen = ''; Manual = $false; Mac = 'aa-bb-cc-dd-ee-01'; Bcast = '10.9.9.255' })
+        $pc = @(Get-FleetPcs)[0]
+        $e = Add-FleetPcToWol -Name 'RBPC1'
+        $w = Get-WolDevice 'RBPC1'
+        $wk = @(Invoke-FleetWake -Names @('RBPC1', 'NOPE'))
+        $okW = ($null -eq $e) -and $w -and $w.MAC -eq 'AA:BB:CC:DD:EE:01' -and $pc.Mac -eq 'AA:BB:CC:DD:EE:01' -and $pc.Bcast -eq '10.9.9.255'
+        $okK = $wk.Count -eq 2 -and $wk[0].Sent -eq 2 -and $script:wk -eq 'AA:BB:CC:DD:EE:01|10.9.9.255' -and $wk[1].Sent -eq 0
+        if (-not ($okNic -and $okW -and $okK)) { throw ("nic={0} w={1} k={2} e={3} mac={4} wk={5}" -f $okNic, $okW, $okK, $e, $pc.Mac, ($wk | ConvertTo-Json -Compress)) }
+        $true
+    } finally {
+        $script:WolDevices = $oldW
+        if ($null -ne $bak) { [IO.File]::WriteAllText($ff, $bak) } else { Remove-Item -LiteralPath $ff -Force -ErrorAction SilentlyContinue }
+    }
 }
 
 Check 'start mode: Agent Mode wired (selector, setting, web, dispatch)' {

@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.17.0
+    ITToolBox v4.18.0
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -62,6 +62,21 @@
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
 
+    CHANGELOG v4.18.0:
+      CHG   REMOTE BOX: "Remote PCs" is now Remote Box (Tools). ROLE: a PC is either ORCHESTRATOR or
+            AGENT, never both (fleet\role.json). Enabling one locks the other (menu, Web UI, start
+            mode Agent, -EnableAgent and the AI refuse it); turn it off to switch. Orchestrator
+            features need the Orchestrator role.
+      NEW   REMOTE INSTALL: apps, PACKS and library SCRIPTS in one selection (console [2]; Web UI
+            dialog with filter). Scripts run on each PC with its own PowerShell (5.1 or 7).
+      NEW   POWER: Wake on LAN (saved PCs), shut down, restart, scheduled restart / shutdown
+            (30s, 30m, 2h, 22:30) and cancel, with message / force (shutdown.exe over WinRM).
+            Console [5], Web UI buttons per PC and bulk bar, AI remote_power.
+      NEW   WAKE ON LAN: PCs are added automatically; the MAC and broadcast come from the agent beacon
+            (agents v4.18+), else WinRM, else the ARP cache. Console [W], Web UI, AI pcs_to_wol.
+      CHG   Web UI 1.10.0: Remote Box page redesigned (role cards, stats, PC cards with status / MAC /
+            WoL, quick actions, bulk bar, collapsible guide). AI: orchestrator_mode, deploy_apps with
+            packs and scripts.
     CHANGELOG v4.17.0:
       NEW   START MODE "Agent Mode": [4] on the start screen (and Settings > Start mode, also in the
             Web UI settings). It turns agent mode on directly (WinRM + scoped firewall + startup
@@ -548,7 +563,7 @@ try {
 try { $Host.UI.RawUI.BackgroundColor = "Black" } catch {}
 Clear-Host
 
-$SCRIPT_VERSION    = "4.17.0"
+$SCRIPT_VERSION    = "4.18.0"
 $script:CliArgs    = @($args)                # command line (-UI -Port N -Lan -NoBrowser -UISelfTest), read by Module 16
 $ScriptPath        = $PSCommandPath          # Path to this script (for self-modification)
 $script:AppsConfig = @()                     # App database (in memory)
@@ -3362,11 +3377,11 @@ function ConvertTo-ComputerList {
 # Deploys apps to remote PCs over WinRM. Asks for alternate credentials when -AskCredential
 # (Read-Host, so it also works from the Web UI). Returns the result rows.
 function Invoke-RemoteDeploy {
-    param([string[]]$Computers, [object[]]$Apps, [ValidateSet('Install', 'Uninstall', 'UpgradeAll')][string]$Verb = 'Install', [switch]$AskCredential)
+    param([string[]]$Computers, [object[]]$Apps, [ValidateSet('Install', 'Uninstall', 'UpgradeAll')][string]$Verb = 'Install', [switch]$AskCredential, [pscredential]$Credential)
     $pcs = @($Computers | Where-Object { $_ }); $apps = @($Apps | Where-Object { $_ })
     if ($pcs.Count -eq 0 -or ($apps.Count -eq 0 -and $Verb -ne 'UpgradeAll')) { Show-Message "Nothing to deploy (no computers or no apps)." "Warning"; return @() }
-    $cred = $null
-    if ($AskCredential) {
+    $cred = $Credential
+    if ($AskCredential -and -not $cred) {
         $u = (Read-Host " User for the remote PCs (DOMAIN\user)").Trim()
         if ($u) { $pw = Read-Host " Password" -AsSecureString; $cred = New-Object System.Management.Automation.PSCredential($u, $pw) }
     }
@@ -3433,7 +3448,7 @@ function Show-RemoteDeployMenu {
     Show-PageTitle "DEPLOY TO OTHER PCs (WinRM)"
     Write-Host " Apps: $((@($Apps) | ForEach-Object { $_.Name }) -join ', ')" -ForegroundColor White
     Write-Host ""
-    Write-Host " Needs PowerShell remoting on the targets: run [Remote PCs] > agent mode on each one (or Enable-PSRemoting / GPO)," -ForegroundColor DarkGray
+    Write-Host " Needs PowerShell remoting on the targets: run [Remote Box] > agent mode on each one (or Enable-PSRemoting / GPO)," -ForegroundColor DarkGray
     Write-Host " an admin account on them" -ForegroundColor DarkGray
     Write-Host " and winget installed there for Winget / Store apps. Downloads run on each PC (SHA-256 checked)." -ForegroundColor DarkGray
     $t = (Read-Host " Computers (comma / space separated, @C:\path\list.txt, or ENTER = choose from the discovered PCs)").Trim()
@@ -3543,10 +3558,11 @@ function Get-ItbBeaconInfo {
     $winrm = $false
     try { $s = Get-Service -Name WinRM -ErrorAction Stop; $winrm = ($s.Status -eq 'Running') } catch { }
     $fq = ''; try { $fq = [Net.Dns]::GetHostEntry([Environment]::MachineName).HostName } catch { }
+    $nic = & $script:ItbNicSb
     return [ordered]@{
         Tool = 'ITToolBox'; Proto = 1; Host = [Environment]::MachineName; Fqdn = $fq; Version = $SCRIPT_VERSION
         OS = [Environment]::OSVersion.VersionString; Ips = @((Get-ItbLocalNets) | ForEach-Object { $_.Ip })
-        WinRM = $winrm; Admin = (Test-FleetAdmin); Group = $Group
+        WinRM = $winrm; Admin = (Test-FleetAdmin); Group = $Group; Mac = "$($nic.Mac)"; Bcast = "$($nic.Bcast)"
     }
 }
 
@@ -3605,6 +3621,7 @@ function Invoke-FleetStep {
 # with a LOCAL admin account). Returns the step log.
 function Enable-ItbAgent {
     param([string]$Group = '', [string]$AllowFrom = 'LocalSubnet', [switch]$Workgroup)
+    if (Test-ItbOrchestrator) { throw 'This PC is an Orchestrator. Turn Orchestrator off first (Remote Box): a PC is either Orchestrator or Agent, never both.' }
     if (-not (Test-FleetAdmin)) { throw 'Run ITToolBox as Administrator to prepare this PC.' }
     if ([string]::IsNullOrEmpty($ScriptPath)) { throw 'The script must run from a .ps1 file (not pasted in the console).' }
     $Group = "$Group".Trim(); if ($Group.Length -gt 64 -or $Group -match '[^\x20-\x7E]') { throw 'Invalid group name (max. 64 ASCII characters).' }
@@ -3701,7 +3718,7 @@ function Get-FleetPcs {
 }
 function Save-FleetPcs {
     param([object[]]$Pcs)
-    $rows = @($Pcs | Where-Object { $_ } | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; Target = "$($_.Target)"; Ip = "$($_.Ip)"; Version = "$($_.Version)"; OS = "$($_.OS)"; WinRM = [bool]$_.WinRM; Group = "$($_.Group)"; LastSeen = "$($_.LastSeen)"; Manual = [bool]$_.Manual } })
+    $rows = @($Pcs | Where-Object { $_ } | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; Target = "$($_.Target)"; Ip = "$($_.Ip)"; Version = "$($_.Version)"; OS = "$($_.OS)"; WinRM = [bool]$_.WinRM; Group = "$($_.Group)"; LastSeen = "$($_.LastSeen)"; Manual = [bool]$_.Manual; Mac = "$(ConvertTo-WolMac "$($_.Mac)")"; Bcast = "$($_.Bcast)" } })
     [IO.File]::WriteAllText((Get-FleetFile), (ConvertTo-Json -InputObject @($rows) -Depth 4), (New-Object Text.UTF8Encoding($false)))
 }
 function Add-FleetPc {
@@ -3710,12 +3727,244 @@ function Add-FleetPc {
     if ($n -notmatch '^[A-Za-z0-9][A-Za-z0-9\.\-]{0,252}$') { throw "Invalid name or IP '$n'." }
     $all = @(Get-FleetPcs)
     if ($all | Where-Object { $_.Name -ieq $n -or $_.Target -ieq $n -or $_.Ip -eq $n }) { return }
-    $all += [pscustomobject]@{ Name = $n; Target = $n; Ip = $(if ($n -match '^\d+\.\d+\.\d+\.\d+$') { $n } else { '' }); Version = ''; OS = ''; WinRM = $false; Group = ''; LastSeen = ''; Manual = $true }
+    $all += [pscustomobject]@{ Name = $n; Target = $n; Ip = $(if ($n -match '^\d+\.\d+\.\d+\.\d+$') { $n } else { '' }); Version = ''; OS = ''; WinRM = $false; Group = ''; LastSeen = ''; Manual = $true; Mac = ''; Bcast = '' }
     Save-FleetPcs $all
 }
 function Remove-FleetPc {
     param([string[]]$Names)
     Save-FleetPcs @(Get-FleetPcs | Where-Object { $Names -inotcontains $_.Name })
+}
+
+# ---- Remote Box (v4.18.0): role, wake, power, remote scripts ------------------------------------
+# A PC is EITHER Orchestrator (controls others) OR Agent (is controlled), never both.
+function Get-ItbRoleFile { return (Join-Path (Get-ItbSubDir 'fleet') 'role.json') }
+function Test-ItbAgentInstalled {
+    try { $f = Join-Path (Get-ItbAgentDir) 'agent.json'; if (Test-Path -LiteralPath $f) { return [bool](Get-Content -LiteralPath $f -Raw | ConvertFrom-Json).Enabled } } catch { }
+    return $false
+}
+function Test-ItbOrchestrator {
+    try { $f = Get-ItbRoleFile; if (Test-Path -LiteralPath $f) { return [bool](Get-Content -LiteralPath $f -Raw | ConvertFrom-Json).Orchestrator } } catch { }
+    return $false
+}
+function Get-ItbRole {
+    if (Test-ItbAgentInstalled) { return 'Agent' }
+    if (Test-ItbOrchestrator) { return 'Orchestrator' }
+    return 'None'
+}
+# Returns $null when done, or the reason it was refused.
+function Set-ItbOrchestrator {
+    param([bool]$On)
+    if ($On -and (Test-ItbAgentInstalled)) { return 'This PC is an Agent. Turn agent mode off first: a PC is either Orchestrator or Agent, never both.' }
+    try { [IO.File]::WriteAllText((Get-ItbRoleFile), (ConvertTo-Json -InputObject ([ordered]@{ Orchestrator = $On; Changed = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') })), (New-Object Text.UTF8Encoding($false))) }
+    catch { return "Could not save the role: $($_.Exception.Message)" }
+    Write-ItbHistory -Action $(if ($On) { 'Orchestrator on' } else { 'Orchestrator off' }) -Result 'OK'
+    return $null
+}
+function Assert-ItbOrchestrator {
+    if (Test-ItbAgentInstalled) { throw 'This PC is an Agent: it cannot control other PCs. Turn agent mode off and enable Orchestrator in Remote Box.' }
+    if (-not (Test-ItbOrchestrator)) { throw 'Orchestrator is off. Enable it in Remote Box first (a PC is either Orchestrator or Agent).' }
+}
+
+# Main NIC (default gateway first): Mac (AA:BB:..), Ip, Bcast. Runs locally and, as a script block, on remote PCs.
+$script:ItbNicSb = {
+    $best = $null
+    try {
+        foreach ($ni in [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+            if ($ni.OperationalStatus -ne [Net.NetworkInformation.OperationalStatus]::Up -or $ni.NetworkInterfaceType -eq [Net.NetworkInformation.NetworkInterfaceType]::Loopback) { continue }
+            $hex = $ni.GetPhysicalAddress().ToString(); if ($hex -notmatch '^[0-9A-F]{12}$') { continue }
+            $ip4 = $null
+            foreach ($ua in $ni.GetIPProperties().UnicastAddresses) { if ($ua.Address.AddressFamily -eq [Net.Sockets.AddressFamily]::InterNetwork -and $ua.IPv4Mask -and -not $ua.Address.ToString().StartsWith('169.254.')) { $ip4 = $ua; break } }
+            if (-not $ip4) { continue }
+            $ib = $ip4.Address.GetAddressBytes(); $mb = $ip4.IPv4Mask.GetAddressBytes()
+            $o = [pscustomobject]@{ Mac = ((0..5 | ForEach-Object { $hex.Substring($_ * 2, 2) }) -join ':'); Ip = $ip4.Address.ToString(); Bcast = ((0..3 | ForEach-Object { [int]$ib[$_] -bor (255 - [int]$mb[$_]) }) -join '.'); Gw = ($ni.GetIPProperties().GatewayAddresses.Count -gt 0) }
+            if (-not $best -or ($o.Gw -and -not $best.Gw)) { $best = $o }
+        }
+    } catch { }
+    if ($best) { return [pscustomobject]@{ Mac = $best.Mac; Ip = $best.Ip; Bcast = $best.Bcast } }
+    return [pscustomobject]@{ Mac = ''; Ip = ''; Bcast = '' }
+}
+
+function Read-FleetCredential {
+    $u = (Read-Host " User for the remote PCs (DOMAIN\user)").Trim()
+    if (-not $u) { return $null }
+    $pw = Read-Host " Password" -AsSecureString
+    return (New-Object System.Management.Automation.PSCredential($u, $pw))
+}
+
+# MAC of a known PC: saved value, then WinRM query, then the ARP / neighbor cache. Saves what it finds.
+function Resolve-FleetMac {
+    param([string]$Name, [pscredential]$Credential)
+    $all = @(Get-FleetPcs); $pc = $all | Where-Object { $_.Name -ieq $Name } | Select-Object -First 1
+    if (-not $pc) { return $null }
+    if ($pc.Mac -and (ConvertTo-WolMac $pc.Mac)) { return $pc }
+    $nic = $null
+    try {
+        $tgt = if ($pc.Target) { "$($pc.Target)" } else { "$($pc.Name)" }
+        Initialize-FleetClient -Targets @($tgt)
+        $ia = @{ ComputerName = $tgt; ScriptBlock = $script:ItbNicSb; ErrorAction = 'Stop' }; if ($Credential) { $ia.Credential = $Credential }
+        $nic = Invoke-Command @ia
+    } catch { }
+    if (-not $nic -or -not (ConvertTo-WolMac "$($nic.Mac)")) {
+        $nic = $null
+        try {
+            $ip = "$($pc.Ip)"
+            if ($ip -match '^\d+\.\d+\.\d+\.\d+$') {
+                $m = ''
+                if (Get-Command Get-NetNeighbor -ErrorAction SilentlyContinue) { $m = "$((Get-NetNeighbor -IPAddress $ip -ErrorAction SilentlyContinue | Where-Object { $_.LinkLayerAddress -and $_.State -ne 'Unreachable' } | Select-Object -First 1).LinkLayerAddress)" }
+                if (-not (ConvertTo-WolMac $m)) { $a = (& arp -a $ip 2>$null | Out-String); $mm = [regex]::Match($a, '([0-9A-Fa-f]{2}[-:]){5}[0-9A-Fa-f]{2}'); if ($mm.Success) { $m = $mm.Value } }
+                if (ConvertTo-WolMac $m) { $nic = [pscustomobject]@{ Mac = $m; Ip = $ip; Bcast = '' } }
+            }
+        } catch { }
+    }
+    if (-not $nic) { return $pc }
+    $pc.Mac = ConvertTo-WolMac "$($nic.Mac)"
+    if ($nic.Bcast) { $pc.Bcast = "$($nic.Bcast)" }
+    if (-not $pc.Ip -and $nic.Ip) { $pc.Ip = "$($nic.Ip)" }
+    Save-FleetPcs $all
+    return $pc
+}
+
+# Adds a known PC to Wake on LAN (MAC and broadcast are obtained automatically). Returns $null or the reason it failed.
+function Add-FleetPcToWol {
+    param([string]$Name, [pscredential]$Credential)
+    $pc = Resolve-FleetMac -Name $Name -Credential $Credential
+    if (-not $pc) { return "PC '$Name' is not in the list." }
+    $mac = ConvertTo-WolMac "$($pc.Mac)"
+    if (-not $mac) { return "Could not get the MAC of '$($pc.Name)'. Discover it again (agent v4.18+), make WinRM reachable, or add it by hand in Wake on LAN." }
+    if (Get-WolDeviceByMac $mac) { return $null }
+    $bc = "$($pc.Bcast)"; if ($bc -and -not (Test-WolBroadcast $bc)) { $bc = '' }
+    return (Add-WolDevice -Name $pc.Name -Mac $mac -Broadcast $bc -IP "$($pc.Ip)")
+}
+
+# Wakes known PCs (MAC from the list, Wake on LAN devices or auto-detected). Returns rows { Name; Mac; Sent; Detail }.
+function Invoke-FleetWake {
+    param([string[]]$Names)
+    $rows = @()
+    foreach ($n in @($Names | Where-Object { $_ })) {
+        $pc = Resolve-FleetMac -Name $n; $mac = $null; $bc = ''
+        if ($pc) { $mac = ConvertTo-WolMac "$($pc.Mac)"; $bc = "$($pc.Bcast)" }
+        if (-not $mac) { $w = Get-WolDevice $n; if ($w) { $mac = $w.MAC; $bc = "$($w.Broadcast)" } }
+        if (-not $mac) { $rows += [pscustomobject]@{ Name = $n; Mac = ''; Sent = 0; Detail = 'MAC unknown (discover it with an agent v4.18+ or add it to Wake on LAN)' }; continue }
+        if ($bc -and -not (Test-WolBroadcast $bc)) { $bc = '' }
+        $r = Send-WolPacket -Mac $mac -Broadcast $bc
+        $rows += [pscustomobject]@{ Name = $n; Mac = $mac; Sent = [int]$r.Sent; Detail = $(if ($r.Sent -gt 0) { 'magic packet sent' } else { 'could not send' }) }
+        Write-ItbHistory -Action 'Remote wake' -Result $(if ($r.Sent -gt 0) { 'OK' } else { 'FAILED' }) -Target $n -Detail $mac
+    }
+    return @($rows)
+}
+
+# "90" (s) | 30s | 10m | 2h | 1d | 22:30 (next time today/tomorrow) -> seconds, or -1 when invalid. Max 30 days.
+function ConvertTo-DelaySeconds {
+    param([string]$Text)
+    $t = "$Text".Trim().ToLowerInvariant(); $s = -1
+    if ($t -match '^(\d{1,7})\s*(s|m|h|d)?$') { $mul = switch ($Matches[2]) { 'm' { 60 } 'h' { 3600 } 'd' { 86400 } default { 1 } }; $s = [int64]$Matches[1] * $mul }
+    elseif ($t -match '^([01]?\d|2[0-3]):([0-5]\d)$') { $at = (Get-Date).Date.AddHours([int]$Matches[1]).AddMinutes([int]$Matches[2]); if ($at -le (Get-Date)) { $at = $at.AddDays(1) }; $s = [int64][Math]::Ceiling(($at - (Get-Date)).TotalSeconds) }
+    if ($s -lt 0 -or $s -gt 2592000) { return -1 }
+    return [int]$s
+}
+function Get-FleetPowerArgs {
+    param([ValidateSet('Shutdown', 'Restart', 'Cancel')][string]$Action, [int]$DelaySec = 0, [string]$Message = '', [switch]$Force)
+    if ($Action -eq 'Cancel') { return @('/a') }
+    $d = [Math]::Max(0, [Math]::Min($DelaySec, 2592000))
+    $a = @($(if ($Action -eq 'Restart') { '/r' } else { '/s' }), '/t', "$d")
+    if ($Force) { $a += '/f' }
+    $m = ("$Message" -replace '[^\x20-\x7E]', '').Trim(); if ($m.Length -gt 200) { $m = $m.Substring(0, 200) }
+    if ($m) { $a += '/c'; $a += $m }
+    return $a
+}
+
+$script:RemotePowerSb = {
+    param([string[]]$A, [string]$Action)
+    $o = & (Join-Path $env:SystemRoot 'System32\shutdown.exe') @A 2>&1 | Out-String
+    [pscustomobject]@{ Computer = $env:COMPUTERNAME; Name = $Action; ID = 'shutdown.exe'; Code = $LASTEXITCODE; Detail = (($o -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 1) -join '').Trim() }
+}
+$script:RemoteScriptSb = {
+    param($Items)
+    foreach ($it in @($Items)) {
+        $r = @{ Code = $null; Detail = '' }
+        $tmp = Join-Path $env:TEMP ('itb_' + [Guid]::NewGuid().ToString('N') + '.ps1')
+        try {
+            [IO.File]::WriteAllText($tmp, [string]$it.Code, (New-Object Text.UTF8Encoding($true)))
+            $exe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+            if ($it.Engine -eq '7') { $p7 = (Get-Command pwsh.exe -ErrorAction SilentlyContinue).Source; if (-not $p7) { throw 'PowerShell 7 is not installed on this PC' }; $exe = $p7 }
+            $o = & $exe -NoProfile -ExecutionPolicy Bypass -File $tmp @($it.Args) 2>&1 | Out-String
+            $r.Code = $LASTEXITCODE; $r.Detail = (($o -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 1) -join '').Trim()
+        } catch { $r.Detail = $_.Exception.Message } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+        [pscustomobject]@{ Computer = $env:COMPUTERNAME; Name = $it.Name; ID = 'script'; Code = $r.Code; Detail = $r.Detail }
+    }
+}
+
+# Runs a script block on several PCs over WinRM (check, parallel job, live progress). Returns rows { Computer; Name; ID; Code; Detail }.
+function Invoke-FleetJob {
+    param([string[]]$Computers, [scriptblock]$Sb, [object[]]$Arg = @(), [string]$Activity = 'Remote task', [string]$Label = 'task', [pscredential]$Credential)
+    $pcs = @($Computers | Where-Object { $_ }); $ok = @(); $rows = @(); $i = 0
+    if ($pcs.Count -eq 0) { return @() }
+    Initialize-FleetClient -Targets $pcs
+    foreach ($pc in $pcs) {
+        $i++; Show-Progress -Activity $Activity -Status ("Checking WinRM {0}/{1}: {2}" -f $i, $pcs.Count, $pc) -Percent ([int]($i * 20 / $pcs.Count)) -Id 6
+        try { $wa = @{ ComputerName = $pc; ErrorAction = 'Stop' }; if ($Credential) { $wa.Credential = $Credential; $wa.Authentication = 'Default' }; [void](Test-WSMan @wa); $ok += $pc }
+        catch { $em = "$($_.Exception.Message)".Split("`n")[0]; $hint = Get-WinrmHint $em; Write-Host "  [X] $pc : WinRM not reachable ($em)" -ForegroundColor Red; if ($hint) { Write-Host "      -> $hint" -ForegroundColor Yellow }; $rows += [pscustomobject]@{ Computer = $pc; Name = $Label; ID = ''; Code = $null; Detail = $(if ($hint) { "WinRM not reachable: $hint" } else { 'WinRM not reachable' }) } }
+    }
+    if ($ok.Count -gt 0) {
+        $ia = @{ ComputerName = $ok; ScriptBlock = $Sb; ArgumentList = $Arg; AsJob = $true; ThrottleLimit = 16 }
+        if ($Credential) { $ia.Credential = $Credential }
+        $job = Invoke-Command @ia; $t0 = [datetime]::UtcNow
+        try {
+            while ($job.State -eq 'Running' -or $job.State -eq 'NotStarted') {
+                $done = @($job.ChildJobs | Where-Object { $_.State -ne 'Running' -and $_.State -ne 'NotStarted' }).Count
+                Show-Progress -Activity $Activity -Status ("{0}/{1} PC(s) finished - {2}" -f $done, $ok.Count, (Format-Elapsed ([datetime]::UtcNow - $t0).TotalSeconds)) -Percent (20 + [int]($done * 80 / $ok.Count)) -Id 6
+                if ($global:ITB_ProgressHook -and (Get-Command UI-CheckCancel -ErrorAction SilentlyContinue)) { try { UI-CheckCancel } catch { Stop-Job $job; throw } }
+                Start-Sleep -Milliseconds 500
+            }
+            $rows += @(Receive-Job $job -ErrorAction SilentlyContinue | Select-Object Computer, Name, ID, Code, Detail)
+            foreach ($cj in @($job.ChildJobs | Where-Object { $_.State -eq 'Failed' })) { $rows += [pscustomobject]@{ Computer = $cj.Location; Name = $Label; ID = ''; Code = $null; Detail = "$($cj.JobStateInfo.Reason.Message)".Split("`n")[0] } }
+        } finally { Remove-Job $job -Force -ErrorAction SilentlyContinue; Complete-Progress -Id 6 }
+    } else { Complete-Progress -Id 6 }
+    return @($rows)
+}
+function Write-FleetRows {
+    param([object[]]$Rows, [string]$Action)
+    Write-Host ""
+    foreach ($r in @($Rows)) {
+        $res = Get-ExitResult $r.Code
+        Write-ItbHistory -Action $Action -App @{ Name = $r.Name; ID = $r.ID; Type = '' } -Result $res -Code $r.Code -Detail $r.Detail -Target $r.Computer
+        $col = switch ($res) { 'OK' { 'Green' } 'NO CHANGE' { 'Gray' } default { 'Red' } }
+        Write-Host ("  {0,-18} {1,-28} {2,-9} {3}" -f $r.Computer, $r.Name, $res, $(if ($null -ne $r.Code) { "code $($r.Code) " } else { '' }) + $r.Detail) -ForegroundColor $col
+    }
+    $nOk = @($Rows | Where-Object { (Get-ExitResult $_.Code) -notin @('FAILED', 'UNKNOWN') }).Count
+    Show-Message ("{0}: {1} of {2} result(s) OK." -f $Action, $nOk, @($Rows).Count) $(if ($nOk -eq @($Rows).Count) { 'Success' } else { 'Warning' })
+}
+
+# Power control on remote PCs: Shutdown | Restart | Cancel (scheduled). -DelaySec 0 = now; > 0 = scheduled restart / shutdown.
+function Invoke-FleetPower {
+    param([string[]]$Computers, [ValidateSet('Shutdown', 'Restart', 'Cancel')][string]$Action, [int]$DelaySec = 0, [string]$Message = '', [switch]$Force, [pscredential]$Credential, [switch]$AskCredential)
+    $pcs = @($Computers | Where-Object { $_ })
+    if ($pcs.Count -eq 0) { Show-Message "No computers selected." "Warning"; return @() }
+    if ($AskCredential -and -not $Credential) { $Credential = Read-FleetCredential }
+    $a = Get-FleetPowerArgs -Action $Action -DelaySec $DelaySec -Message $Message -Force:$Force
+    $lab = if ($Action -eq 'Cancel') { 'Cancel scheduled' } elseif ($DelaySec -gt 0) { "Scheduled $($Action.ToLower()) (${DelaySec}s)" } else { $Action }
+    $rows = Invoke-FleetJob -Computers $pcs -Sb $script:RemotePowerSb -Arg (@(, $a) + @($Action)) -Activity "Remote $($Action.ToLower())" -Label $lab -Credential $Credential
+    foreach ($r in @($rows)) { if ($r.Name -eq $Action) { $r.Name = $lab } }
+    Write-FleetRows -Rows $rows -Action "Remote $($Action.ToLower())"
+    return @($rows)
+}
+
+# Runs library scripts ({Name; Engine; Source; Url; Code; Params}) on remote PCs. Link scripts are downloaded here once.
+function Invoke-RemoteScripts {
+    param([string[]]$Computers, [object[]]$Scripts, [pscredential]$Credential, [switch]$AskCredential)
+    $pcs = @($Computers | Where-Object { $_ }); $items = @()
+    if ($pcs.Count -eq 0 -or @($Scripts).Count -eq 0) { Show-Message "Nothing to run (no computers or no scripts)." "Warning"; return @() }
+    if ($AskCredential -and -not $Credential) { $Credential = Read-FleetCredential }
+    foreach ($s in @($Scripts)) {
+        $code = if ($s.Source -eq 'Url') { Get-RemoteScriptContent -Url $s.Url } else { $s.Code }
+        if ($null -eq $code -or "$code".Trim() -eq '') { Show-Message "$($s.Name): no code to run (skipped)." "Warning"; continue }
+        $items += [pscustomobject]@{ Name = "$($s.Name)"; Engine = $(if ($s.Engine -eq '7') { '7' } else { '5.1' }); Code = [string]$code; Args = @(Split-ArgumentString "$($s.Params)") }
+    }
+    if ($items.Count -eq 0) { return @() }
+    Write-Host (" Running {0} script(s) on {1} PC(s): {2}" -f $items.Count, $pcs.Count, (($items | ForEach-Object { $_.Name }) -join ', ')) -ForegroundColor Cyan
+    $rows = Invoke-FleetJob -Computers $pcs -Sb $script:RemoteScriptSb -Arg @(, $items) -Activity 'Remote scripts' -Label 'scripts' -Credential $Credential
+    Write-FleetRows -Rows $rows -Action 'Remote script'
+    return @($rows)
 }
 
 # Broadcasts a discovery request and collects the answers for -Seconds. -Extra: more targets (CIDR / IP / name),
@@ -3744,7 +3993,7 @@ function Find-ItbPcs {
                 if ($b.Length -gt 4096) { continue }
                 $j = [Text.Encoding]::UTF8.GetString($b) | ConvertFrom-Json
                 if ($j.Tool -ne 'ITToolBox' -or -not $j.Host -or "$($j.Host)" -notmatch '^[A-Za-z0-9][A-Za-z0-9\.\-_]{0,63}$') { continue }
-                $found["$($j.Host)".ToLowerInvariant()] = [pscustomobject]@{ Name = "$($j.Host)"; Target = "$($j.Host)"; Ip = $ep.Address.ToString(); Version = "$($j.Version)"; OS = "$($j.OS)"; WinRM = [bool]$j.WinRM; Group = "$($j.Group)"; LastSeen = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); Manual = $false; Online = $true }
+                $found["$($j.Host)".ToLowerInvariant()] = [pscustomobject]@{ Name = "$($j.Host)"; Target = "$($j.Host)"; Ip = $ep.Address.ToString(); Version = "$($j.Version)"; OS = "$($j.OS)"; WinRM = [bool]$j.WinRM; Group = "$($j.Group)"; LastSeen = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); Manual = $false; Online = $true; Mac = $(ConvertTo-WolMac "$($j.Mac)"); Bcast = "$($j.Bcast)" }
             } catch { }
         }
     } finally { try { $udp.Close() } catch { }; Complete-Progress -Id 7 }
@@ -3755,6 +4004,8 @@ function Find-ItbPcs {
         if (-not $ok) { $p.Target = $p.Ip }
     }
     $res = @($found.Values | Sort-Object Name)
+    $prev = @{}; foreach ($o in @(Get-FleetPcs)) { $prev["$($o.Name)".ToLowerInvariant()] = $o }
+    foreach ($p in $res) { $o = $prev[$p.Name.ToLowerInvariant()]; if ($o) { if (-not $p.Mac -and $o.Mac) { $p.Mac = "$($o.Mac)" }; if (-not $p.Bcast -and $o.Bcast) { $p.Bcast = "$($o.Bcast)" } } }
     if (-not $NoSave -and $res.Count -gt 0) {
         $all = @(Get-FleetPcs | Where-Object { -not $found.ContainsKey("$($_.Name)".ToLowerInvariant()) }) + $res
         Save-FleetPcs ($all | Sort-Object Name)
@@ -3808,19 +4059,22 @@ function Get-FleetGuideLines {
     return @(
         'HOW IT WORKS',
         '  Orders travel over WinRM (PowerShell remoting, port 5985) with a Windows administrator account.',
-        '  ITToolBox adds two things on top: AGENT mode (prepares a PC) and the ORCHESTRATOR (finds PCs and deploys).',
+        '  ITToolBox adds two things on top: AGENT mode (prepares a PC) and the ORCHESTRATOR (finds PCs and controls them).',
         '',
         '1) ON EACH PC YOU WANT TO MANAGE  (agent)',
-        '   Run ITToolBox as Administrator > Remote PCs > "This PC: agent mode" > Prepare.',
+        '   Run ITToolBox as Administrator > Remote Box > "This PC: agent mode" > Prepare.',
         '   It enables WinRM, opens the firewall only for your subnet (or the scope you choose), keeps a copy of',
         '   the script in ProgramData and runs a hidden SYSTEM task at boot that answers discovery (UDP 47820).',
         '   Shortcut: choose "Agent Mode" on the start screen (or Settings > Start mode) and it does it for you.',
         '   Many PCs at once: run the same on each with a GPO / script, or use: ITToolBox.ps1 -EnableAgent',
         '',
         '2) ON YOUR PC  (orchestrator)',
-        '   Remote PCs > [1] Discover: finds every PC running the agent on your network(s).',
+        '   Remote Box > [1] Discover: finds every PC running the agent on your network(s).',
         '   Other subnets: type them (10.0.5.0/24) - broadcasts do not cross routers. You can also add PCs by name.',
-        '   Then pick PCs and: install / uninstall apps, or update everything.',
+        '   Then pick PCs and: install apps, packs and scripts, uninstall, update everything, or control their power:',
+        '   Wake on LAN (turn on saved PCs), shut down, restart, scheduled restart / shutdown (30m, 2h, 22:30) and cancel.',
+        '   Add PCs to Wake on LAN: the MAC and broadcast are detected automatically (discovery, WinRM or ARP cache).',
+        '   ROLE: a PC is either Orchestrator or Agent, never both. Enable the one you need in Remote Box; turn it off to switch.',
         '',
         '3) ACCOUNTS',
         '   Domain: your admin account just works (Kerberos). Nothing else to do.',
@@ -3837,7 +4091,7 @@ function Get-FleetGuideLines {
 }
 function Show-FleetGuide {
     Show-Header
-    Show-PageTitle "REMOTE PCs - HOW IT WORKS"
+    Show-PageTitle "REMOTE BOX - HOW IT WORKS"
     foreach ($l in (Get-FleetGuideLines)) { $c = if ($l -match '^[A-Z0-9\)]') { 'Cyan' } else { 'Gray' }; Write-Host (' ' + $l) -ForegroundColor $c }
     Wait-KeyPress
 }
@@ -3934,7 +4188,7 @@ function Show-ItbAgentMode {
         Write-Host (" WinRM: {0}   Firewall: {1}   Answers discovery: {2}" -f (& $y $s.WinRM), (& $y $s.Firewall), (& $y $s.Listening)) -ForegroundColor Gray
         Write-Host (" Allowed from  : {0}    Group: '{1}'" -f $s.AllowFrom, $s.Group) -ForegroundColor Gray
         Write-Host ""
-        if ($s.Running -and $s.WinRM) { Write-Host " READY: this PC can be found and controlled from the orchestrator (Remote PCs > Discover)." -ForegroundColor Green }
+        if ($s.Running -and $s.WinRM) { Write-Host " READY: this PC can be found and controlled from the orchestrator (Remote Box > Discover)." -ForegroundColor Green }
         else { Write-Host " NOT READY: see the status above." -ForegroundColor Red }
         Write-Host ""
         Write-Host "   [R] Refresh" -ForegroundColor Cyan
@@ -3950,42 +4204,135 @@ function Show-ItbAgentMode {
     } while ($true)
 }
 
+# Apps + packs + scripts picker for the remote install. Returns @{ Apps; Scripts } or $null.
+function Select-RemoteInstallItems {
+    $apps = @(); $scripts = @()
+    do {
+        Write-Host ""
+        Write-Host ("   Selected: {0} app(s), {1} script(s)" -f $apps.Count, $scripts.Count) -ForegroundColor DarkGray
+        Write-Host "   [A] Choose apps   [P] Choose packs   [S] Choose scripts   [G] Go   [B] Cancel" -ForegroundColor Cyan
+        switch ((Read-Host " Option").Trim().ToUpper()) {
+            'A' { $it = Get-AppItems; if ($it.Count) { $r = Invoke-SelectionMenu -Title "CHOOSE APPS" -Items $it -Actions @(@{ Key = 'G'; Text = 'Add the selected apps' }) -GroupByTag; if ($r -and $r.Action -eq 'G') { $apps += @($r.Items) } } }
+            'P' {
+                $pk = @($script:AppLists); if ($pk.Count -eq 0) { Show-Message "There are no packs." "Warning"; break }
+                $pi = @($pk | ForEach-Object { [pscustomobject]@{ Label = $_.Name; Value = $_; Tag = 'Packs'; Disabled = $false; Note = ("{0} app(s)" -f @($_.Apps).Count) } })
+                $r = Invoke-SelectionMenu -Title "CHOOSE PACKS" -Items $pi -Actions @(@{ Key = 'G'; Text = 'Add the apps of the selected packs' }) -GroupByTag
+                if ($r -and $r.Action -eq 'G') { foreach ($p in @($r.Items)) { $apps += @($p.Apps) } }
+            }
+            'S' { $it = Get-ScriptItems; if ($it.Count) { $r = Invoke-SelectionMenu -Title "CHOOSE SCRIPTS" -Items $it -Actions @(@{ Key = 'G'; Text = 'Add the selected scripts' }) -GroupByTag; if ($r -and $r.Action -eq 'G') { $scripts += @($r.Items) } } else { Show-Message "The script library is empty." "Warning" } }
+            'G' { if ($apps.Count + $scripts.Count -gt 0) { $seen = @{}; $ua = @($apps | Where-Object { $_ -and -not $seen["$($_.Name)".ToLowerInvariant()]++ }); return @{ Apps = $ua; Scripts = @($scripts | Select-Object -Unique) } } }
+            'B' { return $null }
+        }
+    } while ($true)
+}
+
+function Show-RemoteInstallMenu {
+    $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { return }
+    $sel = Select-RemoteInstallItems; if (-not $sel) { return }
+    $ac = ((Read-Host " Use other credentials? (Y/N, N = your current account)").Trim().ToUpper() -in @('Y', 'S'))
+    if ((Read-Host (" Install {0} app(s) and run {1} script(s) on {2} PC(s). Type YES to continue" -f @($sel.Apps).Count, @($sel.Scripts).Count, $pcs.Count)).Trim().ToUpper() -ne 'YES') { return }
+    $cred = $null; if ($ac) { $cred = Read-FleetCredential }
+    if (@($sel.Apps).Count -gt 0) { [void](Invoke-RemoteDeploy -Computers $pcs -Apps $sel.Apps -Verb Install -Credential $cred) }
+    if (@($sel.Scripts).Count -gt 0) { [void](Invoke-RemoteScripts -Computers $pcs -Scripts $sel.Scripts -Credential $cred) }
+    Wait-KeyPress
+}
+
+function Show-FleetPowerMenu {
+    do {
+        Show-Header
+        Show-PageTitle "REMOTE BOX: POWER"
+        Write-Host "   [1] Wake on LAN  (turn on saved PCs)" -ForegroundColor Green
+        Write-Host "   [2] Shut down PCs" -ForegroundColor Red
+        Write-Host "   [3] Restart PCs" -ForegroundColor Yellow
+        Write-Host "   [4] Scheduled restart / shutdown  (in 30m, 2h, or at 22:30)" -ForegroundColor Magenta
+        Write-Host "   [5] Cancel a scheduled restart / shutdown" -ForegroundColor Cyan
+        Show-PageFooter "[1-5] Choose`n[B] Back"
+        $o = (Read-Host).Trim().ToUpper()
+        if ($o -eq 'B') { return }
+        if ($o -notin @('1', '2', '3', '4', '5')) { continue }
+        $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { continue }
+        if ($o -eq '1') {
+            $rows = @(Invoke-FleetWake -Names $pcs)
+            foreach ($r in $rows) { Write-Host ("  {0,-18} {1,-18} {2}" -f $r.Name, $r.Mac, $r.Detail) -ForegroundColor $(if ($r.Sent -gt 0) { 'Green' } else { 'Red' }) }
+            Wait-KeyPress; continue
+        }
+        $act = 'Shutdown'; $delay = 0; $msg = ''
+        if ($o -eq '3') { $act = 'Restart' }
+        if ($o -eq '5') { $act = 'Cancel' }
+        if ($o -eq '4') {
+            if ((Read-Host " [R] Restart  [S] Shut down (ENTER = R)").Trim().ToUpper() -eq 'S') { $act = 'Shutdown' } else { $act = 'Restart' }
+            $delay = ConvertTo-DelaySeconds (Read-Host " When? 30s | 30m | 2h | 22:30")
+            if ($delay -le 0) { Show-Message "Invalid time." "Error"; Wait-KeyPress; continue }
+        }
+        if ($act -ne 'Cancel') { $msg = (Read-Host " Message shown to the user (ENTER = none)").Trim() }
+        $ac = ((Read-Host " Use other credentials? (Y/N)").Trim().ToUpper() -in @('Y', 'S'))
+        if ((Read-Host (" {0} {1} PC(s). Type YES to continue" -f $act, $pcs.Count)).Trim().ToUpper() -ne 'YES') { continue }
+        [void](Invoke-FleetPower -Computers $pcs -Action $act -DelaySec $delay -Message $msg -AskCredential:$ac)
+        Wait-KeyPress
+    } while ($true)
+}
+
 function Show-FleetMenu {
     $online = @()
     do {
+        $role = Get-ItbRole
         Show-Header
-        Show-PageTitle "REMOTE PCs (orchestrator)"
+        Show-PageTitle "REMOTE BOX"
+        Write-Host (" Role of this PC: {0}" -f $(switch ($role) { 'Orchestrator' { 'ORCHESTRATOR (controls other PCs)' } 'Agent' { 'AGENT (can be controlled; cannot control others)' } default { 'not set' } })) -ForegroundColor $(if ($role -eq 'None') { 'Yellow' } else { 'Green' })
+        if ($role -ne 'Orchestrator') {
+            Write-Host ""
+            if ($role -eq 'Agent') {
+                Write-Host "   [7] Agent mode status / turn it off" -ForegroundColor White
+            } else {
+                Write-Host "   [O] Enable ORCHESTRATOR on this PC  (find PCs, install, power, Wake on LAN)" -ForegroundColor Green
+                Write-Host "   [7] Enable AGENT mode on this PC    (be controlled by an orchestrator)" -ForegroundColor White
+            }
+            Write-Host "   [8] How it works / setup guide" -ForegroundColor White
+            Show-PageFooter "[O/7/8] Choose`n[B] Back"
+            switch ((Read-Host).Trim().ToUpper()) {
+                'O' { if ($role -eq 'None') { $e = Set-ItbOrchestrator $true; if ($e) { Show-Message $e "Error"; Wait-KeyPress } } }
+                '7' { Show-FleetAgentMenu }
+                '8' { Show-FleetGuide }
+                'B' { return }
+            }
+            continue
+        }
         $known = @(Get-FleetPcs)
         Write-Host (" Known PCs: {0}   |   answering now: {1}" -f $known.Count, @($online).Count) -ForegroundColor DarkGray
         Show-FleetPcTable -Pcs $known -OnlineNames @($online | ForEach-Object { $_.Name })
         Write-Host ""
         Write-Host "   [1] Discover PCs running ITToolBox  (broadcast + optional other subnets)" -ForegroundColor Cyan
-        Write-Host "   [2] Install apps on PCs" -ForegroundColor Green
+        Write-Host "   [2] Install on PCs  (apps, packs, scripts)" -ForegroundColor Green
         Write-Host "   [3] Uninstall apps on PCs" -ForegroundColor Red
         Write-Host "   [4] Update all apps on PCs  (winget upgrade --all)" -ForegroundColor Magenta
-        Write-Host "   [5] Test connection (WinRM) to PCs" -ForegroundColor Yellow
-        Write-Host "   [6] Add / remove PCs in the list" -ForegroundColor Yellow
-        Write-Host "   [7] THIS PC: agent mode  (prepare it to receive orders)" -ForegroundColor White
+        Write-Host "   [5] Power: wake, shut down, restart, scheduled restart" -ForegroundColor Yellow
+        Write-Host "   [6] Test connection (WinRM) to PCs" -ForegroundColor Yellow
+        Write-Host "   [7] Add / remove PCs in the list" -ForegroundColor Yellow
+        Write-Host "   [W] Add PCs to Wake on LAN  (MAC detected automatically)" -ForegroundColor Cyan
         Write-Host "   [8] How it works / setup guide" -ForegroundColor White
-        Show-PageFooter "[1-8] Choose`n[B] Back"
+        Write-Host "   [O] Turn Orchestrator off  (to use this PC as an Agent)" -ForegroundColor DarkGray
+        Show-PageFooter "[1-8, W, O] Choose`n[B] Back"
         switch ((Read-Host).Trim().ToUpper()) {
             '1' {
                 $g = (Read-Host " Group (ENTER = none)").Trim()
                 $x = (Read-Host " Other subnets / IPs to probe (e.g. 10.0.5.0/24 ; ENTER = only this LAN)").Trim()
                 $online = @(Find-ItbPcs -Group $g -Extra @($x))
                 if ($online.Count -eq 0) { Show-Message "No PC answered. Is agent mode ON there? (they must be on the same LAN or in the subnets you typed)" "Warning"; Wait-KeyPress }
-                else { Show-Message ("{0} PC(s) found and saved to the list." -f $online.Count) "Success"; Start-Sleep -Milliseconds 800 }
+                else {
+                    Show-Message ("{0} PC(s) found and saved to the list." -f $online.Count) "Success"
+                    if ((Read-Host " Add them to Wake on LAN too? (Y/N)").Trim().ToUpper() -in @('Y', 'S')) { foreach ($p in $online) { $e = Add-FleetPcToWol -Name $p.Name; Write-Host ("  {0,-18} {1}" -f $p.Name, $(if ($e) { $e } else { 'in Wake on LAN' })) -ForegroundColor $(if ($e) { 'Yellow' } else { 'Green' }) }; Wait-KeyPress }
+                }
             }
-            { $_ -in @('2', '3') } {
-                $verb = if ($_ -eq '2') { 'Install' } else { 'Uninstall' }
+            '2' { Show-RemoteInstallMenu }
+            '3' {
                 $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { break }
                 $items = Get-AppItems
                 if ($items.Count -eq 0) { Show-Message "The catalog is empty." "Warning"; Wait-KeyPress; break }
-                $res = Invoke-SelectionMenu -Title ("{0} ON {1} PC(S): CHOOSE APPS" -f $verb.ToUpper(), $pcs.Count) -Items $items -Actions @(@{ Key = 'G'; Text = "$verb on the selected PCs" }) -GroupByTag
+                $res = Invoke-SelectionMenu -Title ("UNINSTALL ON {0} PC(S): CHOOSE APPS" -f $pcs.Count) -Items $items -Actions @(@{ Key = 'G'; Text = "Uninstall on the selected PCs" }) -GroupByTag
                 if (-not $res -or $res.Action -ne 'G' -or @($res.Items).Count -eq 0) { break }
                 $ac = ((Read-Host " Use other credentials? (Y/N, N = your current account)").Trim().ToUpper() -in @('Y', 'S'))
-                if ((Read-Host (" {0} {1} app(s) on {2} PC(s). Type YES to continue" -f $verb, @($res.Items).Count, $pcs.Count)).Trim().ToUpper() -ne 'YES') { break }
-                [void](Invoke-RemoteDeploy -Computers $pcs -Apps $res.Items -Verb $verb -AskCredential:$ac)
+                if ((Read-Host (" Uninstall {0} app(s) on {1} PC(s). Type YES to continue" -f @($res.Items).Count, $pcs.Count)).Trim().ToUpper() -ne 'YES') { break }
+                [void](Invoke-RemoteDeploy -Computers $pcs -Apps $res.Items -Verb Uninstall -AskCredential:$ac)
                 Wait-KeyPress
             }
             '4' {
@@ -3995,7 +4342,8 @@ function Show-FleetMenu {
                 [void](Invoke-RemoteDeploy -Computers $pcs -Apps @() -Verb UpgradeAll -AskCredential:$ac)
                 Wait-KeyPress
             }
-            '5' {
+            '5' { Show-FleetPowerMenu }
+            '6' {
                 $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { break }
                 Initialize-FleetClient -Targets $pcs
                 foreach ($p in $pcs) {
@@ -4004,7 +4352,7 @@ function Show-FleetMenu {
                 }
                 Wait-KeyPress
             }
-            '6' {
+            '7' {
                 $t = (Read-Host " Add names / IPs (space separated) or type -name to remove (ENTER = cancel)").Trim()
                 if ($t) {
                     foreach ($x in @($t -split '[,;\s]+' | Where-Object { $_ })) {
@@ -4012,10 +4360,14 @@ function Show-FleetMenu {
                     }
                 }
             }
-            '7' { Show-FleetAgentMenu }
+            'W' {
+                $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { break }
+                foreach ($n in $pcs) { $e = Add-FleetPcToWol -Name $n; Write-Host ("  {0,-18} {1}" -f $n, $(if ($e) { $e } else { 'in Wake on LAN' })) -ForegroundColor $(if ($e) { 'Yellow' } else { 'Green' }) }
+                Wait-KeyPress
+            }
             '8' { Show-FleetGuide }
+            'O' { $e = Set-ItbOrchestrator $false; if ($e) { Show-Message $e "Error"; Wait-KeyPress } }
             'B' { return }
-            '' { }
         }
     } while ($true)
 }
@@ -14071,7 +14423,7 @@ Apps: {0} ||| Apps: {0}
 Needs PowerShell remoting on the targets (Enable-PSRemoting / GPO), an admin account on them ||| Requiere PowerShell remoting en los destinos (Enable-PSRemoting / GPO), una cuenta de administrador en ellos
 and winget installed there for Winget / Store apps. Downloads run on each PC (SHA-256 checked). ||| y winget instalado alli para apps Winget / Store. Las descargas se ejecutan en cada PC (con SHA-256).
 Computers (comma / space separated, @C:\path\list.txt, or ENTER = choose from the discovered PCs) ||| Equipos (separados por comas / espacios, @C:\ruta\lista.txt, o ENTER = elegir entre los PCs descubiertos)
-REMOTE PCs (orchestrator) ||| PCs REMOTOS (orquestador)
+REMOTE BOX ||| REMOTE BOX
 Known PCs: {0}   |   answering now: {1} ||| PCs conocidos: {0}   |   responden ahora: {1}
 [1] Discover PCs running ITToolBox  (broadcast + optional other subnets) ||| [1] Descubrir PCs con ITToolBox  (broadcast + otras subredes opcionales)
 [2] Install apps on PCs ||| [2] Instalar apps en PCs
@@ -14081,7 +14433,7 @@ Known PCs: {0}   |   answering now: {1} ||| PCs conocidos: {0}   |   responden a
 [6] Add / remove PCs in the list ||| [6] Anadir / quitar PCs de la lista
 [7] THIS PC: agent mode  (prepare it to receive orders) ||| [7] ESTE PC: modo agente  (prepararlo para recibir ordenes)
 [8] How it works / setup guide ||| [8] Como funciona / guia de configuracion
-[R] Remote PCs  (find PCs running ITToolBox | deploy | agent mode on this PC) ||| [R] PCs remotos  (buscar PCs con ITToolBox | desplegar | modo agente en este PC)
+[R] Remote Box  (find PCs running ITToolBox | install | power | Wake on LAN | agent mode) ||| [R] Remote Box  (buscar PCs con ITToolBox | instalar | energia | Wake on LAN | modo agente)
 THIS PC: AGENT MODE (receive orders) ||| ESTE PC: MODO AGENTE (recibir ordenes)
 [1] Prepare this PC to receive orders  (WinRM + firewall + startup task) ||| [1] Preparar este PC para recibir ordenes  (WinRM + firewall + tarea de inicio)
 [2] Turn agent mode off ||| [2] Desactivar el modo agente
@@ -15950,12 +16302,13 @@ function AI-BuildActionsExtra {
         extra = (AI-PS 'Other subnets / IPs to probe, e.g. 10.0.5.0/24 (optional)'); group = (AI-PS 'Agent group name (optional)'); known_only = (AI-PB 'true = do not search, only list the known PCs')
     }) @() {
         param($a, $ctx)
+        Assert-ItbOrchestrator
         $found = @()
         if (-not $a.known_only) { $found = @(Find-ItbPcs -Group ([string]$a.group) -Extra @([string]$a.extra)) }
         $known = @(Get-FleetPcs)
-        if ($known.Count -eq 0) { return 'No PCs found or known. They must run ITToolBox in agent mode (menu Remote PCs > This PC: agent mode) on the same LAN, or give the subnet in extra.' }
+        if ($known.Count -eq 0) { return 'No PCs found or known. They must run ITToolBox in agent mode (menu Remote Box > Agent mode) on the same LAN, or give the subnet in extra.' }
         $fn = @($found | ForEach-Object { $_.Name })
-        $l = @($known | ForEach-Object { "$($_.Name) | $($_.Ip) | v$($_.Version) | WinRM $(if ($_.WinRM) { 'on' } else { 'off/unknown' }) | seen $($_.LastSeen)$(if ($fn -contains $_.Name) { ' | ANSWERS NOW' })" })
+        $l = @($known | ForEach-Object { "$($_.Name) | $($_.Ip) | MAC $($_.Mac) | v$($_.Version) | WinRM $(if ($_.WinRM) { 'on' } else { 'off/unknown' }) | seen $($_.LastSeen)$(if ($fn -contains $_.Name) { ' | ANSWERS NOW' })" })
         AI-Show $l 'White'; return (("{0} PC(s) answered now, {1} known:`n" -f $found.Count, $known.Count) + ($l -join "`n"))
     }
     AI-Def 'agent_mode' 'services' 'danger' 'Prepares THIS PC to receive orders from another ITToolBox (enable: WinRM + firewall limited to allow_from + SYSTEM startup task that answers discovery) or turns it off (disable). Needs Administrator.' ([ordered]@{
@@ -15973,11 +16326,15 @@ function AI-BuildActionsExtra {
         return @{ Ctx = @{ Op = $op; Allow = $al; Group = [string]$a.group; Wg = [bool]$a.workgroup; Dr = [bool]$a.disable_remoting }; Risk = 'danger'; Lines = @("AGENT MODE $($op.ToUpper()) on THIS PC" + $(if ($op -eq 'enable') { " (allowed from: $al)" } else { '' })) }
     }
     AI-Def 'deploy_apps' 'install' 'danger' 'Installs or uninstalls catalog apps on OTHER PCs over WinRM (PowerShell remoting), or updates everything there (verb UpdateAll, names may be empty). Needs remoting enabled on the targets (agent mode) and an admin account there. Use discover_pcs to get the computer names.' ([ordered]@{
-        names = (AI-PA 'Catalog app names (empty for UpdateAll)'); computers = (AI-PS 'Computer names or IPs, separated by commas or spaces')
+        names = (AI-PA 'Catalog app names (empty for UpdateAll)'); packs = (AI-PA 'Pack names: their apps are installed (Install only)'); scripts = (AI-PA 'Script library names to run on the PCs (Install only)'); computers = (AI-PS 'Computer names or IPs, separated by commas or spaces')
         verb = (AI-PE 'Install, Uninstall or UpdateAll (winget upgrade --all)' @('Install', 'Uninstall', 'UpdateAll')); other_credentials = (AI-PB 'true to ask for another user / password')
     }) @('computers') {
         param($a, $ctx)
-        $rows = @(Invoke-RemoteDeploy -Computers $ctx.Pcs -Apps $ctx.Apps -Verb $ctx.Verb -AskCredential:([bool]$a.other_credentials))
+        Assert-ItbOrchestrator
+        $cred = $null; if ([bool]$a.other_credentials) { $cred = Read-FleetCredential }
+        $rows = @()
+        if (@($ctx.Apps).Count -gt 0 -or $ctx.Verb -eq 'UpgradeAll') { $rows += @(Invoke-RemoteDeploy -Computers $ctx.Pcs -Apps $ctx.Apps -Verb $ctx.Verb -Credential $cred) }
+        if (@($ctx.Scripts).Count -gt 0) { $rows += @(Invoke-RemoteScripts -Computers $ctx.Pcs -Scripts $ctx.Scripts -Credential $cred) }
         $l = @($rows | ForEach-Object { "$($_.Computer) | $($_.Name) | $(Get-ExitResult $_.Code)$(if ($null -ne $_.Code) { ' (code ' + $_.Code + ')' }) $($_.Detail)" })
         return "REAL result per PC (do not invent causes):`n" + ($l -join "`n")
     } {
@@ -15985,10 +16342,58 @@ function AI-BuildActionsExtra {
         $verb = if ([string]$a.verb -eq 'Uninstall') { 'Uninstall' } elseif ([string]$a.verb -match '^(?i)update') { 'UpgradeAll' } else { 'Install' }
         $r = if ($verb -eq 'UpgradeAll') { @{ Problems = @(); Apps = @() } } else { AI-ResolveApps $a.names }
         if ($r.Problems.Count -gt 0) { return @{ Error = ($r.Problems -join ' ') } }
-        if ($verb -ne 'UpgradeAll' -and @($r.Apps).Count -eq 0) { return @{ Error = 'Give the app names.' } }
+        $apps = @($r.Apps); $scr = @(); $probs = @()
+        if ($verb -eq 'Install') {
+            foreach ($pn in @($a.packs)) { if (-not "$pn".Trim()) { continue }; $f = AI-FuzzyFind $script:AppLists ([string]$pn) @('Name'); if ($f.Best) { $apps += @($f.Best.Apps) } else { $probs += "Pack '$pn' not found." } }
+            foreach ($sn in @($a.scripts)) { if (-not "$sn".Trim()) { continue }; $f = AI-FuzzyFind $script:Scripts ([string]$sn) @('Name'); if ($f.Best) { $scr += $f.Best } else { $probs += "Script '$sn' not found." } }
+        }
+        if ($probs.Count -gt 0) { return @{ Error = ($probs -join ' ') } }
+        $seen2 = @{}; $apps = @($apps | Where-Object { $_ -and -not $seen2["$($_.Name)".ToLowerInvariant()]++ })
+        if ($verb -ne 'UpgradeAll' -and $apps.Count -eq 0 -and $scr.Count -eq 0) { return @{ Error = 'Give the app, pack or script names.' } }
         $pcs = @(ConvertTo-ComputerList ([string]$a.computers))
         if ($pcs.Count -eq 0) { return @{ Error = 'No valid computer names.' } }
-        return @{ Ctx = @{ Apps = @($r.Apps); Pcs = $pcs; Verb = $verb }; Risk = 'danger'; Lines = @("REMOTE $($verb.ToUpper()) on $($pcs.Count) PC(s): $($pcs -join ', ')") + @($r.Apps | ForEach-Object { "   $($_.Name) [$($_.Type)]" }) }
+        return @{ Ctx = @{ Apps = $apps; Scripts = $scr; Pcs = $pcs; Verb = $verb }; Risk = 'danger'; Lines = @("REMOTE $($verb.ToUpper()) on $($pcs.Count) PC(s): $($pcs -join ', ')") + @($apps | ForEach-Object { "   $($_.Name) [$($_.Type)]" }) + @($scr | ForEach-Object { "   script: $($_.Name)" }) }
+    }
+    AI-Def 'remote_power' 'services' 'danger' 'Remote Box power control of OTHER PCs: Wake (Wake on LAN to turn on saved PCs), Shutdown, Restart, or Cancel a scheduled restart / shutdown. A scheduled restart = Restart with when (30m, 2h, 22:30). Shutdown / Restart / Cancel use WinRM (admin account on the targets).' ([ordered]@{
+        action = (AI-PE 'Wake, Shutdown, Restart or Cancel' @('Wake', 'Shutdown', 'Restart', 'Cancel')); computers = (AI-PS 'Computer names (known PCs), separated by commas or spaces')
+        when = (AI-PS 'Optional delay: 30s, 30m, 2h, 1d or HH:mm (scheduled)'); message = (AI-PS 'Optional message shown to the user'); force = (AI-PB 'true to close apps without asking'); other_credentials = (AI-PB 'true to ask for another user / password')
+    }) @('action', 'computers') {
+        param($a, $ctx)
+        Assert-ItbOrchestrator
+        if ($ctx.Act -eq 'Wake') {
+            $rows = @(Invoke-FleetWake -Names $ctx.Pcs)
+            return "REAL result per PC (do not invent causes):`n" + ((@($rows | ForEach-Object { "$($_.Name) | $($_.Mac) | $($_.Detail)" })) -join "`n")
+        }
+        $rows = @(Invoke-FleetPower -Computers $ctx.Pcs -Action $ctx.Act -DelaySec $ctx.Delay -Message $ctx.Msg -Force:$ctx.Force -AskCredential:([bool]$a.other_credentials))
+        return "REAL result per PC (do not invent causes):`n" + ((@($rows | ForEach-Object { "$($_.Computer) | $($_.Name) | $(Get-ExitResult $_.Code) $($_.Detail)" })) -join "`n")
+    } {
+        param($a)
+        $act = switch -regex ([string]$a.action) { '^(?i)wake|encend' { 'Wake' } '^(?i)rest|reinic' { 'Restart' } '^(?i)cancel' { 'Cancel' } default { 'Shutdown' } }
+        $pcs = @(ConvertTo-ComputerList ([string]$a.computers)); if ($pcs.Count -eq 0) { return @{ Error = 'No valid computer names.' } }
+        $d = 0; if ($a.when -and $act -in @('Shutdown', 'Restart')) { $d = ConvertTo-DelaySeconds ([string]$a.when); if ($d -lt 0) { return @{ Error = 'Invalid time (use 30s, 30m, 2h, 1d or HH:mm).' } } }
+        return @{ Ctx = @{ Act = $act; Pcs = $pcs; Delay = $d; Msg = [string]$a.message; Force = [bool]$a.force }; Risk = $(if ($act -eq 'Wake') { 'confirm' } else { 'danger' }); Lines = @("REMOTE $($act.ToUpper())$(if ($d -gt 0) { " in $d s" }) on $($pcs.Count) PC(s): $($pcs -join ', ')") }
+    }
+    AI-Def 'orchestrator_mode' 'services' 'confirm' 'Turns the ORCHESTRATOR role of this PC on or off (Remote Box). A PC is either Orchestrator or Agent, never both: enabling it is refused while agent mode is on. status = report the role.' ([ordered]@{
+        operation = (AI-PE 'on, off or status' @('on', 'off', 'status'))
+    }) @('operation') {
+        param($a, $ctx)
+        if ($ctx.Op -ne 'status') { $e = Set-ItbOrchestrator ($ctx.Op -eq 'on'); if ($e) { return "REFUSED: $e" } }
+        return "Role of this PC: $(Get-ItbRole)"
+    } {
+        param($a)
+        $op = switch -regex ([string]$a.operation) { '^(?i)on|enable|activ' { 'on' } '^(?i)off|disable|desact' { 'off' } default { 'status' } }
+        return @{ Ctx = @{ Op = $op }; Risk = $(if ($op -eq 'status') { 'safe' } else { 'confirm' }); Lines = @("ORCHESTRATOR $($op.ToUpper())") }
+    }
+    AI-Def 'pcs_to_wol' 'services' 'confirm' 'Adds known Remote Box PCs to Wake on LAN; the MAC / broadcast are obtained automatically (from discovery, WinRM or the ARP cache).' ([ordered]@{
+        computers = (AI-PS 'Known PC names, separated by commas or spaces')
+    }) @('computers') {
+        param($a, $ctx)
+        Assert-ItbOrchestrator
+        return ((@($ctx.Pcs | ForEach-Object { $e = Add-FleetPcToWol -Name $_; "$_ | $(if ($e) { 'FAILED: ' + $e } else { 'in Wake on LAN' })" })) -join "`n")
+    } {
+        param($a)
+        $pcs = @(ConvertTo-ComputerList ([string]$a.computers)); if ($pcs.Count -eq 0) { return @{ Error = 'No valid computer names.' } }
+        return @{ Ctx = @{ Pcs = $pcs }; Risk = 'confirm'; Lines = @("ADD TO WAKE ON LAN: $($pcs -join ', ')") }
     }
 
     # ---------------- add app (guided) ----------------
@@ -16894,7 +17299,7 @@ function AI-SelectTools([string]$UserText) {
         @{ re = 'actualiz|upgrade|update|forzad|force'; add = @('pending_upgrades', 'upgrade_all', 'upgrade_apps') },
         @{ re = 'instal|descarg|pon(er|me)|quiero|necesito|winget|busca|desinstal|quita|elimin|borra|remove|uninstall|install|download|need|want|search|find|delete|get'; add = @('install_apps', 'uninstall_apps', 'install_category', 'search_winget', 'pending_upgrades', 'upgrade_all', 'upgrade_apps', 'add_app', 'run_script_source') },
         @{ re = 'pack|lista|grupo|conjunto'; add = @('install_pack', 'uninstall_pack', 'create_pack', 'add_to_pack', 'remove_from_pack', 'delete_pack', 'rename_pack', 'export_data', 'import_data') },
-        @{ re = 'histor|registro|log\b|inventar|inventory|versi[oo]n|programad|schedul|tarea|task|remot|otros (pc|equipos)|other pcs|equipos|winrm|deploy|desplieg|nocturn|nightly|agente|agent|orquest|descubr|discover|fleet|flota'; add = @('show_history', 'inventory_report', 'list_scheduled_tasks', 'schedule_task', 'delete_scheduled_task', 'deploy_apps', 'discover_pcs', 'agent_mode') },
+        @{ re = 'histor|registro|log\b|inventar|inventory|versi[oo]n|programad|schedul|tarea|task|remot|otros (pc|equipos)|other pcs|equipos|winrm|deploy|desplieg|nocturn|nightly|agente|agent|orquest|descubr|discover|fleet|flota|apag|reinici|shutdown|restart|reboot|wake|encend|enciende|remote box'; add = @('show_history', 'inventory_report', 'list_scheduled_tasks', 'schedule_task', 'delete_scheduled_task', 'deploy_apps', 'discover_pcs', 'agent_mode', 'remote_power', 'orchestrator_mode', 'pcs_to_wol') },
         @{ re = 'cat[a]?logo|categor|a[nn]ad|agreg|edit|cambi|modific|renombr|mueve|mover|borra|elimin|url|exe|msi|requisito|prerequisito|argumento|par[a]?metro|depend|reset|vaciar|catalog|add|change|modify|rename|move|delete|requirement|prereq|argument|param|empty'; add = @('add_app', 'search_winget', 'edit_app', 'delete_apps', 'move_apps', 'rename_category', 'delete_category', 'reset_database') },
         @{ re = 'export|import|json|copia|backup|sincron|sync|base de datos|archivo|fichero|espejo|fusion|merge|database|file|mirror'; add = @('export_data', 'import_data', 'sync_catalog', 'get_sync_settings', 'set_sync_settings') },
         @{ re = 'wol|wake|enciende|despierta|arranca|lan|mac|dispositivo|device|turn on|power on'; add = @('list_wol', 'wake_devices', 'add_wol_device', 'edit_wol_device', 'delete_wol_devices', 'edit_wol_pack', 'export_data', 'import_data') },
@@ -18832,7 +19237,7 @@ function Show-MainMenu {
         Write-Host "   [5] PowerShell scripts  (library | run from URL / file / paste)" -ForegroundColor Yellow
         Write-Host "   [6] Wake on LAN  ($(@($script:WolDevices).Count) device(s), $(@($script:WolPacks).Count) pack(s))" -ForegroundColor Yellow
         Write-Host "   [7] NetAgent  (AI network agent)" -ForegroundColor Yellow
-        Write-Host "   [R] Remote PCs  (find PCs running ITToolBox | deploy | agent mode on this PC)" -ForegroundColor Yellow
+        Write-Host "   [R] Remote Box  (find PCs running ITToolBox | install | power | Wake on LAN | agent mode)" -ForegroundColor Yellow
         Write-Host " SYSTEM" -ForegroundColor DarkGray
         Write-Host "   [8] Data and sync  (remote sync | export / import | sync at startup | reset)" -ForegroundColor Cyan
         Write-Host "   [9] Background services  (HTTP file server)" -ForegroundColor DarkCyan
@@ -18892,7 +19297,7 @@ function Show-MainMenu {
 # Pure ASCII, PS 5.1 and 7+. Internal prefix: functions UI-*, variables $script:UI_*.
 # ============================================================================
 
-$script:UI_Version    = '1.9.0'
+$script:UI_Version    = '1.10.0'
 $script:UI_Sync       = $null       # synchronized hashtable shared with the listener runspace
 $script:UI_Job        = $null       # task running on the main thread
 $script:UI_JobActive  = $false      # prompts / screen clears / output are bridged to the browser
@@ -19606,19 +20011,26 @@ function UI-BuildOps {
     }
     UI-Op 'tasks.delete' $false $true 'Delete scheduled task' { param($a) Unregister-ItbTask (UI-Str $a.name 80); Show-Message 'Deleted.' 'Success'; UI-Result 'ok' }
     UI-Op 'tasks.run' $false $false 'Run scheduled task' { param($a) Start-ItbTask (UI-Str $a.name 80); Show-Message 'Started in the background.' 'Success'; UI-Result 'ok' }
-    UI-Op 'fleet.list' $false $false 'Remote PCs' {
+    UI-Op 'fleet.list' $false $false 'Remote Box' {
         param($a)
-        $o = @{ pcs = @(Get-FleetPcs | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; Target = "$($_.Target)"; Ip = "$($_.Ip)"; Version = "$($_.Version)"; OS = "$($_.OS)"; WinRM = [bool]$_.WinRM; Group = "$($_.Group)"; LastSeen = "$($_.LastSeen)"; Manual = [bool]$_.Manual } }); guide = @(Get-FleetGuideLines) }
+        $o = @{ pcs = @(Get-FleetPcs | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; Target = "$($_.Target)"; Ip = "$($_.Ip)"; Version = "$($_.Version)"; OS = "$($_.OS)"; WinRM = [bool]$_.WinRM; Group = "$($_.Group)"; LastSeen = "$($_.LastSeen)"; Manual = [bool]$_.Manual; Mac = "$($_.Mac)"; InWol = [bool]($_.Mac -and (Get-WolDeviceByMac (ConvertTo-WolMac "$($_.Mac)"))) } }); guide = @(Get-FleetGuideLines); role = (Get-ItbRole) }
         if ($a.agent -ne $false) { $o.agent = Get-ItbAgentStatus }
         UI-Result $o
     }
+    UI-Op 'role.set' $false $true 'Remote Box role' {
+        param($a)
+        $e = Set-ItbOrchestrator ([bool]$a.orchestrator); if ($e) { throw $e }
+        UI-Result (Get-ItbRole)
+    }
     UI-Op 'fleet.discover' $false $true 'Discover PCs' {
         param($a)
+        Assert-ItbOrchestrator
         $f = @(Find-ItbPcs -Group (UI-Str $a.group 64) -Extra @((UI-Str $a.extra 500)) -Seconds 3)
         UI-Result @{ found = @($f | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; Ip = "$($_.Ip)"; Version = "$($_.Version)" } }) }
     }
     UI-Op 'fleet.add' $false $true 'Add PCs' {
         param($a)
+        Assert-ItbOrchestrator
         $n = 0; foreach ($x in @(ConvertTo-ComputerList (UI-Str $a.names 2000))) { Add-FleetPc $x; $n++ }
         if ($n -eq 0) { throw 'No valid computer names.' }
         UI-Result $n
@@ -19626,6 +20038,7 @@ function UI-BuildOps {
     UI-Op 'fleet.forget' $false $true 'Remove PCs' { param($a) Remove-FleetPc -Names @(UI-Arr $a.names | ForEach-Object { "$_" }); UI-Result 'ok' }
     UI-Op 'fleet.test' $true $false 'Test connection' {
         param($a)
+        Assert-ItbOrchestrator
         $pcs = @(foreach ($n in (UI-Arr $a.names)) { $x = "$n".Trim(); if ($x -match '^[A-Za-z0-9][A-Za-z0-9\.\-]{0,252}$') { $x } })
         if ($pcs.Count -eq 0) { throw 'No PC selected.' }
         Show-PageTitle 'TEST CONNECTION (WinRM)'
@@ -19636,6 +20049,30 @@ function UI-BuildOps {
             [ordered]@{ Computer = $p; Ok = $r.Ok; Detail = $r.Detail; Hint = $r.Hint }
         })
         UI-Result @{ rows = $rows }
+    }
+    UI-Op 'fleet.wol' $false $true 'Add PCs to Wake on LAN' {
+        param($a)
+        Assert-ItbOrchestrator
+        $rows = @(foreach ($n in (UI-Arr $a.names)) { $e = Add-FleetPcToWol -Name "$n"; [ordered]@{ Name = "$n"; Ok = (-not $e); Detail = $(if ($e) { "$e" } else { 'in Wake on LAN' }) } })
+        if ($rows.Count -eq 0) { throw 'No PC selected.' }
+        UI-Result @{ rows = $rows }
+    }
+    UI-Op 'fleet.wake' $false $false 'Wake PCs' {
+        param($a)
+        Assert-ItbOrchestrator
+        $rows = @(Invoke-FleetWake -Names @(UI-Arr $a.names))
+        if ($rows.Count -eq 0) { throw 'No PC selected.' }
+        UI-Result @{ rows = @($rows | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; Mac = "$($_.Mac)"; Ok = ($_.Sent -gt 0); Detail = "$($_.Detail)" } }) }
+    }
+    UI-Op 'fleet.power' $true $false 'Remote power' {
+        param($a)
+        Assert-ItbOrchestrator
+        $act = switch (UI-Str $a.action 12) { 'Restart' { 'Restart' } 'Cancel' { 'Cancel' } default { 'Shutdown' } }
+        $pcs = @(ConvertTo-ComputerList (UI-Str $a.computers 4000)); if ($pcs.Count -eq 0) { throw 'No valid computer names.' }
+        $d = 0; if ($act -ne 'Cancel' -and (UI-Str $a.delay 12)) { $d = ConvertTo-DelaySeconds (UI-Str $a.delay 12); if ($d -lt 0) { throw 'Invalid time (use 30s, 30m, 2h, 1d or HH:mm).' } }
+        Show-PageTitle ("REMOTE {0}: {1} PC(S)" -f $act.ToUpper(), $pcs.Count)
+        $rows = @(Invoke-FleetPower -Computers $pcs -Action $act -DelaySec $d -Message (UI-Str $a.message 200) -Force:([bool]$a.force) -AskCredential:([bool]$a.altcred))
+        UI-Result @{ rows = @($rows | ForEach-Object { [ordered]@{ Computer = "$($_.Computer)"; Name = "$($_.Name)"; Result = (Get-ExitResult $_.Code); Code = "$($_.Code)"; Detail = "$($_.Detail)" } }) }
     }
     UI-Op 'agent.enable' $true $true 'Agent mode ON' {
         param($a)
@@ -19651,13 +20088,20 @@ function UI-BuildOps {
     }
     UI-Op 'remote.deploy' $true $false 'Remote deployment' {
         param($a)
+        Assert-ItbOrchestrator
         $verb = switch (UI-Str $a.verb 12) { 'Uninstall' { 'Uninstall' } 'UpgradeAll' { 'UpgradeAll' } default { 'Install' } }
         $list = @(foreach ($i in (UI-Arr $a.ids)) { $x = UI-FindApp $i; if ($x) { $x } })
-        if ($list.Count -eq 0 -and $verb -ne 'UpgradeAll') { throw 'No app selected.' }
+        if ($verb -eq 'Install') { foreach ($pn in (UI-Arr $a.packs)) { $pk = UI-FindPack $pn; if ($pk) { $list += @($pk.Apps) } } }
+        $seen = @{}; $list = @($list | Where-Object { $_ -and -not $seen["$($_.Name)".ToLowerInvariant()]++ })
+        $scr = @(); if ($verb -eq 'Install') { $scr = @(foreach ($n in (UI-Arr $a.scripts)) { $x = UI-FindScript $n; if ($x) { $x } }) }
+        if ($list.Count -eq 0 -and $scr.Count -eq 0 -and $verb -ne 'UpgradeAll') { throw 'Nothing selected (apps, packs or scripts).' }
         $pcs = @(ConvertTo-ComputerList (UI-Str $a.computers 4000))
         if ($pcs.Count -eq 0) { throw 'No valid computer names.' }
-        Show-PageTitle ("REMOTE {0}: {1} APP(S) ON {2} PC(S)" -f $verb.ToUpper(), $list.Count, $pcs.Count)
-        $rows = @(Invoke-RemoteDeploy -Computers $pcs -Apps $list -Verb $verb -AskCredential:([bool]$a.altcred))
+        Show-PageTitle ("REMOTE {0}: {1} APP(S), {2} SCRIPT(S) ON {3} PC(S)" -f $verb.ToUpper(), $list.Count, $scr.Count, $pcs.Count)
+        $cred = $null; if ([bool]$a.altcred) { $cred = Read-FleetCredential }
+        $rows = @()
+        if ($list.Count -gt 0 -or $verb -eq 'UpgradeAll') { $rows += @(Invoke-RemoteDeploy -Computers $pcs -Apps $list -Verb $verb -Credential $cred) }
+        if ($scr.Count -gt 0) { $rows += @(Invoke-RemoteScripts -Computers $pcs -Scripts $scr -Credential $cred) }
         UI-Result @{ rows = @($rows | ForEach-Object { [ordered]@{ Computer = "$($_.Computer)"; Name = "$($_.Name)"; Result = (Get-ExitResult $_.Code); Code = "$($_.Code)"; Detail = "$($_.Detail)" } }) }
     }
     UI-Op 'download.sha256' $true $false 'Compute SHA-256' {
@@ -20365,7 +20809,7 @@ function UI-OpRes {
         '^(sync\.(setDefault|resetDefault|unpin|startupSave)|ai\.prov\.(save|remove|activate)|ai\.startupMode|lang\.set|ui\.saveServer)$' { return @('cfg') }
         '^netagent\.llm$' { return @('netagent') }
         '^remote\.deploy$' { return @('remote') }
-        '^(fleet|agent)\.' { return @('fleet') }
+        '^(fleet|agent|role)\.' { return @('fleet') }
         '^tasks\.(save|delete|run)$' { return @('tasks') }
         '^inventory\.run$' { return @('inventory') }
         '^http\.(start|stop|kill|config|setDefault)$' { return @('http') }
@@ -21183,6 +21627,44 @@ textarea.code{font:12.5px/1.5 var(--mono);min-height:260px;white-space:pre;tab-s
 .led.err{background:var(--err)}.led.warn{background:var(--warn)}
 .bulk{position:sticky;bottom:14px;z-index:15;margin-top:14px;display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--acc);border-radius:12px;padding:10px 12px;box-shadow:var(--shadow);flex-wrap:wrap}
 .bulk b{font-size:13px}
+.rb-roles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap)}
+.rb-role{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:var(--pad);transition:border-color .15s,box-shadow .15s}
+.rb-role.on{border-color:var(--acc);box-shadow:0 0 0 3px var(--accsoft)}
+.rb-role.lock{opacity:.62}
+.rb-role .ic{width:42px;height:42px;border-radius:11px;background:var(--accsoft);color:var(--acc);display:grid;place-items:center;flex:none}
+.rb-role .ic svg{width:22px;height:22px}
+.rb-role .tx{flex:1;min-width:200px}
+.rb-role h3{margin:0 0 4px;font-size:15px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.rb-role p{margin:0;color:var(--fg3);font-size:12.5px}
+.rb-role .btns{width:100%}
+.rb-role .badge svg{width:11px;height:11px;vertical-align:-1px}
+.rb-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--gap);margin-top:var(--gap)}
+.rb-st{display:flex;gap:11px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px}
+.rb-st svg{width:22px;height:22px;color:var(--acc);flex:none}
+.rb-st b{display:block;font-size:22px;line-height:1.1}.rb-st span{color:var(--fg3);font-size:12px}
+.rb-pcs{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;margin-top:10px}
+.rb-pc{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px;display:flex;flex-direction:column;gap:8px;min-width:0;transition:border-color .12s,transform .12s}
+.rb-pc:hover{border-color:var(--line2);transform:translateY(-1px)}
+.rb-pc.sel{border-color:var(--acc);background:var(--accsoft)}
+.rb-pc .hd{display:flex;gap:10px;align-items:center;min-width:0}
+.rb-pc .av{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;font-weight:700;font-size:13px;flex:none;color:#fff}
+.rb-pc .tx{min-width:0;flex:1}
+.rb-pc .nm{font-weight:600;display:flex;gap:7px;align-items:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rb-pc .ds{font-size:11.5px;color:var(--fg3)}
+.rb-pc .meta{font-size:11.5px;color:var(--fg2)}
+.rb-pc .tags{display:flex;gap:5px;flex-wrap:wrap}
+.rb-pc .qa{display:flex;gap:6px;border-top:1px solid var(--line);padding-top:8px;margin-top:2px}
+.rb-pc .qa .btn{flex:1;justify-content:center}
+.rb-guide summary{cursor:pointer;display:flex;gap:8px;align-items:center;font-weight:600;font-size:14px}
+.rb-guide summary svg{width:17px;height:17px;color:var(--acc)}
+.rb-guide[open] summary{margin-bottom:10px}
+.rb-sec{border:1px solid var(--line);border-radius:9px;margin-top:8px;background:var(--panel2)}
+.rb-sec summary{cursor:pointer;padding:8px 12px;font-weight:600;font-size:13px}
+.rb-pick{max-height:200px;overflow:auto;padding:4px 8px 8px;display:grid;gap:2px}
+.rb-opt{display:flex;gap:8px;align-items:center;padding:4px 6px;border-radius:7px;cursor:pointer;font-size:13px}
+.rb-opt:hover{background:var(--accsoft)}
+.rb-opt em{color:var(--fg3);font-style:normal;font-size:11.5px;margin-left:auto;white-space:nowrap}
+@media(max-width:760px){.rb-roles{grid-template-columns:1fr}.rb-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .note{border:1px solid var(--line2);border-left:3px solid var(--info);background:var(--panel2);border-radius:9px;padding:10px 12px;color:var(--fg2);font-size:12.5px}
 .note.warn{border-left-color:var(--warn)}.note.err{border-left-color:var(--err)}.note.ok{border-left-color:var(--ok)}
 pre.code{margin:0;font:12.5px/1.55 var(--mono);background:var(--bg2);border:1px solid var(--line);border-radius:9px;padding:12px;overflow:auto;max-height:60vh;white-space:pre}
@@ -21365,6 +21847,42 @@ function debounce(fn, ms) { var t; return function () { var a = arguments, th = 
 
 /* ---------------------------------------------------------------- i18n --- */
 var ES = {
+  'Remote Box': 'Remote Box',
+  'Control other PCs from here (Orchestrator) or let this PC be controlled (Agent).': 'Controla otros PCs desde aqu\u00ed (Orquestador) o deja que este PC sea controlado (Agente).',
+  'Orchestrator': 'Orquestador',
+  'Agent': 'Agente',
+  'Active': 'Activo',
+  'Off': 'Apagado',
+  'Locked': 'Bloqueado',
+  'Controls other PCs: discover them, install apps / packs / scripts, wake, shut down and restart.': 'Controla otros PCs: descubrirlos, instalar apps / packs / scripts, encender, apagar y reiniciar.',
+  'This PC can be found and controlled by an orchestrator (WinRM + hidden startup task).': 'Este PC puede ser encontrado y controlado por un orquestador (WinRM + tarea de inicio oculta).',
+  'Enable Orchestrator': 'Activar Orquestador',
+  'A PC is either Orchestrator or Agent: turn the other one off first.': 'Un PC es Orquestador o Agente: apaga primero el otro.',
+  'Choose a role for this PC. A PC is either Orchestrator or Agent, never both.': 'Elige un rol para este PC. Un PC es Orquestador o Agente, nunca ambos.',
+  'Orchestrator enabled.': 'Orquestador activado.',
+  'Orchestrator off.': 'Orquestador apagado.',
+  'Answering now': 'Responden ahora',
+  'Wake on LAN ready': 'Listos para Wake on LAN',
+  'MAC unknown': 'MAC desconocida',
+  'Restart': 'Reiniciar',
+  'Shut down': 'Apagar',
+  'Scheduled': 'Programado',
+  'Cancel scheduled': 'Cancelar programado',
+  'Add to Wake on LAN': 'A\u00f1adir a Wake on LAN',
+  'Add the PCs found to Wake on LAN (MAC detected automatically)?': '\u00bfA\u00f1adir los PCs encontrados a Wake on LAN (MAC detectada autom\u00e1ticamente)?',
+  'magic packets sent': 'paquetes m\u00e1gicos enviados',
+  'Install on PCs': 'Instalar en PCs',
+  'Uninstall on PCs': 'Desinstalar en PCs',
+  'Applications': 'Aplicaciones',
+  'Filter...': 'Filtrar...',
+  'Select at least one application, pack or script.': 'Selecciona al menos una aplicaci\u00f3n, pack o script.',
+  'Needs PowerShell remoting on the targets and an admin account there. Scripts run on each PC with its own PowerShell.': 'Requiere PowerShell remoting en los destinos y una cuenta admin all\u00ed. Los scripts se ejecutan en cada PC con su propio PowerShell.',
+  'Scheduled restart / shutdown': 'Reinicio / apagado programado',
+  'When': 'Cu\u00e1ndo',
+  'Message for the user (optional)': 'Mensaje para el usuario (opcional)',
+  'Delay (optional)': 'Retraso (opcional)',
+  'Force: close apps without asking': 'Forzar: cerrar apps sin preguntar',
+  'PC': 'PC',
   'Search': 'Buscar', 'Loading...': 'Cargando...', 'Refresh': 'Actualizar', 'Theme': 'Tema', 'Task': 'Tarea',
   'General': 'General', 'Software': 'Software', 'Tools': 'Herramientas', 'System': 'Sistema',
   'Dashboard': 'Inicio', 'Install': 'Instalar', 'Uninstall': 'Desinstalar', 'Updates': 'Actualizaciones', 'Catalog': 'Cat\u00e1logo',
@@ -21403,7 +21921,7 @@ var ES = {
   'Move to category': 'Mover a categor\u00eda', 'Delete selected': 'Eliminar seleccionadas', 'ID / URL': 'ID / URL', 'Installer template': 'Plantilla del instalador', 'Verify ID': 'Verificar ID',
   'Prerequisite type': 'Tipo de prerrequisito', 'Prerequisite ID / URL': 'ID / URL del prerrequisito', 'Prerequisite parameters': 'Par\u00e1metros del prerrequisito', 'What the app does or what it is for': 'Qu\u00e9 hace la app o para qu\u00e9 sirve', 'Prerequisite SHA-256': 'SHA-256 del prerrequisito', 'optional - Download prerequisite only': 'opcional - solo prerrequisito Download', 'Installer SHA-256': 'SHA-256 del instalador', 'optional - the installer only runs if it matches': 'opcional - el instalador solo se ejecuta si coincide', 'Compute': 'Calcular', 'Uninstall match': 'Coincidencia para desinstalar', 'exact name in Apps and Features (* ? allowed) or MSI {ProductCode}': 'nombre exacto en Aplicaciones (* ? permitidos) o {ProductCode} MSI', 'On other PCs': 'En otros PCs', 'Inventory report': 'Informe de inventario', 'History': 'Historial', 'Inventory': 'Inventario', 'Filter (app, action, result, PC, date)': 'Filtrar (app, accion, resultado, PC, fecha)', 'Export CSV': 'Exportar CSV', 'Date': 'Fecha', 'Action': 'Acci\u00f3n', 'Result': 'Resultado', 'Source': 'Origen', 'Detail': 'Detalle', 'No entries yet.': 'A\u00fan no hay entradas.', 'Installs, uninstalls and updates are recorded here.': 'Aqu\u00ed se registran instalaciones, desinstalaciones y actualizaciones.', 'Exported': 'Exportado', 'Delete the whole history?': '\u00bfBorrar todo el historial?', 'Run inventory': 'Hacer inventario', 'Open HTML': 'Abrir HTML', 'Open CSV': 'Abrir CSV', 'Installed and available version of every catalog app.': 'Versi\u00f3n instalada y disponible de cada app del cat\u00e1logo.', 'The report is saved as CSV and HTML in the reports folder.': 'El informe se guarda en CSV y HTML en la carpeta reports.', 'with updates': 'con actualizaciones', 'Installed': 'Instalada', 'Version': 'Versi\u00f3n', 'update available': 'actualizaci\u00f3n disponible', 'Scheduled tasks': 'Tareas programadas', 'Windows Task Scheduler: runs ITToolBox hidden with -RunTask, as you, elevated, while you are logged on.': 'Programador de tareas de Windows: ejecuta ITToolBox oculto con -RunTask, como t\u00fa, elevado, mientras tengas la sesi\u00f3n iniciada.', 'Next run': 'Pr\u00f3xima', 'Last run': '\u00daltima', 'Run now': 'Ejecutar ahora', 'No ITToolBox tasks yet.': 'A\u00fan no hay tareas de ITToolBox.', 'New task': 'Nueva tarea', 'Task': 'Tarea', 'Frequency': 'Frecuencia', 'Daily': 'Diaria', 'Weekly': 'Semanal', 'Day (weekly)': 'D\u00eda (semanal)', 'Time': 'Hora', 'Monday': 'Lunes', 'Tuesday': 'Martes', 'Wednesday': 'Mi\u00e9rcoles', 'Thursday': 'Jueves', 'Friday': 'Viernes', 'Saturday': 'S\u00e1bado', 'Sunday': 'Domingo', 'Started in the background.': 'Iniciada en segundo plano.', 'Install on other PCs (WinRM):': 'Instalar en otros PCs (WinRM):', 'Uninstall on other PCs (WinRM):': 'Desinstalar en otros PCs (WinRM):', 'Computers': 'Equipos', 'Use other credentials (asked in the next step)': 'Usar otras credenciales (se piden en el siguiente paso)', 'Needs PowerShell remoting on the targets, an admin account there and winget for Winget / Store apps. Downloads run on each PC with the SHA-256 check.': 'Requiere PowerShell remoting en los destinos, una cuenta de administrador all\u00ed y winget para apps Winget / Store. Las descargas se ejecutan en cada PC con la comprobaci\u00f3n SHA-256.', 'Install on other PCs': 'Instalar en otros PCs', 'Uninstall on other PCs': 'Desinstalar en otros PCs', 'Update all apps (winget upgrade --all)': 'Actualizar todas las apps (winget upgrade --all)', 'Catalog sync from the default source (safe changes only, https)': 'Sincronizar el cat\u00e1logo desde el origen por defecto (solo cambios seguros, https)', 'Inventory report (CSV + HTML)': 'Informe de inventario (CSV + HTML)', 'latest release': '\u00faltima versi\u00f3n publicada', 'Check it against the vendor published hash if there is one.': 'Comprueba que coincide con el hash publicado por el fabricante, si lo hay.',
   'Always ask (UI / Verbose / AI / Agent)': 'Preguntar siempre (UI / Verbose / IA / Agente)', 'Agent Mode (receive orders)': 'Modo Agente (recibir \u00f3rdenes)',
-  'Remote PCs': 'PCs remotos', 'Find the PCs that run ITToolBox and send them orders (WinRM).': 'Encuentra los PCs que ejecutan ITToolBox y env\u00eda-les \u00f3rdenes (WinRM).', 'Add PC': 'A\u00f1adir PC', 'Discover': 'Descubrir', 'answers': 'responde', 'manual': 'manual', 'not seen': 'no visto',
+   'Find the PCs that run ITToolBox and send them orders (WinRM).': 'Encuentra los PCs que ejecutan ITToolBox y env\u00eda-les \u00f3rdenes (WinRM).', 'Add PC': 'A\u00f1adir PC', 'Discover': 'Descubrir', 'answers': 'responde', 'manual': 'manual', 'not seen': 'no visto',
   'WinRM off': 'WinRM apagado', 'Last seen': '\u00daltima vez', 'Install apps': 'Instalar apps', 'Uninstall apps': 'Desinstalar apps', 'Update all apps': 'Actualizar todas las apps', 'Test connection': 'Probar conexi\u00f3n', 'Remove from list': 'Quitar de la lista',
   'No PCs yet': 'A\u00fan no hay PCs', 'Run Discover (the PCs need agent mode ON) or add PCs by name / IP.': 'Pulsa Descubrir (los PCs necesitan el modo agente activado) o a\u00f1ade PCs por nombre / IP.', 'This PC: agent mode': 'Este PC: modo agente',
   'Prepare this PC so another ITToolBox can find it and send it orders. Needs Administrator.': 'Prepara este PC para que otro ITToolBox lo encuentre y le env\u00ede \u00f3rdenes. Requiere Administrador.', 'Startup task': 'Tarea de inicio', 'Firewall (discovery)': 'Firewall (descubrimiento)',
@@ -21948,7 +22466,7 @@ var NAV = [
   { sec: 'Tools' }, { id: 'scripts', ic: 'code', l: 'Scripts', cm: 'Show-ScriptsMenu', cnt: function (s) { return arr(s.scripts).length; } },
   { id: 'wol', ic: 'power', l: 'Wake on LAN', cm: 'Show-WolMenu', cnt: function (s) { return arr(s.wol && s.wol.devices).length; } },
   { id: 'netagent', ic: 'wifi', l: 'NetAgent', cm: 'Show-NetAgentMenu' },
-  { id: 'remote', ic: 'server', l: 'Remote PCs', cm: 'Show-FleetMenu', cnt: function (s) { return fleetPcs().length; } },
+  { id: 'remote', ic: 'server', l: 'Remote Box', cm: 'Show-FleetMenu', cnt: function (s) { return fleetPcs().length; } },
   { id: 'actions', ic: 'zap', l: 'Actions', hidden: function () { return !S.cfg.showActions; }, cnt: function (s) { return arr(s.actions).length; } },
   { sec: 'System' }, { id: 'data', ic: 'db', l: 'Data and sync', cm: function () { return { sync: 'Show-SyncMenu', xfer: 'Show-DataTransferMenu', startup: 'Show-StartupSyncSettings', certs: 'Show-PinnedCertsMenu' }[S.f.dtab]; } },
   { id: 'services', ic: 'server', l: 'Services', cm: 'Show-ServicesMenu' }, { id: 'settings', ic: 'gear', l: 'Settings', cm: 'Show-SettingsMenu' },
@@ -22869,7 +23387,7 @@ A.remoteSel = function (el) {
   if (!l.length) { return; }
   var body = '<p>' + esc(verb === 'Install' ? t('Install on other PCs (WinRM):') : t('Uninstall on other PCs (WinRM):')) + '</p>' + appListHtml(l) +
     '<label class="f mt">' + esc(t('Computers')) + '<textarea class="in mono" name="pcs" rows="3" placeholder="PC01, PC02 192.168.1.20 ..." autofocus>' + esc((S.fleetPrefill || []).join(' ')) + '</textarea></label>' +
-    (fleetPcs().length ? '<div class="row mt"><span class="muted small">' + esc(t('Known PCs')) + ':</span>' + fleetPcs().map(function (p) { return btn(p.Name, 'pcAdd', { sm: 1, data: 'data-n="' + esc(p.Target || p.Name) + '"' }); }).join('') + '</div>' : '<div class="muted small mt">' + esc(t('Tip: the Remote PCs page finds the PCs that run ITToolBox and fills this list.')) + '</div>') +
+    (fleetPcs().length ? '<div class="row mt"><span class="muted small">' + esc(t('Known PCs')) + ':</span>' + fleetPcs().map(function (p) { return btn(p.Name, 'pcAdd', { sm: 1, data: 'data-n="' + esc(p.Target || p.Name) + '"' }); }).join('') + '</div>' : '<div class="muted small mt">' + esc(t('Tip: the Remote Box page finds the PCs that run ITToolBox and fills this list.')) + '</div>') +
     '<label class="row mt" style="cursor:pointer"><input type="checkbox" class="chk" name="alt"><span>' + esc(t('Use other credentials (asked in the next step)')) + '</span></label>' +
     '<div class="note mt">' + esc(t('Needs PowerShell remoting on the targets, an admin account there and winget for Winget / Store apps. Downloads run on each PC with the SHA-256 check.')) + '</div>';
   formBox({ title: verb === 'Install' ? t('Install on other PCs') : t('Uninstall on other PCs'), wide: true, danger: verb !== 'Install', ok: verb === 'Install' ? t('Install') : t('Uninstall'), body: body,
@@ -22878,33 +23396,60 @@ A.remoteSel = function (el) {
   });
 };
 
-/* ------------------------------------------------------------ remote PCs --- */
+/* ------------------------------------------------------------ remote box --- */
 function fleetPcs() { return S.fleet ? arr(S.fleet.pcs) : []; }
+function fleetRole() { return (S.fleet && S.fleet.role) || 'None'; }
 function fleetTargets() { var sel = selKeys('fleet'); return fleetPcs().filter(function (p) { return sel.indexOf(p.Name) >= 0; }).map(function (p) { return p.Target || p.Name; }); }
 function fleetYn(b) { return b ? '<span class="badge ok">OK</span>' : '<span class="badge">NO</span>'; }
+function rowsBox(title, rows, cols) {
+  var h = '<div class="wrap"><table class="tbl"><thead><tr>' + cols.map(function (c) { return '<th>' + esc(t(c[1])) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+    arr(rows).map(function (r) { var ok = r.Ok === true || r.Result === 'OK' || r.Result === 'NO CHANGE'; return '<tr>' + cols.map(function (c, i) { var v = r[c[0]]; return '<td class="' + (i > 1 ? 'small' : '') + '">' + (c[0] === 'Result' || c[0] === 'Ok' ? '<span class="badge ' + (ok ? 'ok' : 'err') + '">' + esc(c[0] === 'Ok' ? (ok ? 'OK' : t('Failed')) : String(v)) + '</span>' : esc(v === undefined || v === null ? '' : String(v))) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>';
+  return modal({ title: title, wide: true, body: h, buttons: [{ label: t('Close'), kind: 'pri', value: 'ok' }] });
+}
+function roleCard(kind, role) {
+  var isO = kind === 'O', on = isO ? role === 'Orchestrator' : role === 'Agent', locked = isO ? role === 'Agent' : role === 'Orchestrator';
+  var title = isO ? t('Orchestrator') : t('Agent'), icn = isO ? 'layers' : 'power';
+  var txt = isO ? t('Controls other PCs: discover them, install apps / packs / scripts, wake, shut down and restart.') : t('This PC can be found and controlled by an orchestrator (WinRM + hidden startup task).');
+  var act = on ? btn(isO ? t('Turn off') : t('Turn off'), isO ? 'rbRole' : 'agentOff', { kind: 'danger', ic: 'x', data: 'data-o="0"' })
+    : btn(isO ? t('Enable Orchestrator') : t('Prepare this PC'), isO ? 'rbRole' : 'agentOn', { kind: locked ? '' : 'pri', ic: icn, dis: locked, data: 'data-o="1"', title: locked ? t('A PC is either Orchestrator or Agent: turn the other one off first.') : '' });
+  return '<div class="rb-role' + (on ? ' on' : '') + (locked ? ' lock' : '') + '"><div class="ic">' + ico(icn) + '</div><div class="tx"><h3>' + esc(title) + ' ' + (on ? '<span class="badge ok">' + esc(t('Active')) + '</span>' : (locked ? '<span class="badge">' + ico('lock') + ' ' + esc(t('Locked')) + '</span>' : '<span class="badge">' + esc(t('Off')) + '</span>')) + '</h3><p>' + esc(txt) + '</p></div><div class="btns">' + act + '</div></div>';
+}
+function agentCard(ag) {
+  return '<div class="card mt"><h3>' + ico('power') + esc(t('This PC: agent mode')) + ' ' + (ag && ag.Running ? '<span class="badge ok">ON</span>' : '<span class="badge">OFF</span>') + '</h3><div class="sub">' + esc(t('Prepare this PC so another ITToolBox can find it and send it orders. Needs Administrator.')) + '</div>' +
+    (ag ? '<dl class="kv mb"><dt>' + esc(t('Startup task')) + '</dt><dd>' + esc(ag.Task) + '</dd><dt>WinRM</dt><dd>' + fleetYn(ag.WinRM) + '</dd><dt>' + esc(t('Firewall (discovery)')) + '</dt><dd>' + fleetYn(ag.Firewall) + '</dd><dt>' + esc(t('Answers discovery')) + '</dt><dd>' + fleetYn(ag.Listening) + '</dd><dt>' + esc(t('Allowed from')) + '</dt><dd class="mono small">' + esc(ag.AllowFrom) + '</dd>' +
+      (ag.Group ? '<dt>' + esc(t('Group')) + '</dt><dd>' + esc(ag.Group) + '</dd>' : '') + (ag.Version ? '<dt>' + esc(t('Script copy')) + '</dt><dd>v' + esc(ag.Version) + '</dd>' : '') + '</dl>' : '<div class="muted mb">' + esc(t('Working...')) + '</div>') +
+    '<div class="btns">' + btn(t('Refresh'), 'fleetLoad', { ic: 'refresh' }) + '</div></div>';
+}
 PAGES.remote = {
   render: function () {
     var fl = S.fleet; if (!fl) { setTimeout(A.fleetLoad, 0); }
-    var pcs = fleetPcs(), ag = (fl && fl.agent) || null, n = selKeys('fleet').length, live = S.fleetLive || {};
-    var head = hdr(t('Remote PCs'), esc(t('Find the PCs that run ITToolBox and send them orders (WinRM).')),
-      btn(t('Add PC'), 'fleetAdd', { ic: 'plus' }) + btn(t('Discover'), 'fleetDiscover', { kind: 'pri', ic: 'wifi' }));
-    var rows = pcs.map(function (p) {
-      var on = !!S.sel.fleet[p.Name];
-      return '<tr class="' + (on ? 'sel' : '') + '"><td><input type="checkbox" class="chk" data-fs="' + esc(p.Name) + '" ' + (on ? 'checked' : '') + '></td><td>' +
-        (live[p.Name] ? '<span class="badge ok">' + esc(t('answers')) + '</span>' : '<span class="badge">' + esc(p.Manual ? t('manual') : t('not seen')) + '</span>') + '</td><td><b>' + esc(p.Name) + '</b></td><td class="mono small">' + esc(p.Ip || p.Target) + '</td><td class="small">' +
-        esc(p.Version || '-') + '</td><td>' + (p.Manual ? '-' : (p.WinRM ? '<span class="badge ok">WinRM</span>' : '<span class="badge">' + esc(t('WinRM off')) + '</span>')) + '</td><td class="small hide-m">' + esc(p.LastSeen || '-') + '</td></tr>';
-    }).join('');
-    var allOn = pcs.length && pcs.every(function (p) { return S.sel.fleet[p.Name]; });
-    var bulk = n ? '<div class="bulk"><b>' + n + ' ' + esc(t('selected')) + '</b><div class="sp"></div>' + btn(t('Install apps'), 'fleetApps', { kind: 'pri', ic: 'download', data: 'data-v="Install"' }) + btn(t('Uninstall apps'), 'fleetApps', { ic: 'trash', data: 'data-v="Uninstall"' }) +
-      btn(t('Update all apps'), 'fleetUpgrade', { ic: 'refresh' }) + btn(t('Test connection'), 'fleetTest', { ic: 'zap' }) + btn(t('Remove from list'), 'fleetForget', { kind: 'danger', ic: 'trash' }) + btn(t('Clear'), 'clearSel', { kind: 'ghost', data: 'data-k="fleet"' }) + '</div>' : '';
-    var list = pcs.length ? bulk + '<div class="wrap"><table class="tbl"><thead><tr><th style="width:36px"><input type="checkbox" class="chk" id="fleetAll" ' + (allOn ? 'checked' : '') + '></th><th>' + esc(t('Status')) + '</th><th>' + esc(t('Name')) + '</th><th>IP</th><th>' + esc(t('Version')) + '</th><th>WinRM</th><th class="hide-m">' + esc(t('Last seen')) + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>' :
-      emptyBox('server', t('No PCs yet'), fl ? t('Run Discover (the PCs need agent mode ON) or add PCs by name / IP.') : t('Working...'), btn(t('Discover'), 'fleetDiscover', { kind: 'pri', ic: 'wifi' }) + btn(t('Add PC'), 'fleetAdd', { ic: 'plus' }));
-    var card = '<div class="card mt"><h3>' + ico('power') + esc(t('This PC: agent mode')) + ' ' + (ag && ag.Running ? '<span class="badge ok">ON</span>' : '<span class="badge">OFF</span>') + '</h3><div class="sub">' + esc(t('Prepare this PC so another ITToolBox can find it and send it orders. Needs Administrator.')) + '</div>' +
-      (ag ? '<dl class="kv mb"><dt>' + esc(t('Startup task')) + '</dt><dd>' + esc(ag.Task) + '</dd><dt>WinRM</dt><dd>' + fleetYn(ag.WinRM) + '</dd><dt>' + esc(t('Firewall (discovery)')) + '</dt><dd>' + fleetYn(ag.Firewall) + '</dd><dt>' + esc(t('Answers discovery')) + '</dt><dd>' + fleetYn(ag.Listening) + '</dd><dt>' + esc(t('Allowed from')) + '</dt><dd class="mono small">' + esc(ag.AllowFrom) + '</dd>' +
-        (ag.Group ? '<dt>' + esc(t('Group')) + '</dt><dd>' + esc(ag.Group) + '</dd>' : '') + (ag.Version ? '<dt>' + esc(t('Script copy')) + '</dt><dd>v' + esc(ag.Version) + '</dd>' : '') + '</dl>' : '<div class="muted mb">' + esc(t('Working...')) + '</div>') +
-      '<div class="btns">' + btn(t('Prepare this PC'), 'agentOn', { kind: 'pri', ic: 'power' }) + btn(t('Turn off'), 'agentOff', { kind: 'danger', ic: 'trash' }) + btn(t('Refresh'), 'fleetLoad', { ic: 'refresh' }) + '</div></div>';
-    var guide = '<div class="card mt"><h3>' + ico('layers') + esc(t('How it works')) + '</h3><div class="mono small" style="white-space:pre-wrap">' + esc(fl ? arr(fl.guide).join('\n') : '') + '</div></div>';
-    return head + list + card + guide;
+    var role = fleetRole(), pcs = fleetPcs(), ag = (fl && fl.agent) || null, n = selKeys('fleet').length, live = S.fleetLive || {};
+    var head = hdr(t('Remote Box'), esc(t('Control other PCs from here (Orchestrator) or let this PC be controlled (Agent).')),
+      role === 'Orchestrator' ? btn(t('Add PC'), 'fleetAdd', { ic: 'plus' }) + btn(t('Discover'), 'fleetDiscover', { kind: 'pri', ic: 'wifi' }) : '');
+    var out = head + '<div class="rb-roles">' + roleCard('O', role) + roleCard('A', role) + '</div>';
+    if (role === 'Agent') { out += agentCard(ag); }
+    if (role === 'Orchestrator') {
+      var withMac = pcs.filter(function (p) { return p.Mac; }).length, answering = pcs.filter(function (p) { return live[p.Name]; }).length, winrm = pcs.filter(function (p) { return p.WinRM; }).length;
+      var st = function (v, l, i) { return '<div class="rb-st">' + ico(i) + '<div><b>' + v + '</b><span>' + esc(l) + '</span></div></div>'; };
+      out += '<div class="rb-stats">' + st(pcs.length, t('Known PCs'), 'server') + st(answering, t('Answering now'), 'wifi') + st(winrm, 'WinRM', 'zap') + st(withMac, t('Wake on LAN ready'), 'power') + '</div>';
+      var cards = pcs.map(function (p) {
+        var on = !!S.sel.fleet[p.Name], isLive = !!live[p.Name], nm = esc(p.Name);
+        var q = function (act, icn, tt) { return '<button class="btn sm ghost" data-a="fleetPower" data-act="' + act + '" data-n="' + esc(p.Target || p.Name) + '" title="' + esc(tt) + '">' + ico(icn) + '</button>'; };
+        return '<div class="rb-pc' + (on ? ' sel' : '') + '"><div class="hd"><input type="checkbox" class="chk" data-fs="' + esc(p.Name) + '" ' + (on ? 'checked' : '') + '><div class="av" style="background:' + hashCol(p.Name) + '">' + esc(initials(p.Name)) + '</div><div class="tx"><div class="nm"><span class="led ' + (isLive ? 'ok' : (p.WinRM ? 'warn' : '')) + '"></span>' + nm + '</div><div class="ds mono">' + esc(p.Ip || p.Target || '-') + '</div></div></div>' +
+          '<div class="meta"><span class="mono">' + esc(p.Mac || t('MAC unknown')) + '</span></div>' +
+          '<div class="tags">' + (p.Version ? '<span class="badge">v' + esc(p.Version) + '</span>' : '') + (p.Manual ? '<span class="badge">' + esc(t('manual')) + '</span>' : (p.WinRM ? '<span class="badge ok">WinRM</span>' : '<span class="badge warn">' + esc(t('WinRM off')) + '</span>')) + (p.InWol ? '<span class="badge info">WoL</span>' : '') + '</div>' +
+          '<div class="qa">' + q('Wake', 'play', t('Wake on LAN')) + q('Restart', 'refresh', t('Restart')) + q('Shutdown', 'power', t('Shut down')) + '</div></div>';
+      }).join('');
+      var allOn = pcs.length && pcs.every(function (p) { return S.sel.fleet[p.Name]; });
+      var bulk = n ? '<div class="bulk"><b>' + n + ' ' + esc(t('selected')) + '</b><div class="sp"></div>' + btn(t('Install'), 'fleetDeploy', { kind: 'pri', ic: 'download', data: 'data-v="Install"' }) + btn(t('Uninstall'), 'fleetDeploy', { ic: 'trash', data: 'data-v="Uninstall"' }) +
+        btn(t('Update all apps'), 'fleetUpgrade', { ic: 'refresh' }) + btn(t('Wake'), 'fleetPower', { ic: 'play', data: 'data-act="Wake"' }) + btn(t('Restart'), 'fleetPower', { ic: 'refresh', data: 'data-act="Restart"' }) + btn(t('Shut down'), 'fleetPower', { ic: 'power', data: 'data-act="Shutdown"' }) + btn(t('Scheduled'), 'fleetPower', { ic: 'clock', data: 'data-act="Sched"' }) + btn(t('Cancel scheduled'), 'fleetPower', { ic: 'x', data: 'data-act="Cancel"' }) +
+        btn(t('Add to Wake on LAN'), 'fleetWol', { ic: 'plus' }) + btn(t('Test connection'), 'fleetTest', { ic: 'zap' }) + btn(t('Remove from list'), 'fleetForget', { kind: 'danger', ic: 'trash' }) + btn(t('Clear'), 'clearSel', { kind: 'ghost', data: 'data-k="fleet"' }) + '</div>' : '';
+      out += pcs.length ? '<div class="row mt" style="justify-content:space-between"><label class="row" style="cursor:pointer"><input type="checkbox" class="chk" id="fleetAll" ' + (allOn ? 'checked' : '') + '><span class="muted small">' + esc(t('Select all')) + '</span></label></div><div class="rb-pcs">' + cards + '</div>' + bulk :
+        '<div class="mt">' + emptyBox('server', t('No PCs yet'), fl ? t('Run Discover (the PCs need agent mode ON) or add PCs by name / IP.') : t('Working...'), btn(t('Discover'), 'fleetDiscover', { kind: 'pri', ic: 'wifi' }) + btn(t('Add PC'), 'fleetAdd', { ic: 'plus' })) + '</div>';
+    }
+    if (role === 'None' && fl) { out += '<div class="note mt">' + esc(t('Choose a role for this PC. A PC is either Orchestrator or Agent, never both.')) + '</div>'; }
+    out += '<details class="card mt rb-guide"><summary>' + ico('layers') + esc(t('How it works')) + '</summary><div class="mono small" style="white-space:pre-wrap">' + esc(fl ? arr(fl.guide).join('\n') : '') + '</div></details>';
+    return out;
   },
   mount: function () {
     $$('[data-fs]').forEach(function (c) { c.addEventListener('change', function () { S.sel.fleet[c.getAttribute('data-fs')] = c.checked; render(true); }); });
@@ -22912,6 +23457,10 @@ PAGES.remote = {
   }
 };
 A.fleetLoad = function () { quick('fleet.list', {}).then(function (r) { S.fleet = r || { pcs: [] }; if (S.page === 'remote') { render(true); } }); };
+A.rbRole = function (el) {
+  var on = el.getAttribute('data-o') === '1';
+  quick('role.set', { orchestrator: on }, on ? t('Orchestrator enabled.') : t('Orchestrator off.')).then(A.fleetLoad);
+};
 A.fleetDiscover = function () {
   formBox({ title: t('Discover'), ok: t('Discover'), body: '<div class="form"><label class="f">' + esc(t('Other subnets / IPs (optional)')) + '<input class="in mono" name="extra" placeholder="10.0.5.0/24 192.168.2.0/24" autofocus></label>' +
     '<label class="f">' + esc(t('Group (optional)')) + '<input class="in" name="group"></label></div><div class="note mt">' + esc(t('Broadcasts do not cross routers: type the other subnets. The PCs must have agent mode ON.')) + '</div>', check: function () { return ''; } }).then(function (v) {
@@ -22919,7 +23468,9 @@ A.fleetDiscover = function () {
     toast(t('Searching...'));
     quick('fleet.discover', { extra: v.extra.trim(), group: v.group.trim() }).then(function (r) {
       var f = arr(r && r.found); S.fleetLive = {}; f.forEach(function (p) { S.fleetLive[p.Name] = true; });
-      toast(f.length + ' ' + t('PC(s) found'), f.length ? '' : 'warn'); A.fleetLoad();
+      toast(f.length + ' ' + t('PC(s) found'), f.length ? '' : 'warn');
+      A.fleetLoad();
+      if (f.length) { confirmBox(t('Add to Wake on LAN'), '<p>' + esc(t('Add the PCs found to Wake on LAN (MAC detected automatically)?')) + '</p><p class="mono small">' + esc(f.map(function (p) { return p.Name; }).join(', ')) + '</p>', { ok: t('Add') }).then(function (ok) { if (ok) { quick('fleet.wol', { names: f.map(function (p) { return p.Name; }) }).then(function (x) { rowsBox(t('Add to Wake on LAN'), x && x.rows, [['Name', 'PC'], ['Ok', 'Result'], ['Detail', 'Detail']]); A.fleetLoad(); }); } }); }
     });
   });
 };
@@ -22933,12 +23484,61 @@ A.fleetForget = function () {
   confirmBox(t('Remove from list'), '<p>' + esc(l.join(', ')) + '</p>', { danger: true, ok: t('Remove from list') }).then(function (ok) { if (ok) { quick('fleet.forget', { names: l }, t('Deleted.')).then(function () { S.sel.fleet = {}; A.fleetLoad(); }); } });
 };
 A.fleetTest = function () { var l = fleetTargets(); if (l.length) { job('fleet.test', { names: l }, t('Test connection'), { keepOpen: true }); } };
-A.fleetApps = function (el) { S.fleetPrefill = fleetTargets(); toast(t('Select the apps, then use "On other PCs"')); go(el.getAttribute('data-v') === 'Uninstall' ? 'uninstall' : 'install'); };
+A.fleetWol = function () {
+  var l = selKeys('fleet'); if (!l.length) { return; }
+  quick('fleet.wol', { names: l }).then(function (x) { if (x) { rowsBox(t('Add to Wake on LAN'), x.rows, [['Name', 'PC'], ['Ok', 'Result'], ['Detail', 'Detail']]); A.fleetLoad(); } });
+};
 A.pcAdd = function (el) { var ta = document.querySelector('textarea[name="pcs"]'); if (ta) { ta.value = (ta.value.trim() + ' ' + el.getAttribute('data-n')).trim(); } };
 A.fleetUpgrade = function () {
   var l = fleetTargets(); if (!l.length) { return; }
   formBox({ title: t('Update all apps'), ok: t('Update'), danger: true, body: '<p>' + esc(l.join(', ')) + '</p><label class="row mt" style="cursor:pointer"><input type="checkbox" class="chk" name="alt"><span>' + esc(t('Use other credentials (asked in the next step)')) + '</span></label>', check: function () { return ''; } }).then(function (v) {
     if (v) { job('remote.deploy', { ids: [], computers: l.join(' '), verb: 'UpgradeAll', altcred: !!v.alt }, t('Update all apps'), { keepOpen: true }); }
+  });
+};
+// Install / uninstall: apps, packs and scripts in one dialog
+A.fleetDeploy = function (el) {
+  var verb = el.getAttribute('data-v') || 'Install', l = fleetTargets(); if (!l.length) { return; }
+  var inst = verb === 'Install', sc = arr(st().scripts);
+  var list = function (kind, items, lab) { return '<details class="rb-sec"' + (kind === 'a' ? ' open' : '') + '><summary>' + esc(lab) + ' <span class="badge" data-cnt="' + kind + '">0</span></summary><div class="rb-pick" data-kind="' + kind + '">' +
+    items.map(function (x) { return '<label class="rb-opt" data-s="' + esc((x.n + ' ' + (x.d || '')).toLowerCase()) + '"><input type="checkbox" class="chk" data-k="' + kind + '" value="' + esc(x.v) + '"><span>' + esc(x.n) + '</span><em>' + esc(x.d || '') + '</em></label>'; }).join('') + '</div></details>'; };
+  var body = '<label class="f">' + esc(t('Computers')) + '<textarea class="in mono" name="pcs" rows="2">' + esc(l.join(' ')) + '</textarea></label>' +
+    '<input class="in mt" id="rbFilter" placeholder="' + esc(t('Filter...')) + '">' +
+    list('a', apps().map(function (a) { return { v: a.ID, n: a.Name, d: a.Category }; }), t('Applications')) +
+    (inst ? list('p', packs().map(function (p) { return { v: p.Name, n: p.Name, d: arr(p.Apps).length + ' ' + t('apps') }; }), t('Packs')) + list('s', sc.map(function (s) { return { v: s.Name, n: s.Name, d: s.Category }; }), t('Scripts')) : '') +
+    '<label class="row mt" style="cursor:pointer"><input type="checkbox" class="chk" name="alt"><span>' + esc(t('Use other credentials (asked in the next step)')) + '</span></label>' +
+    '<div class="note mt">' + esc(t('Needs PowerShell remoting on the targets and an admin account there. Scripts run on each PC with its own PowerShell.')) + '</div>';
+  var picked = { a: [], p: [], s: [] };
+  formBox({ title: inst ? t('Install on PCs') : t('Uninstall on PCs'), wide: true, danger: !inst, ok: inst ? t('Install') : t('Uninstall'), body: body,
+    onOpen: function (box) {
+      var upd = function () { ['a', 'p', 's'].forEach(function (k) { var c = $$('input[data-k="' + k + '"]:checked', box).length, b = $('[data-cnt="' + k + '"]', box); if (b) { b.textContent = c; } }); };
+      box.addEventListener('change', upd);
+      var f = $('#rbFilter', box); if (f) { f.addEventListener('input', function () { var q = f.value.trim().toLowerCase(); $$('.rb-opt', box).forEach(function (o) { o.style.display = !q || o.getAttribute('data-s').indexOf(q) >= 0 ? '' : 'none'; }); }); }
+    },
+    check: function (v, box) {
+      ['a', 'p', 's'].forEach(function (k) { picked[k] = $$('input[data-k="' + k + '"]:checked', box).map(function (i) { return i.value; }); });
+      if (!v.pcs.trim()) { return t('Computers') + ': ' + t('Required'); }
+      return picked.a.length + picked.p.length + picked.s.length ? '' : t('Select at least one application, pack or script.');
+    } }).then(function (v) {
+    if (v) { job('remote.deploy', { ids: picked.a, packs: picked.p, scripts: picked.s, computers: v.pcs, verb: verb, altcred: !!v.alt }, inst ? t('Install on PCs') : t('Uninstall on PCs'), { keepOpen: true }); }
+  });
+};
+// Power: Wake | Restart | Shutdown | Sched (scheduled restart / shutdown) | Cancel
+A.fleetPower = function (el) {
+  var act = el.getAttribute('data-act'), one = el.getAttribute('data-n'), l = one ? [one] : fleetTargets(); if (!l.length) { return; }
+  if (act === 'Wake') {
+    var names = one ? fleetPcs().filter(function (p) { return (p.Target || p.Name) === one; }).map(function (p) { return p.Name; }) : selKeys('fleet');
+    quick('fleet.wake', { names: names }).then(function (x) { if (x) { toast(arr(x.rows).filter(function (r) { return r.Ok; }).length + '/' + arr(x.rows).length + ' ' + t('magic packets sent'), 'ok'); rowsBox(t('Wake on LAN'), x.rows, [['Name', 'PC'], ['Mac', 'MAC'], ['Ok', 'Result'], ['Detail', 'Detail']]); } });
+    return;
+  }
+  var sched = act === 'Sched', cancel = act === 'Cancel';
+  var title = cancel ? t('Cancel scheduled') : sched ? t('Scheduled restart / shutdown') : act === 'Restart' ? t('Restart') : t('Shut down');
+  var body = '<p class="mono small">' + esc(l.join(', ')) + '</p>' +
+    (sched ? '<div class="form c2"><label class="f">' + esc(t('Action')) + '<select class="in" name="what"><option value="Restart">' + esc(t('Restart')) + '</option><option value="Shutdown">' + esc(t('Shut down')) + '</option></select></label><label class="f">' + esc(t('When')) + '<input class="in mono" name="delay" value="30m" placeholder="30s | 30m | 2h | 22:30"></label></div>' : '') +
+    (!cancel ? '<label class="f mt">' + esc(t('Message for the user (optional)')) + '<input class="in" name="msg" maxlength="200"></label>' + (!sched ? '<label class="f mt">' + esc(t('Delay (optional)')) + '<input class="in mono" name="delay" placeholder="0 | 30s | 5m"></label>' : '') + '<label class="row mt" style="cursor:pointer"><input type="checkbox" class="chk" name="force"><span>' + esc(t('Force: close apps without asking')) + '</span></label>' : '') +
+    '<label class="row mt" style="cursor:pointer"><input type="checkbox" class="chk" name="alt"><span>' + esc(t('Use other credentials (asked in the next step)')) + '</span></label>';
+  formBox({ title: title, ok: title, danger: act === 'Shutdown' || (sched), body: body, check: function (v) { return sched && !/^(\d{1,7}\s*[smhd]?|([01]?\d|2[0-3]):[0-5]\d)$/i.test((v.delay || '').trim()) ? t('When') + ': 30s | 30m | 2h | 22:30' : ''; } }).then(function (v) {
+    if (!v) { return; }
+    job('fleet.power', { computers: l.join(' '), action: cancel ? 'Cancel' : (sched ? v.what : act), delay: (v.delay || '').trim(), message: (v.msg || '').trim(), force: !!v.force, altcred: !!v.alt }, title, { keepOpen: true });
   });
 };
 A.agentOn = function () {
@@ -23251,7 +23851,7 @@ A.naTest = function () { job('netagent.selftest', {}, 'NetAgent - ' + t('Self-te
 var MENU_INFO = {
   'Show-InstallAppsMenu': ['download', 'Install applications'], 'Show-UninstallAppsMenu': ['trash', 'Uninstall applications'], 'Invoke-WingetUpgradeAll': ['refresh', 'Update everything (classic)'],
   'Show-CatalogDataMenu': ['layers', 'Catalog'], 'Show-DataSyncMenu': ['db', 'Data and sync'], 'Show-EditAppMenu': ['edit', 'Edit apps (classic)'], 'Show-CategoryMenu': ['tag', 'Category management'], 'Show-PackManagementMenu': ['box', 'Pack management'],
-  'Show-NetAgentMenu': ['wifi', 'NetAgent'], 'Show-FleetMenu': ['server', 'Remote PCs'], 'Show-FleetAgentMenu': ['power', 'Agent mode (this PC)'], 'Show-WolMenu': ['power', 'Wake on LAN (classic)'], 'Show-ScriptsMenu': ['code', 'PowerShell scripts'],
+  'Show-NetAgentMenu': ['wifi', 'NetAgent'], 'Show-FleetMenu': ['server', 'Remote Box'], 'Show-FleetAgentMenu': ['power', 'Agent mode (this PC)'], 'Show-WolMenu': ['power', 'Wake on LAN (classic)'], 'Show-ScriptsMenu': ['code', 'PowerShell scripts'],
   'Show-SyncMenu': ['globe', 'Remote catalog sync'], 'Show-DataTransferMenu': ['db', 'Export / import data'], 'Show-ServicesMenu': ['server', 'Background services'], 'Show-HttpServerMenu': ['server', 'HTTP file server'],
   'Show-SettingsMenu': ['gear', 'ITToolBox settings'], 'Show-LanguageMenu': ['globe', 'Language and translation'], 'Show-AIMenu': ['spark', 'AI assistant menu'], 'Show-StartupSyncSettings': ['clock', 'Startup sync settings'],
   'Show-PinnedCertsMenu': ['shield', 'Trusted certificates'], 'Invoke-NetAgent': ['wifi', 'NetAgent'], 'AI-ManageProviders': ['cpu', 'AI providers and models'], 'AI-Start': ['spark', 'AI chat (console)']

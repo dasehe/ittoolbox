@@ -4,14 +4,14 @@
 
 Caja de herramientas para administradores de sistemas **Windows** en **un único archivo PowerShell** (`ITToolBox.ps1`), sin instalación ni dependencias. Gestiona el software de uno o varios PCs, lo sincroniza desde un catálogo compartido y se puede usar desde la consola, desde una **interfaz web integrada** o en **lenguaje natural** con una IA local.
 
-**Versión actual:** 4.17.0 · [Documentación completa](docs/Documentacion.md) · [Changelog](CHANGELOG.md)
+**Versión actual:** 4.18.0 · [Documentación completa](docs/Documentacion.md) · [Changelog](CHANGELOG.md)
 
 ## Características
 
 - **Software:** instalar, desinstalar y actualizar apps (winget, MS Store, instaladores `.exe`/`.msi`/`.msix` y scripts remotos), por selección, categoría o pack; requisitos previos encadenados; verificacion SHA-256 de instaladores.
 - **Catálogo:** apps (con descripción de qué hace cada una), categorías (también vacías) y packs guardados dentro del propio script; búsqueda en winget, plantillas de instalación silenciosa.
 - **Administración:** historial auditable, informe de inventario (CSV/HTML), tareas programadas y despliegue remoto por WinRM; apps desde la última release de GitHub.
-- **PCs remotos (4.16):** *modo agente* (prepara un PC para recibir órdenes: WinRM + firewall acotado + tarea oculta que responde al descubrimiento) y *orquestador* (descubre los PCs que ejecutan ITToolBox en la red, instala / desinstala / actualiza en lote). Menú `[R]`, página web *PCs remotos*, `-EnableAgent` para despliegue masivo.
+- **Remote Box (4.18):** un PC es *Orquestador* o *Agente* (excluyentes). El *agente* se deja listo para recibir órdenes (WinRM + firewall acotado + tarea oculta que responde al descubrimiento); el *orquestador* descubre los PCs, instala apps / packs / scripts, controla la energía (encender por Wake on LAN, apagar, reiniciar, programar, cancelar) y los añade a Wake on LAN con la MAC detectada. Menú `[R]`, página web *Remote Box* (Tools), `-EnableAgent` para despliegue masivo.
 - **Sync:** catálogo `AppsDB.json` compartido (URL, Nextcloud, Google Drive, OneDrive, Dropbox, GitHub, carpeta o servidor HTTP propio) con vista previa antes de aplicar.
 - **Exportar / importar:** apps, packs, scripts, Wake on LAN y **ajustes de la app** (interfaz web, proveedores IA, NetAgent, sync, servidor HTTP).
 - **Herramientas:** biblioteca de scripts PowerShell, Wake on LAN con escaneo de red, **NetAgent** (agente de red con IA: ping, descubrimiento, nmap, Wi-Fi, DNS...).

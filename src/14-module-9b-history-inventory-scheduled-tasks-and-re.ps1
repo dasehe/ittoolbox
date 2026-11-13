@@ -414,11 +414,11 @@ function ConvertTo-ComputerList {
 # Deploys apps to remote PCs over WinRM. Asks for alternate credentials when -AskCredential
 # (Read-Host, so it also works from the Web UI). Returns the result rows.
 function Invoke-RemoteDeploy {
-    param([string[]]$Computers, [object[]]$Apps, [ValidateSet('Install', 'Uninstall', 'UpgradeAll')][string]$Verb = 'Install', [switch]$AskCredential)
+    param([string[]]$Computers, [object[]]$Apps, [ValidateSet('Install', 'Uninstall', 'UpgradeAll')][string]$Verb = 'Install', [switch]$AskCredential, [pscredential]$Credential)
     $pcs = @($Computers | Where-Object { $_ }); $apps = @($Apps | Where-Object { $_ })
     if ($pcs.Count -eq 0 -or ($apps.Count -eq 0 -and $Verb -ne 'UpgradeAll')) { Show-Message "Nothing to deploy (no computers or no apps)." "Warning"; return @() }
-    $cred = $null
-    if ($AskCredential) {
+    $cred = $Credential
+    if ($AskCredential -and -not $cred) {
         $u = (Read-Host " User for the remote PCs (DOMAIN\user)").Trim()
         if ($u) { $pw = Read-Host " Password" -AsSecureString; $cred = New-Object System.Management.Automation.PSCredential($u, $pw) }
     }
@@ -485,7 +485,7 @@ function Show-RemoteDeployMenu {
     Show-PageTitle "DEPLOY TO OTHER PCs (WinRM)"
     Write-Host " Apps: $((@($Apps) | ForEach-Object { $_.Name }) -join ', ')" -ForegroundColor White
     Write-Host ""
-    Write-Host " Needs PowerShell remoting on the targets: run [Remote PCs] > agent mode on each one (or Enable-PSRemoting / GPO)," -ForegroundColor DarkGray
+    Write-Host " Needs PowerShell remoting on the targets: run [Remote Box] > agent mode on each one (or Enable-PSRemoting / GPO)," -ForegroundColor DarkGray
     Write-Host " an admin account on them" -ForegroundColor DarkGray
     Write-Host " and winget installed there for Winget / Store apps. Downloads run on each PC (SHA-256 checked)." -ForegroundColor DarkGray
     $t = (Read-Host " Computers (comma / space separated, @C:\path\list.txt, or ENTER = choose from the discovered PCs)").Trim()

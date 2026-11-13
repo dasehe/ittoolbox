@@ -2322,7 +2322,7 @@ Apps: {0} ||| Apps: {0}
 Needs PowerShell remoting on the targets (Enable-PSRemoting / GPO), an admin account on them ||| Requiere PowerShell remoting en los destinos (Enable-PSRemoting / GPO), una cuenta de administrador en ellos
 and winget installed there for Winget / Store apps. Downloads run on each PC (SHA-256 checked). ||| y winget instalado alli para apps Winget / Store. Las descargas se ejecutan en cada PC (con SHA-256).
 Computers (comma / space separated, @C:\path\list.txt, or ENTER = choose from the discovered PCs) ||| Equipos (separados por comas / espacios, @C:\ruta\lista.txt, o ENTER = elegir entre los PCs descubiertos)
-REMOTE PCs (orchestrator) ||| PCs REMOTOS (orquestador)
+REMOTE BOX ||| REMOTE BOX
 Known PCs: {0}   |   answering now: {1} ||| PCs conocidos: {0}   |   responden ahora: {1}
 [1] Discover PCs running ITToolBox  (broadcast + optional other subnets) ||| [1] Descubrir PCs con ITToolBox  (broadcast + otras subredes opcionales)
 [2] Install apps on PCs ||| [2] Instalar apps en PCs
@@ -2332,7 +2332,7 @@ Known PCs: {0}   |   answering now: {1} ||| PCs conocidos: {0}   |   responden a
 [6] Add / remove PCs in the list ||| [6] Anadir / quitar PCs de la lista
 [7] THIS PC: agent mode  (prepare it to receive orders) ||| [7] ESTE PC: modo agente  (prepararlo para recibir ordenes)
 [8] How it works / setup guide ||| [8] Como funciona / guia de configuracion
-[R] Remote PCs  (find PCs running ITToolBox | deploy | agent mode on this PC) ||| [R] PCs remotos  (buscar PCs con ITToolBox | desplegar | modo agente en este PC)
+[R] Remote Box  (find PCs running ITToolBox | install | power | Wake on LAN | agent mode) ||| [R] Remote Box  (buscar PCs con ITToolBox | instalar | energia | Wake on LAN | modo agente)
 THIS PC: AGENT MODE (receive orders) ||| ESTE PC: MODO AGENTE (recibir ordenes)
 [1] Prepare this PC to receive orders  (WinRM + firewall + startup task) ||| [1] Preparar este PC para recibir ordenes  (WinRM + firewall + tarea de inicio)
 [2] Turn agent mode off ||| [2] Desactivar el modo agente
@@ -4201,12 +4201,13 @@ function AI-BuildActionsExtra {
         extra = (AI-PS 'Other subnets / IPs to probe, e.g. 10.0.5.0/24 (optional)'); group = (AI-PS 'Agent group name (optional)'); known_only = (AI-PB 'true = do not search, only list the known PCs')
     }) @() {
         param($a, $ctx)
+        Assert-ItbOrchestrator
         $found = @()
         if (-not $a.known_only) { $found = @(Find-ItbPcs -Group ([string]$a.group) -Extra @([string]$a.extra)) }
         $known = @(Get-FleetPcs)
-        if ($known.Count -eq 0) { return 'No PCs found or known. They must run ITToolBox in agent mode (menu Remote PCs > This PC: agent mode) on the same LAN, or give the subnet in extra.' }
+        if ($known.Count -eq 0) { return 'No PCs found or known. They must run ITToolBox in agent mode (menu Remote Box > Agent mode) on the same LAN, or give the subnet in extra.' }
         $fn = @($found | ForEach-Object { $_.Name })
-        $l = @($known | ForEach-Object { "$($_.Name) | $($_.Ip) | v$($_.Version) | WinRM $(if ($_.WinRM) { 'on' } else { 'off/unknown' }) | seen $($_.LastSeen)$(if ($fn -contains $_.Name) { ' | ANSWERS NOW' })" })
+        $l = @($known | ForEach-Object { "$($_.Name) | $($_.Ip) | MAC $($_.Mac) | v$($_.Version) | WinRM $(if ($_.WinRM) { 'on' } else { 'off/unknown' }) | seen $($_.LastSeen)$(if ($fn -contains $_.Name) { ' | ANSWERS NOW' })" })
         AI-Show $l 'White'; return (("{0} PC(s) answered now, {1} known:`n" -f $found.Count, $known.Count) + ($l -join "`n"))
     }
     AI-Def 'agent_mode' 'services' 'danger' 'Prepares THIS PC to receive orders from another ITToolBox (enable: WinRM + firewall limited to allow_from + SYSTEM startup task that answers discovery) or turns it off (disable). Needs Administrator.' ([ordered]@{
@@ -4224,11 +4225,15 @@ function AI-BuildActionsExtra {
         return @{ Ctx = @{ Op = $op; Allow = $al; Group = [string]$a.group; Wg = [bool]$a.workgroup; Dr = [bool]$a.disable_remoting }; Risk = 'danger'; Lines = @("AGENT MODE $($op.ToUpper()) on THIS PC" + $(if ($op -eq 'enable') { " (allowed from: $al)" } else { '' })) }
     }
     AI-Def 'deploy_apps' 'install' 'danger' 'Installs or uninstalls catalog apps on OTHER PCs over WinRM (PowerShell remoting), or updates everything there (verb UpdateAll, names may be empty). Needs remoting enabled on the targets (agent mode) and an admin account there. Use discover_pcs to get the computer names.' ([ordered]@{
-        names = (AI-PA 'Catalog app names (empty for UpdateAll)'); computers = (AI-PS 'Computer names or IPs, separated by commas or spaces')
+        names = (AI-PA 'Catalog app names (empty for UpdateAll)'); packs = (AI-PA 'Pack names: their apps are installed (Install only)'); scripts = (AI-PA 'Script library names to run on the PCs (Install only)'); computers = (AI-PS 'Computer names or IPs, separated by commas or spaces')
         verb = (AI-PE 'Install, Uninstall or UpdateAll (winget upgrade --all)' @('Install', 'Uninstall', 'UpdateAll')); other_credentials = (AI-PB 'true to ask for another user / password')
     }) @('computers') {
         param($a, $ctx)
-        $rows = @(Invoke-RemoteDeploy -Computers $ctx.Pcs -Apps $ctx.Apps -Verb $ctx.Verb -AskCredential:([bool]$a.other_credentials))
+        Assert-ItbOrchestrator
+        $cred = $null; if ([bool]$a.other_credentials) { $cred = Read-FleetCredential }
+        $rows = @()
+        if (@($ctx.Apps).Count -gt 0 -or $ctx.Verb -eq 'UpgradeAll') { $rows += @(Invoke-RemoteDeploy -Computers $ctx.Pcs -Apps $ctx.Apps -Verb $ctx.Verb -Credential $cred) }
+        if (@($ctx.Scripts).Count -gt 0) { $rows += @(Invoke-RemoteScripts -Computers $ctx.Pcs -Scripts $ctx.Scripts -Credential $cred) }
         $l = @($rows | ForEach-Object { "$($_.Computer) | $($_.Name) | $(Get-ExitResult $_.Code)$(if ($null -ne $_.Code) { ' (code ' + $_.Code + ')' }) $($_.Detail)" })
         return "REAL result per PC (do not invent causes):`n" + ($l -join "`n")
     } {
@@ -4236,10 +4241,58 @@ function AI-BuildActionsExtra {
         $verb = if ([string]$a.verb -eq 'Uninstall') { 'Uninstall' } elseif ([string]$a.verb -match '^(?i)update') { 'UpgradeAll' } else { 'Install' }
         $r = if ($verb -eq 'UpgradeAll') { @{ Problems = @(); Apps = @() } } else { AI-ResolveApps $a.names }
         if ($r.Problems.Count -gt 0) { return @{ Error = ($r.Problems -join ' ') } }
-        if ($verb -ne 'UpgradeAll' -and @($r.Apps).Count -eq 0) { return @{ Error = 'Give the app names.' } }
+        $apps = @($r.Apps); $scr = @(); $probs = @()
+        if ($verb -eq 'Install') {
+            foreach ($pn in @($a.packs)) { if (-not "$pn".Trim()) { continue }; $f = AI-FuzzyFind $script:AppLists ([string]$pn) @('Name'); if ($f.Best) { $apps += @($f.Best.Apps) } else { $probs += "Pack '$pn' not found." } }
+            foreach ($sn in @($a.scripts)) { if (-not "$sn".Trim()) { continue }; $f = AI-FuzzyFind $script:Scripts ([string]$sn) @('Name'); if ($f.Best) { $scr += $f.Best } else { $probs += "Script '$sn' not found." } }
+        }
+        if ($probs.Count -gt 0) { return @{ Error = ($probs -join ' ') } }
+        $seen2 = @{}; $apps = @($apps | Where-Object { $_ -and -not $seen2["$($_.Name)".ToLowerInvariant()]++ })
+        if ($verb -ne 'UpgradeAll' -and $apps.Count -eq 0 -and $scr.Count -eq 0) { return @{ Error = 'Give the app, pack or script names.' } }
         $pcs = @(ConvertTo-ComputerList ([string]$a.computers))
         if ($pcs.Count -eq 0) { return @{ Error = 'No valid computer names.' } }
-        return @{ Ctx = @{ Apps = @($r.Apps); Pcs = $pcs; Verb = $verb }; Risk = 'danger'; Lines = @("REMOTE $($verb.ToUpper()) on $($pcs.Count) PC(s): $($pcs -join ', ')") + @($r.Apps | ForEach-Object { "   $($_.Name) [$($_.Type)]" }) }
+        return @{ Ctx = @{ Apps = $apps; Scripts = $scr; Pcs = $pcs; Verb = $verb }; Risk = 'danger'; Lines = @("REMOTE $($verb.ToUpper()) on $($pcs.Count) PC(s): $($pcs -join ', ')") + @($apps | ForEach-Object { "   $($_.Name) [$($_.Type)]" }) + @($scr | ForEach-Object { "   script: $($_.Name)" }) }
+    }
+    AI-Def 'remote_power' 'services' 'danger' 'Remote Box power control of OTHER PCs: Wake (Wake on LAN to turn on saved PCs), Shutdown, Restart, or Cancel a scheduled restart / shutdown. A scheduled restart = Restart with when (30m, 2h, 22:30). Shutdown / Restart / Cancel use WinRM (admin account on the targets).' ([ordered]@{
+        action = (AI-PE 'Wake, Shutdown, Restart or Cancel' @('Wake', 'Shutdown', 'Restart', 'Cancel')); computers = (AI-PS 'Computer names (known PCs), separated by commas or spaces')
+        when = (AI-PS 'Optional delay: 30s, 30m, 2h, 1d or HH:mm (scheduled)'); message = (AI-PS 'Optional message shown to the user'); force = (AI-PB 'true to close apps without asking'); other_credentials = (AI-PB 'true to ask for another user / password')
+    }) @('action', 'computers') {
+        param($a, $ctx)
+        Assert-ItbOrchestrator
+        if ($ctx.Act -eq 'Wake') {
+            $rows = @(Invoke-FleetWake -Names $ctx.Pcs)
+            return "REAL result per PC (do not invent causes):`n" + ((@($rows | ForEach-Object { "$($_.Name) | $($_.Mac) | $($_.Detail)" })) -join "`n")
+        }
+        $rows = @(Invoke-FleetPower -Computers $ctx.Pcs -Action $ctx.Act -DelaySec $ctx.Delay -Message $ctx.Msg -Force:$ctx.Force -AskCredential:([bool]$a.other_credentials))
+        return "REAL result per PC (do not invent causes):`n" + ((@($rows | ForEach-Object { "$($_.Computer) | $($_.Name) | $(Get-ExitResult $_.Code) $($_.Detail)" })) -join "`n")
+    } {
+        param($a)
+        $act = switch -regex ([string]$a.action) { '^(?i)wake|encend' { 'Wake' } '^(?i)rest|reinic' { 'Restart' } '^(?i)cancel' { 'Cancel' } default { 'Shutdown' } }
+        $pcs = @(ConvertTo-ComputerList ([string]$a.computers)); if ($pcs.Count -eq 0) { return @{ Error = 'No valid computer names.' } }
+        $d = 0; if ($a.when -and $act -in @('Shutdown', 'Restart')) { $d = ConvertTo-DelaySeconds ([string]$a.when); if ($d -lt 0) { return @{ Error = 'Invalid time (use 30s, 30m, 2h, 1d or HH:mm).' } } }
+        return @{ Ctx = @{ Act = $act; Pcs = $pcs; Delay = $d; Msg = [string]$a.message; Force = [bool]$a.force }; Risk = $(if ($act -eq 'Wake') { 'confirm' } else { 'danger' }); Lines = @("REMOTE $($act.ToUpper())$(if ($d -gt 0) { " in $d s" }) on $($pcs.Count) PC(s): $($pcs -join ', ')") }
+    }
+    AI-Def 'orchestrator_mode' 'services' 'confirm' 'Turns the ORCHESTRATOR role of this PC on or off (Remote Box). A PC is either Orchestrator or Agent, never both: enabling it is refused while agent mode is on. status = report the role.' ([ordered]@{
+        operation = (AI-PE 'on, off or status' @('on', 'off', 'status'))
+    }) @('operation') {
+        param($a, $ctx)
+        if ($ctx.Op -ne 'status') { $e = Set-ItbOrchestrator ($ctx.Op -eq 'on'); if ($e) { return "REFUSED: $e" } }
+        return "Role of this PC: $(Get-ItbRole)"
+    } {
+        param($a)
+        $op = switch -regex ([string]$a.operation) { '^(?i)on|enable|activ' { 'on' } '^(?i)off|disable|desact' { 'off' } default { 'status' } }
+        return @{ Ctx = @{ Op = $op }; Risk = $(if ($op -eq 'status') { 'safe' } else { 'confirm' }); Lines = @("ORCHESTRATOR $($op.ToUpper())") }
+    }
+    AI-Def 'pcs_to_wol' 'services' 'confirm' 'Adds known Remote Box PCs to Wake on LAN; the MAC / broadcast are obtained automatically (from discovery, WinRM or the ARP cache).' ([ordered]@{
+        computers = (AI-PS 'Known PC names, separated by commas or spaces')
+    }) @('computers') {
+        param($a, $ctx)
+        Assert-ItbOrchestrator
+        return ((@($ctx.Pcs | ForEach-Object { $e = Add-FleetPcToWol -Name $_; "$_ | $(if ($e) { 'FAILED: ' + $e } else { 'in Wake on LAN' })" })) -join "`n")
+    } {
+        param($a)
+        $pcs = @(ConvertTo-ComputerList ([string]$a.computers)); if ($pcs.Count -eq 0) { return @{ Error = 'No valid computer names.' } }
+        return @{ Ctx = @{ Pcs = $pcs }; Risk = 'confirm'; Lines = @("ADD TO WAKE ON LAN: $($pcs -join ', ')") }
     }
 
     # ---------------- add app (guided) ----------------
@@ -5145,7 +5198,7 @@ function AI-SelectTools([string]$UserText) {
         @{ re = 'actualiz|upgrade|update|forzad|force'; add = @('pending_upgrades', 'upgrade_all', 'upgrade_apps') },
         @{ re = 'instal|descarg|pon(er|me)|quiero|necesito|winget|busca|desinstal|quita|elimin|borra|remove|uninstall|install|download|need|want|search|find|delete|get'; add = @('install_apps', 'uninstall_apps', 'install_category', 'search_winget', 'pending_upgrades', 'upgrade_all', 'upgrade_apps', 'add_app', 'run_script_source') },
         @{ re = 'pack|lista|grupo|conjunto'; add = @('install_pack', 'uninstall_pack', 'create_pack', 'add_to_pack', 'remove_from_pack', 'delete_pack', 'rename_pack', 'export_data', 'import_data') },
-        @{ re = 'histor|registro|log\b|inventar|inventory|versi[oo]n|programad|schedul|tarea|task|remot|otros (pc|equipos)|other pcs|equipos|winrm|deploy|desplieg|nocturn|nightly|agente|agent|orquest|descubr|discover|fleet|flota'; add = @('show_history', 'inventory_report', 'list_scheduled_tasks', 'schedule_task', 'delete_scheduled_task', 'deploy_apps', 'discover_pcs', 'agent_mode') },
+        @{ re = 'histor|registro|log\b|inventar|inventory|versi[oo]n|programad|schedul|tarea|task|remot|otros (pc|equipos)|other pcs|equipos|winrm|deploy|desplieg|nocturn|nightly|agente|agent|orquest|descubr|discover|fleet|flota|apag|reinici|shutdown|restart|reboot|wake|encend|enciende|remote box'; add = @('show_history', 'inventory_report', 'list_scheduled_tasks', 'schedule_task', 'delete_scheduled_task', 'deploy_apps', 'discover_pcs', 'agent_mode', 'remote_power', 'orchestrator_mode', 'pcs_to_wol') },
         @{ re = 'cat[a]?logo|categor|a[nn]ad|agreg|edit|cambi|modific|renombr|mueve|mover|borra|elimin|url|exe|msi|requisito|prerequisito|argumento|par[a]?metro|depend|reset|vaciar|catalog|add|change|modify|rename|move|delete|requirement|prereq|argument|param|empty'; add = @('add_app', 'search_winget', 'edit_app', 'delete_apps', 'move_apps', 'rename_category', 'delete_category', 'reset_database') },
         @{ re = 'export|import|json|copia|backup|sincron|sync|base de datos|archivo|fichero|espejo|fusion|merge|database|file|mirror'; add = @('export_data', 'import_data', 'sync_catalog', 'get_sync_settings', 'set_sync_settings') },
         @{ re = 'wol|wake|enciende|despierta|arranca|lan|mac|dispositivo|device|turn on|power on'; add = @('list_wol', 'wake_devices', 'add_wol_device', 'edit_wol_device', 'delete_wol_devices', 'edit_wol_pack', 'export_data', 'import_data') },
