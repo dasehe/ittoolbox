@@ -234,14 +234,38 @@ Check 'remote box: send files (destination check, WinRM session mocked)' {
     $script:calls = @()
     function Initialize-FleetClient { param($Targets) }
     function New-PSSession { param($ComputerName, $ErrorAction, $Credential) if ($ComputerName -eq 'BAD') { throw 'Access is denied' }; $script:calls += "S:$ComputerName"; return 'sess' }
-    function Invoke-Command { param($Session, $ScriptBlock, $ArgumentList, $ErrorAction) $script:calls += "D:$ArgumentList" }
-    function Copy-Item { param($LiteralPath, $Destination, $ToSession, [switch]$Recurse, [switch]$Force, $ErrorAction) $script:calls += "C:$Destination" }
+    function Invoke-Command { param($Session, $ScriptBlock, $ArgumentList, $ErrorAction) if ($ScriptBlock -eq $script:RemoteChunkWriteSb) { $script:calls += "W:$($ArgumentList[0])" } else { $script:calls += "D:$ArgumentList" } }
     function Remove-PSSession { param($Session, $ErrorAction) }
     try {
         $rows = @(Send-FleetFiles -Computers @('PCA', 'BAD') -Paths @($tmp, (Join-Path $tmp 'nope')) -Dest 'C:\Temp\ITB\')
         $none = @(Send-FleetFiles -Computers @('PCA') -Paths @($tmp) -Dest 'relative')
-        $okD -and $rows.Count -eq 2 -and $rows[0].Code -eq 0 -and $null -eq $rows[1].Code -and $rows[1].Detail -match 'denied' -and ($script:calls -contains 'D:C:\Temp\ITB') -and ($script:calls -contains 'C:C:\Temp\ITB') -and $none.Count -eq 0
+        $okD -and $rows.Count -eq 2 -and $rows[0].Code -eq 0 -and $null -eq $rows[1].Code -and $rows[1].Detail -match 'denied' -and ($script:calls -contains 'S:PCA') -and ($script:calls -contains ('W:C:\Temp\ITB\' + (Split-Path $tmp -Leaf))) -and $none.Count -eq 0
     } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+}
+
+Check 'remote box: chunked transfer, no size limit, overall + per-file progress' {
+    $src = Join-Path ([IO.Path]::GetTempPath()) ('itb_x_' + [Guid]::NewGuid().ToString('N')); $dst = Join-Path ([IO.Path]::GetTempPath()) ('itb_y_' + [Guid]::NewGuid().ToString('N')); $back = Join-Path ([IO.Path]::GetTempPath()) ('itb_z_' + [Guid]::NewGuid().ToString('N'))
+    [void](New-Item -ItemType Directory -Path $src, $dst, $back)
+    $rnd = New-Object byte[] (2621440 + 17); (New-Object Random 7).NextBytes($rnd)
+    [IO.File]::WriteAllBytes((Join-Path $src 'big.bin'), $rnd); [IO.File]::WriteAllBytes((Join-Path $src 'empty.bin'), [byte[]]@()); [IO.File]::WriteAllBytes((Join-Path $src 'small.bin'), [byte[]](1..100))
+    $script:prog = @()
+    function Invoke-Command { param($Session, $ScriptBlock, $ArgumentList, $ErrorAction) & $ScriptBlock @ArgumentList }
+    function Join-RemotePath { param($Dir, $Name) return (Join-Path $Dir $Name) }
+    function Show-Progress { param($Activity, $Status, $Percent, $Id) $script:prog += "$Id|$Percent" }
+    try {
+        $items = @(Get-LocalTransferTree -Paths @((Join-Path $src 'big.bin'), (Join-Path $src 'empty.bin'), (Join-Path $src 'small.bin')))
+        $tot = [int64](($items | Measure-Object Size -Sum).Sum)
+        $st = @{ Done = [int64]0; Total = $tot; FileNo = 0; FileCnt = 3; T0 = [datetime]::UtcNow }
+        Copy-ItemsToRemote -Session 's' -Items $items -Dest $dst -St $st -Label 'PC1'
+        $same = @('big.bin', 'empty.bin', 'small.bin') | ForEach-Object { (Get-FileHash (Join-Path $src $_)).Hash -eq (Get-FileHash (Join-Path $dst $_)).Hash }
+        $tree = @(& $script:RemoteTreeSb $dst); $files = @($tree | Where-Object { -not $_.IsDir })
+        $st2 = @{ Done = [int64]0; Total = $tot; FileNo = 0; FileCnt = 3; T0 = [datetime]::UtcNow }
+        Copy-ItemsFromRemote -Session 's' -Items $tree -LocalDir $back -St $st2 -Label 'PC1'
+        $dn = Split-Path $dst -Leaf
+        $same2 = @('big.bin', 'empty.bin', 'small.bin') | ForEach-Object { (Get-FileHash (Join-Path $src $_)).Hash -eq (Get-FileHash (Join-Path (Join-Path $back $dn) $_)).Hash }
+        $overall = @($script:prog | Where-Object { $_ -like '6|*' }); $perfile = @($script:prog | Where-Object { $_ -like '7|*' })
+        (@($same) -notcontains $false) -and (@($same2) -notcontains $false) -and $st.Done -eq $tot -and $st.FileNo -eq 3 -and $st2.Done -eq $tot -and $files.Count -eq 3 -and $overall.Count -ge 4 -and $perfile.Count -ge 4 -and ($overall[-1] -eq '6|100') -and ($perfile | Where-Object { $_ -eq '7|100' })
+    } finally { Remove-Item -LiteralPath $src, $dst, $back -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 Check 'remote box: credential manager (store, assignment, per-PC resolution)' {

@@ -765,9 +765,91 @@ function Select-RemoteInstallItems {
     } while ($true)
 }
 
-# Copies local files / folders to a folder on remote PCs over a WinRM session (Copy-Item -ToSession).
-# Returns rows { Computer; Name; ID; Code; Detail } (Code 0 = OK). Destination must be an absolute path on the target.
 function Test-FleetDestPath { param([string]$Path) return [bool]("$Path".Trim() -match '^([A-Za-z]:\\|\\\\[^\\]+\\[^\\]+)[^<>"|?*]*$') }
+function Format-FleetSize {
+    param([double]$Bytes)
+    if ($Bytes -ge 1GB) { return ('{0:N2} GB' -f ($Bytes / 1GB)) }
+    if ($Bytes -ge 1MB) { return ('{0:N1} MB' -f ($Bytes / 1MB)) }
+    if ($Bytes -ge 1KB) { return ('{0:N0} KB' -f ($Bytes / 1KB)) }
+    return ('{0:N0} B' -f $Bytes)
+}
+# No size limit: files travel in 1 MB chunks over the WinRM session, with an overall bar (Id 6) and a per-file bar (Id 7).
+$script:FleetChunk = 1MB
+$script:RemoteChunkWriteSb = { param($Path, $B64, $First) $b = [Convert]::FromBase64String($B64); $m = if ($First) { 'Create' } else { 'Append' }; $fs = [IO.File]::Open($Path, $m, 'Write', 'Read'); try { if ($b.Length) { $fs.Write($b, 0, $b.Length) } } finally { $fs.Dispose() } }
+$script:RemoteChunkReadSb = { param($Path, [int64]$Off, [int]$Len) $fs = [IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite'); try { [void]$fs.Seek($Off, 'Begin'); $buf = New-Object byte[] $Len; $n = $fs.Read($buf, 0, $Len); if ($n -lt $Len) { $t = New-Object byte[] $n; [Array]::Copy($buf, $t, $n); $buf = $t } } finally { $fs.Dispose() }; [Convert]::ToBase64String($buf) }
+$script:RemoteMkdirsSb = { param($Dirs) foreach ($d in @($Dirs)) { if (-not (Test-Path -LiteralPath $d)) { [void](New-Item -ItemType Directory -Path $d -Force) } } }
+$script:RemoteTreeSb = {
+    param($Path)
+    $it = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    if (-not $it.PSIsContainer) { return @([pscustomobject]@{ Rel = $it.Name; Full = $it.FullName; Size = [int64]$it.Length; IsDir = $false }) }
+    $root = $it.FullName.TrimEnd('\', '/'); $out = @([pscustomobject]@{ Rel = $it.Name; Full = $root; Size = [int64]0; IsDir = $true })
+    foreach ($c in @(Get-ChildItem -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue)) { $out += [pscustomobject]@{ Rel = ($it.Name + $c.FullName.Substring($root.Length)); Full = $c.FullName; Size = $(if ($c.PSIsContainer) { [int64]0 } else { [int64]$c.Length }); IsDir = [bool]$c.PSIsContainer } }
+    return $out
+}
+# Local files / folders -> flat list { Full; Rel; Size; IsDir } (Rel = name under the destination folder).
+function Get-LocalTransferTree {
+    param([string[]]$Paths)
+    $out = @()
+    foreach ($f in @($Paths)) {
+        $it = Get-Item -LiteralPath $f -Force -ErrorAction Stop
+        if (-not $it.PSIsContainer) { $out += [pscustomobject]@{ Full = $it.FullName; Rel = $it.Name; Size = [int64]$it.Length; IsDir = $false }; continue }
+        $root = $it.FullName.TrimEnd('\', '/'); $out += [pscustomobject]@{ Full = $root; Rel = $it.Name; Size = [int64]0; IsDir = $true }
+        foreach ($c in @(Get-ChildItem -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue)) { $out += [pscustomobject]@{ Full = $c.FullName; Rel = ($it.Name + $c.FullName.Substring($root.Length)); Size = $(if ($c.PSIsContainer) { [int64]0 } else { [int64]$c.Length }); IsDir = [bool]$c.PSIsContainer } }
+    }
+    return @($out)
+}
+function Show-FleetTransferProgress {
+    param($St, [string]$Label, [string]$File, [int64]$FileDone, [int64]$FileSize)
+    $el = ([datetime]::UtcNow - $St.T0).TotalSeconds; $spd = if ($el -gt 1) { $St.Done / $el } else { 0 }
+    $p = if ($St.Total -gt 0) { [int](100 * $St.Done / $St.Total) } else { 100 }
+    $eta = if ($spd -gt 0 -and $St.Total -gt $St.Done) { ' - ETA ' + (Format-Elapsed (($St.Total - $St.Done) / $spd)) } else { '' }
+    Show-Progress -Activity ("Transfer: $Label") -Status ("file {0}/{1} - {2} of {3} - {4}/s{5}" -f $St.FileNo, $St.FileCnt, (Format-FleetSize $St.Done), (Format-FleetSize $St.Total), (Format-FleetSize $spd), $eta) -Percent $p -Id 6
+    $fp = if ($FileSize -gt 0) { [int](100 * $FileDone / $FileSize) } else { 100 }
+    Show-Progress -Activity $File -Status ("{0} of {1}" -f (Format-FleetSize $FileDone), (Format-FleetSize $FileSize)) -Percent $fp -Id 7
+}
+# Local items -> folder on the remote session. $St is shared across PCs (overall progress).
+function Copy-ItemsToRemote {
+    param($Session, [object[]]$Items, [string]$Dest, $St, [string]$Label)
+    $dirs = @($Dest) + @($Items | Where-Object { $_.IsDir } | ForEach-Object { Join-RemotePath $Dest $_.Rel }) + @($Items | Where-Object { -not $_.IsDir -and $_.Rel -match '\\|/' } | ForEach-Object { Split-Path (Join-RemotePath $Dest ($_.Rel -replace '/', '\')) -Parent })
+    Invoke-Command -Session $Session -ScriptBlock $script:RemoteMkdirsSb -ArgumentList (, @($dirs | Select-Object -Unique)) -ErrorAction Stop
+    foreach ($f in @($Items | Where-Object { -not $_.IsDir })) {
+        $St.FileNo++; $rp = Join-RemotePath $Dest ($f.Rel -replace '/', '\'); $done = [int64]0; $first = $true
+        $fs = [IO.File]::Open($f.Full, 'Open', 'Read', 'ReadWrite')
+        try {
+            $buf = New-Object byte[] $script:FleetChunk
+            do {
+                $n = $fs.Read($buf, 0, $buf.Length); $chunk = $buf; if ($n -ne $buf.Length) { $chunk = New-Object byte[] $n; [Array]::Copy($buf, $chunk, $n) }
+                if ($n -gt 0 -or $first) { Invoke-Command -Session $Session -ScriptBlock $script:RemoteChunkWriteSb -ArgumentList $rp, ([Convert]::ToBase64String($chunk)), $first -ErrorAction Stop }
+                $first = $false; $done += $n; $St.Done += $n
+                Show-FleetTransferProgress -St $St -Label $Label -File $f.Rel -FileDone $done -FileSize $f.Size
+                if ($global:ITB_ProgressHook -and (Get-Command UI-CheckCancel -ErrorAction SilentlyContinue)) { UI-CheckCancel }
+            } while ($n -gt 0)
+        } finally { $fs.Dispose() }
+    }
+}
+# Remote tree (from RemoteTreeSb) -> local folder.
+function Copy-ItemsFromRemote {
+    param($Session, [object[]]$Items, [string]$LocalDir, $St, [string]$Label)
+    foreach ($d in @($Items | Where-Object { $_.IsDir })) { [void](New-Item -ItemType Directory -Path (Join-Path $LocalDir ($d.Rel -replace '\\', [IO.Path]::DirectorySeparatorChar)) -Force) }
+    foreach ($f in @($Items | Where-Object { -not $_.IsDir })) {
+        $St.FileNo++; $lp = Join-Path $LocalDir ($f.Rel -replace '\\', [IO.Path]::DirectorySeparatorChar); $lpd = Split-Path $lp -Parent
+        if (-not (Test-Path -LiteralPath $lpd)) { [void](New-Item -ItemType Directory -Path $lpd -Force) }
+        $done = [int64]0; $out = [IO.File]::Open($lp, 'Create', 'Write', 'None')
+        try {
+            do {
+                $len = [int][Math]::Min([int64]$script:FleetChunk, [int64]$f.Size - $done); if ($len -le 0) { break }
+                $b64 = Invoke-Command -Session $Session -ScriptBlock $script:RemoteChunkReadSb -ArgumentList $f.Full, $done, $len -ErrorAction Stop
+                $bytes = [Convert]::FromBase64String("$b64"); if ($bytes.Length -eq 0) { break }
+                $out.Write($bytes, 0, $bytes.Length); $done += $bytes.Length; $St.Done += $bytes.Length
+                Show-FleetTransferProgress -St $St -Label $Label -File $f.Rel -FileDone $done -FileSize $f.Size
+                if ($global:ITB_ProgressHook -and (Get-Command UI-CheckCancel -ErrorAction SilentlyContinue)) { UI-CheckCancel }
+            } while ($done -lt $f.Size)
+        } finally { $out.Dispose() }
+    }
+}
+
+# Copies local files / folders to a folder on remote PCs over a WinRM session, with overall and per-file progress.
+# Returns rows { Computer; Name; ID; Code; Detail } (Code 0 = OK). Destination must be an absolute path on the target. No size limit.
 function Send-FleetFiles {
     param([string[]]$Computers, [string[]]$Paths, [string]$Dest, [pscredential]$Credential, [switch]$AskCredential, [string]$Auth = '')
     if ($Auth) { return (Invoke-FleetAuthSplit -Cmd 'Send-FleetFiles' -Params $PSBoundParameters -Auth $Auth) }
@@ -779,26 +861,27 @@ function Send-FleetFiles {
         if (Test-Path -LiteralPath $q) { $src += (Resolve-Path -LiteralPath $q).ProviderPath } else { Show-Message "Not found here (skipped): $q" "Warning" }
     }
     if ($src.Count -eq 0) { Show-Message "No valid files or folders to send." "Warning"; return @() }
-    $bytes = 0; foreach ($f in $src) { $it = Get-Item -LiteralPath $f; if ($it.PSIsContainer) { $bytes += [int64](Get-ChildItem -LiteralPath $f -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum } else { $bytes += $it.Length } }
-    if ($bytes -gt 2GB) { Show-Message ("Too large ({0:N0} MB). Maximum 2 GB per send." -f ($bytes / 1MB)) "Error"; return @() }
+    $items = @(Get-LocalTransferTree -Paths $src); $files = @($items | Where-Object { -not $_.IsDir })
+    $bytes = [int64](($files | Measure-Object Size -Sum).Sum)
     if ($AskCredential -and -not $Credential) { $Credential = Read-FleetCredential }
     Initialize-FleetClient -Targets $pcs
-    $rows = @(); $i = 0; $lab = ("{0} item(s) -> {1}" -f $src.Count, $dst)
-    foreach ($pc in $pcs) {
-        $i++; Show-Progress -Activity "Sending files" -Status ("{0}/{1}: {2}" -f $i, $pcs.Count, $pc) -Percent ([int](($i - 1) * 100 / $pcs.Count)) -Id 6
-        $sess = $null
-        try {
-            $sa = @{ ComputerName = $pc; ErrorAction = 'Stop' }; if ($Credential) { $sa.Credential = $Credential }
-            $sess = New-PSSession @sa
-            Invoke-Command -Session $sess -ScriptBlock { param($d) if (-not (Test-Path -LiteralPath $d)) { [void](New-Item -ItemType Directory -Path $d -Force) } } -ArgumentList $dst -ErrorAction Stop
-            foreach ($f in $src) { Copy-Item -LiteralPath $f -Destination $dst -ToSession $sess -Recurse -Force -ErrorAction Stop }
-            $rows += [pscustomobject]@{ Computer = $pc; Name = $lab; ID = 'copy'; Code = 0; Detail = ("{0:N1} MB sent" -f ($bytes / 1MB)) }
-        } catch {
-            $em = "$($_.Exception.Message)".Split("`n")[0]; $hint = Get-WinrmHint $em
-            $rows += [pscustomobject]@{ Computer = $pc; Name = $lab; ID = 'copy'; Code = $null; Detail = $(if ($hint) { "$em -> $hint" } else { $em }) }
-        } finally { if ($sess) { Remove-PSSession $sess -ErrorAction SilentlyContinue } }
-    }
-    Complete-Progress -Id 6
+    $rows = @(); $lab0 = ("{0} file(s) -> {1}" -f $files.Count, $dst)
+    $st = @{ Done = [int64]0; Total = ($bytes * $pcs.Count); FileNo = 0; FileCnt = ($files.Count * $pcs.Count); T0 = [datetime]::UtcNow }
+    try {
+        foreach ($pc in $pcs) {
+            $sess = $null
+            try {
+                $sa = @{ ComputerName = $pc; ErrorAction = 'Stop' }; if ($Credential) { $sa.Credential = $Credential }
+                $sess = New-PSSession @sa
+                Copy-ItemsToRemote -Session $sess -Items $items -Dest $dst -St $st -Label $pc
+                $rows += [pscustomobject]@{ Computer = $pc; Name = $lab0; ID = 'copy'; Code = 0; Detail = ("{0} sent" -f (Format-FleetSize $bytes)) }
+            } catch {
+                if ("$($_.Exception.Message)" -match 'cancel') { throw }
+                $em = "$($_.Exception.Message)".Split("`n")[0]; $hint = Get-WinrmHint $em
+                $rows += [pscustomobject]@{ Computer = $pc; Name = $lab0; ID = 'copy'; Code = $null; Detail = $(if ($hint) { "$em -> $hint" } else { $em }) }
+            } finally { if ($sess) { Remove-PSSession $sess -ErrorAction SilentlyContinue } }
+        }
+    } finally { Complete-Progress -Id 7; Complete-Progress -Id 6 }
     Write-FleetRows -Rows $rows -Action 'Remote send files'
     return @($rows)
 }
@@ -915,15 +998,15 @@ $script:RemoteFsSb = {
                     $r.Items = @([IO.DriveInfo]::GetDrives() | Where-Object { $_.IsReady } | ForEach-Object { [ordered]@{ Name = $_.Name; IsDir = $true; Size = [int64]$_.TotalSize; Modified = ("{0:N0} GB free" -f ($_.AvailableFreeSpace / 1GB)); Attr = 'Drive' } })
                 } else {
                     $all = @(Get-ChildItem -LiteralPath $Path -Force -ErrorAction Stop)
-                    $r.Detail = if ($all.Count -gt 2000) { "Showing 2000 of $($all.Count)" } else { '' }
-                    $r.Items = @($all | Sort-Object @{ e = { -not $_.PSIsContainer } }, Name | Select-Object -First 2000 | ForEach-Object { [ordered]@{ Name = $_.Name; IsDir = [bool]$_.PSIsContainer; Size = $(if ($_.PSIsContainer) { [int64]0 } else { [int64]$_.Length }); Modified = $_.LastWriteTime.ToString('yyyy-MM-dd HH:mm'); Attr = "$($_.Attributes)" } })
+                    $r.Detail = if ($all.Count -gt 5000) { "Showing 5000 of $($all.Count)" } else { '' }
+                    $r.Items = @($all | Sort-Object @{ e = { -not $_.PSIsContainer } }, Name | Select-Object -First 5000 | ForEach-Object { [ordered]@{ Name = $_.Name; IsDir = [bool]$_.PSIsContainer; Size = $(if ($_.PSIsContainer) { [int64]0 } else { [int64]$_.Length }); Modified = $_.LastWriteTime.ToString('yyyy-MM-dd HH:mm'); Attr = "$($_.Attributes)" } })
                 }
             }
             'Mkdir' { & $leaf $Arg; $np = Join-Path $Path $Arg; if (Test-Path -LiteralPath $np) { throw 'Already exists.' }; [void](New-Item -ItemType Directory -Path $np -ErrorAction Stop); $r.Detail = "Folder created: $np" }
             'NewFile' { & $leaf $Arg; $np = Join-Path $Path $Arg; if (Test-Path -LiteralPath $np) { throw 'Already exists.' }; [IO.File]::WriteAllText($np, '', (New-Object Text.UTF8Encoding($false))); $r.Detail = "File created: $np" }
             'ReadText' {
                 $it = Get-Item -LiteralPath $Path -ErrorAction Stop
-                if ($it.PSIsContainer) { throw 'It is a folder.' }; if ($it.Length -gt 524288) { throw 'Too large to edit here (max 512 KB). Download it instead.' }
+                if ($it.PSIsContainer) { throw 'It is a folder.' }; if ($it.Length -gt 5242880) { throw 'Too large to edit here (max 5 MB: the browser editor gets slow). Download it instead.' }
                 $r.Text = [IO.File]::ReadAllText($it.FullName)
             }
             'WriteText' {
@@ -955,7 +1038,7 @@ function Invoke-FleetFs {
     if ($Op -notin @('List', 'ReadText', 'Size')) { Write-ItbHistory -Action "Remote file: $Op" -Result $(if ($res.Ok) { 'OK' } else { 'FAILED' }) -Target $Computer -Detail "$Path $Arg".Trim() }
     return $res
 }
-# Copies a remote file / folder to a LOCAL folder (WinRM session, max 2 GB). Returns $null or the error.
+# Copies a remote file / folder to a LOCAL folder (WinRM session, 1 MB chunks, no size limit, overall + per-file progress). Returns $null or the error.
 function Receive-FleetFile {
     param([string]$Computer, [string]$RemotePath, [string]$LocalDir, [pscredential]$Credential, [string]$Auth = '')
     if (-not (Test-FleetDestPath "$RemotePath")) { return 'Remote path must be absolute.' }
@@ -963,12 +1046,14 @@ function Receive-FleetFile {
     if (-not $Credential -and $Auth) { $Credential = Resolve-FleetAuthFor -Computer $Computer -Auth $Auth }
     $sess = $null
     try {
-        $sz = Invoke-FleetFs -Computer $Computer -Op Size -Path $RemotePath -Credential $Credential
-        if (-not $sz.Ok) { return $sz.Detail }; if ([int64]$sz.Detail -gt 2GB) { return 'Too large (max 2 GB).' }
+        Initialize-FleetClient -Targets @($Computer)
         $sa = @{ ComputerName = $Computer; ErrorAction = 'Stop' }; if ($Credential) { $sa.Credential = $Credential }
         $sess = New-PSSession @sa
-        Copy-Item -LiteralPath $RemotePath -Destination $LocalDir -FromSession $sess -Recurse -Force -ErrorAction Stop
-        Write-ItbHistory -Action 'Remote file: Download' -Result 'OK' -Target $Computer -Detail "$RemotePath -> $LocalDir"
+        $tree = @(Invoke-Command -Session $sess -ScriptBlock $script:RemoteTreeSb -ArgumentList $RemotePath -ErrorAction Stop)
+        $files = @($tree | Where-Object { -not $_.IsDir })
+        $st = @{ Done = [int64]0; Total = [int64](($files | Measure-Object Size -Sum).Sum); FileNo = 0; FileCnt = $files.Count; T0 = [datetime]::UtcNow }
+        try { Copy-ItemsFromRemote -Session $sess -Items $tree -LocalDir $LocalDir -St $st -Label $Computer } finally { Complete-Progress -Id 7; Complete-Progress -Id 6 }
+        Write-ItbHistory -Action 'Remote file: Download' -Result 'OK' -Target $Computer -Detail "$RemotePath -> $LocalDir ($(Format-FleetSize $st.Done))"
         return $null
     } catch { return "$($_.Exception.Message)".Split("`n")[0] } finally { if ($sess) { Remove-PSSession $sess -ErrorAction SilentlyContinue } }
 }

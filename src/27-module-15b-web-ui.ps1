@@ -23,7 +23,7 @@
 # Pure ASCII, PS 5.1 and 7+. Internal prefix: functions UI-*, variables $script:UI_*.
 # ============================================================================
 
-$script:UI_Version    = '1.12.1'
+$script:UI_Version    = '1.13.0'
 $script:UI_Sync       = $null       # synchronized hashtable shared with the listener runspace
 $script:UI_Job        = $null       # task running on the main thread
 $script:UI_JobActive  = $false      # prompts / screen clears / output are bridged to the browser
@@ -825,15 +825,17 @@ function UI-BuildOps {
         $au = UI-Str $a.auth 60; if ($au -ieq 'ask') { throw "'Another user' is only available in the console explorer." }
         $op = switch (UI-Str $a.op 12) { 'Mkdir' { 'Mkdir' } 'NewFile' { 'NewFile' } 'WriteText' { 'WriteText' } 'Rename' { 'Rename' } 'Delete' { 'Delete' } default { throw 'Unknown operation.' } }
         $arg = if ($op -eq 'WriteText') { "$($a.arg)" } else { UI-Str $a.arg 255 }
-        if ($op -eq 'WriteText' -and $arg.Length -gt 524288) { throw 'Content too large (max 512 KB).' }
+        if ($op -eq 'WriteText' -and $arg.Length -gt 5242880) { throw 'Content too large (max 5 MB).' }
         UI-Result (Invoke-FleetFs -Computer (UI-Str $a.pc 253) -Op $op -Path (UI-Str $a.path 1000) -Arg $arg -Auth $au)
     }
-    UI-Op 'rfs.get' $false $false 'Download remote file' {
+    UI-Op 'rfs.get' $true $false 'Download remote file' {
         param($a)
         Assert-ItbOrchestrator
         $au = UI-Str $a.auth 60; if ($au -ieq 'ask') { throw "'Another user' is only available in the console explorer." }
+        Show-PageTitle 'DOWNLOAD FROM REMOTE PC'
         $e = Receive-FleetFile -Computer (UI-Str $a.pc 253) -RemotePath (UI-Str $a.path 1000) -LocalDir (UI-Str $a.dir 500) -Auth $au
-        UI-Result ([ordered]@{ Ok = (-not $e); Detail = "$e" })
+        if ($e) { throw $e }
+        Show-Message 'Download finished.' 'Success'
     }
     UI-Op 'fleet.send' $true $false 'Send files' {
         param($a)
@@ -2674,7 +2676,7 @@ var ES = {
   'Send files': 'Enviar archivos',
   'Files / folders on this PC (one path per line)': 'Archivos / carpetas de este PC (una ruta por l\u00ednea)',
   'Destination folder on the remote PCs': 'Carpeta de destino en los PCs remotos',
-  'Copies over WinRM (max 2 GB). Existing files with the same name are overwritten.': 'Copia por WinRM (m\u00e1x. 2 GB). Los archivos con el mismo nombre se sobrescriben.',
+  'Copies over WinRM in 1 MB chunks, with overall and per-file progress. Existing files with the same name are overwritten.': 'Copia por WinRM (m\u00e1x. 2 GB). Los archivos con el mismo nombre se sobrescriben.',
   'Remote Box': 'Remote Box',
   'Control other PCs from here (Orchestrator) or let this PC be controlled (Agent).': 'Controla otros PCs desde aqu\u00ed (Orquestador) o deja que este PC sea controlado (Agente).',
   'Orchestrator': 'Orquestador',
@@ -4319,7 +4321,7 @@ A.fleetSend = function () {
     '<label class="f mt">' + esc(t('Files / folders on this PC (one path per line)')) + '<textarea class="in mono" name="paths" rows="4" placeholder="C:\\Installers\\app.msi" autofocus></textarea></label>' + pkBtn('paths', 'files') +
     '<label class="f mt">' + esc(t('Destination folder on the remote PCs')) + '<input class="in mono" name="dest" placeholder="C:\\Temp\\ITB"></label>' +
     '' + authSel() + '' +
-    '<div class="note mt">' + esc(t('Copies over WinRM (max 2 GB). Existing files with the same name are overwritten.')) + '</div>',
+    '<div class="note mt">' + esc(t('Copies over WinRM in 1 MB chunks, with overall and per-file progress. Existing files with the same name are overwritten.')) + '</div>',
     check: function (v) { if (!v.pcs.trim()) { return t('Computers') + ': ' + t('Required'); } if (!v.paths.trim()) { return t('Files / folders on this PC (one path per line)'); } return /^([A-Za-z]:\\|\\\\[^\\]+\\[^\\]+)/.test(v.dest.trim()) ? '' : t('Destination folder on the remote PCs') + ': C:\\Folder'; } }).then(function (v) {
     if (v) { job('fleet.send', { computers: v.pcs, paths: v.paths, dest: v.dest.trim(), auth: v.auth }, t('Send files'), { keepOpen: true }); }
   });
@@ -4534,7 +4536,7 @@ A.rfEdit = function (el) {
 A.rfGet = function (el) {
   var it = S.rf.items[+el.getAttribute('data-i')], p = rfJoin(S.rf.path, it.Name);
   formBox({ title: t('Download'), ok: t('Download'), body: '<p class="mono small">' + esc(S.rf.pc + ': ' + p) + '</p><label class="f">' + esc(t('Local folder to save into (on this PC)')) + '<input class="in mono" name="d" placeholder="C:\\Downloads" autofocus></label>' + pkBtn('d', 'folder'), check: function (v) { return v.d.trim() ? '' : t('Required'); } }).then(function (v) {
-    if (v) { quick('rfs.get', { pc: S.rf.pc, path: p, dir: v.d.trim(), auth: S.rf.auth }).then(function (x) { toast(x && x.Ok ? t('Downloaded.') : ((x && x.Detail) || t('Error')), x && x.Ok ? 'ok' : 'err', 7000); }); }
+    if (v) { job('rfs.get', { pc: S.rf.pc, path: p, dir: v.d.trim(), auth: S.rf.auth }, t('Download'), { keepOpen: true });
   });
 };
 A.rfUpload = function () {

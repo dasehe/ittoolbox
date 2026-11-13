@@ -3,6 +3,14 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.21.0:
+  CHG   File transfers (send / upload / download, console, web, AI) have NO size limit: the
+        2 GB cap was ours, not a WinRM limit. Files go in 1 MB chunks over the WinRM session
+        (works on 5.1, constant memory), folders are walked recursively, empty files kept.
+  NEW   Transfers show an overall progress bar (file n/m, bytes, speed, ETA) and one bar for
+        the current file, in the console and in the web task panel. Cancel works mid-file.
+  CHG   Remote text editor limit 512 KB -> 5 MB (browser editor); folder listing 2000 -> 5000
+        entries. Web download from the explorer is now a task with progress.
 CHANGELOG v4.20.1:
   NEW   Web UI: local file picker ("Browse...") for the paths of Send files, Upload and Download
         (browse this PC, tick files / folders, or choose the destination folder).
