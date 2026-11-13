@@ -23,7 +23,7 @@
 # Pure ASCII, PS 5.1 and 7+. Internal prefix: functions UI-*, variables $script:UI_*.
 # ============================================================================
 
-$script:UI_Version    = '1.14.0'
+$script:UI_Version    = '1.15.0'
 $script:UI_Sync       = $null       # synchronized hashtable shared with the listener runspace
 $script:UI_Job        = $null       # task running on the main thread
 $script:UI_JobActive  = $false      # prompts / screen clears / output are bridged to the browser
@@ -755,6 +755,12 @@ function UI-BuildOps {
         Assert-ItbOrchestrator
         $f = @(Find-ItbPcs -Group (UI-Str $a.group 64) -Extra @((UI-Str $a.extra 500)) -Seconds 3)
         UI-Result @{ found = @($f | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; Ip = "$($_.Ip)"; Version = "$($_.Version)" } }) }
+    }
+    UI-Op 'fleet.agents' $false $false 'Agent check' {
+        param($a)
+        Assert-ItbOrchestrator
+        $up = @(Test-FleetAgents -Names @(UI-Arr $a.names | ForEach-Object { "$_" }) -Seconds 2)
+        UI-Result @{ live = @($up) }
     }
     UI-Op 'fleet.add' $false $true 'Add PCs' {
         param($a)
@@ -2446,6 +2452,7 @@ textarea.code{font:12.5px/1.5 var(--mono);min-height:260px;white-space:pre;tab-s
 .rb-pc{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px;display:flex;flex-direction:column;gap:8px;min-width:0;transition:border-color .12s,transform .12s}
 .rb-pc:hover{border-color:var(--line2);transform:translateY(-1px)}
 .rb-pc.sel{border-color:var(--acc);background:var(--accsoft)}
+.rb-pc.noag{border-color:rgba(239,68,68,.55);background:rgba(239,68,68,.05)}
 .rb-pc .hd{display:flex;gap:10px;align-items:center;min-width:0}
 .rb-pc .av{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;font-weight:700;font-size:13px;flex:none;color:#fff}
 .rb-pc .tx{min-width:0;flex:1}
@@ -2772,7 +2779,7 @@ var ES = {
   'Prerequisite type': 'Tipo de prerrequisito', 'Prerequisite ID / URL': 'ID / URL del prerrequisito', 'Prerequisite parameters': 'Par\u00e1metros del prerrequisito', 'What the app does or what it is for': 'Qu\u00e9 hace la app o para qu\u00e9 sirve', 'Prerequisite SHA-256': 'SHA-256 del prerrequisito', 'optional - Download prerequisite only': 'opcional - solo prerrequisito Download', 'Installer SHA-256': 'SHA-256 del instalador', 'optional - the installer only runs if it matches': 'opcional - el instalador solo se ejecuta si coincide', 'Compute': 'Calcular', 'Uninstall match': 'Coincidencia para desinstalar', 'exact name in Apps and Features (* ? allowed) or MSI {ProductCode}': 'nombre exacto en Aplicaciones (* ? permitidos) o {ProductCode} MSI', 'On other PCs': 'En otros PCs', 'Inventory report': 'Informe de inventario', 'History': 'Historial', 'Inventory': 'Inventario', 'Filter (app, action, result, PC, date)': 'Filtrar (app, accion, resultado, PC, fecha)', 'Export CSV': 'Exportar CSV', 'Date': 'Fecha', 'Action': 'Acci\u00f3n', 'Result': 'Resultado', 'Source': 'Origen', 'Detail': 'Detalle', 'No entries yet.': 'A\u00fan no hay entradas.', 'Installs, uninstalls and updates are recorded here.': 'Aqu\u00ed se registran instalaciones, desinstalaciones y actualizaciones.', 'Exported': 'Exportado', 'Delete the whole history?': '\u00bfBorrar todo el historial?', 'Run inventory': 'Hacer inventario', 'Open HTML': 'Abrir HTML', 'Open CSV': 'Abrir CSV', 'Installed and available version of every catalog app.': 'Versi\u00f3n instalada y disponible de cada app del cat\u00e1logo.', 'The report is saved as CSV and HTML in the reports folder.': 'El informe se guarda en CSV y HTML en la carpeta reports.', 'with updates': 'con actualizaciones', 'Installed': 'Instalada', 'Version': 'Versi\u00f3n', 'update available': 'actualizaci\u00f3n disponible', 'Scheduled tasks': 'Tareas programadas', 'Windows Task Scheduler: runs ITToolBox hidden with -RunTask, as you, elevated, while you are logged on.': 'Programador de tareas de Windows: ejecuta ITToolBox oculto con -RunTask, como t\u00fa, elevado, mientras tengas la sesi\u00f3n iniciada.', 'Next run': 'Pr\u00f3xima', 'Last run': '\u00daltima', 'Run now': 'Ejecutar ahora', 'No ITToolBox tasks yet.': 'A\u00fan no hay tareas de ITToolBox.', 'New task': 'Nueva tarea', 'Task': 'Tarea', 'Frequency': 'Frecuencia', 'Daily': 'Diaria', 'Weekly': 'Semanal', 'Day (weekly)': 'D\u00eda (semanal)', 'Time': 'Hora', 'Monday': 'Lunes', 'Tuesday': 'Martes', 'Wednesday': 'Mi\u00e9rcoles', 'Thursday': 'Jueves', 'Friday': 'Viernes', 'Saturday': 'S\u00e1bado', 'Sunday': 'Domingo', 'Started in the background.': 'Iniciada en segundo plano.', 'Install on other PCs (WinRM):': 'Instalar en otros PCs (WinRM):', 'Uninstall on other PCs (WinRM):': 'Desinstalar en otros PCs (WinRM):', 'Computers': 'Equipos', 'Use other credentials (asked in the next step)': 'Usar otras credenciales (se piden en el siguiente paso)', 'Needs PowerShell remoting on the targets, an admin account there and winget for Winget / Store apps. Downloads run on each PC with the SHA-256 check.': 'Requiere PowerShell remoting en los destinos, una cuenta de administrador all\u00ed y winget para apps Winget / Store. Las descargas se ejecutan en cada PC con la comprobaci\u00f3n SHA-256.', 'Install on other PCs': 'Instalar en otros PCs', 'Uninstall on other PCs': 'Desinstalar en otros PCs', 'Update all apps (winget upgrade --all)': 'Actualizar todas las apps (winget upgrade --all)', 'Catalog sync from the default source (safe changes only, https)': 'Sincronizar el cat\u00e1logo desde el origen por defecto (solo cambios seguros, https)', 'Inventory report (CSV + HTML)': 'Informe de inventario (CSV + HTML)', 'latest release': '\u00faltima versi\u00f3n publicada', 'Check it against the vendor published hash if there is one.': 'Comprueba que coincide con el hash publicado por el fabricante, si lo hay.',
   'Always ask (UI / Verbose / AI / Agent)': 'Preguntar siempre (UI / Verbose / IA / Agente)', 'Agent Mode (receive orders)': 'Modo Agente (recibir \u00f3rdenes)',
    'Find the PCs that run ITToolBox and send them orders (WinRM).': 'Encuentra los PCs que ejecutan ITToolBox y env\u00eda-les \u00f3rdenes (WinRM).', 'Add PC': 'A\u00f1adir PC', 'Discover': 'Descubrir', 'answers': 'responde', 'manual': 'manual', 'not seen': 'no visto',
-  'WinRM off': 'WinRM apagado', 'Check apps': 'Comprobar apps', 'Check installed apps': 'Comprobar apps instaladas', 'Check': 'Comprobar', 'Apps to check (optional: IDs separated by spaces; empty = the whole catalog)': 'Apps a comprobar (opcional: IDs separados por espacios; vac\u00edo = todo el cat\u00e1logo)', 'Last seen': '\u00daltima vez', 'Install apps': 'Instalar apps', 'Uninstall apps': 'Desinstalar apps', 'Update all apps': 'Actualizar todas las apps', 'Test connection': 'Probar conexi\u00f3n', 'Remove from list': 'Quitar de la lista',
+  'WinRM off': 'WinRM apagado', 'WoL only - no agent': 'Solo WoL - sin agente', 'No agent answered: only usable for Wake on LAN. It is checked again in the background.': 'Ning\u00fan agente respondi\u00f3: solo sirve para Wake on LAN. Se vuelve a comprobar en segundo plano.', 'Check apps': 'Comprobar apps', 'Check installed apps': 'Comprobar apps instaladas', 'Check': 'Comprobar', 'Apps to check (optional: IDs separated by spaces; empty = the whole catalog)': 'Apps a comprobar (opcional: IDs separados por espacios; vac\u00edo = todo el cat\u00e1logo)', 'Last seen': '\u00daltima vez', 'Install apps': 'Instalar apps', 'Uninstall apps': 'Desinstalar apps', 'Update all apps': 'Actualizar todas las apps', 'Test connection': 'Probar conexi\u00f3n', 'Remove from list': 'Quitar de la lista',
   'No PCs yet': 'A\u00fan no hay PCs', 'Run Discover (the PCs need agent mode ON) or add PCs by name / IP.': 'Pulsa Descubrir (los PCs necesitan el modo agente activado) o a\u00f1ade PCs por nombre / IP.', 'This PC: agent mode': 'Este PC: modo agente',
   'Prepare this PC so another ITToolBox can find it and send it orders. Needs Administrator.': 'Prepara este PC para que otro ITToolBox lo encuentre y le env\u00ede \u00f3rdenes. Requiere Administrador.', 'Startup task': 'Tarea de inicio', 'Firewall (discovery)': 'Firewall (descubrimiento)',
   'Answers discovery': 'Responde al descubrimiento', 'Allowed from': 'Permitido desde', 'Group': 'Grupo', 'Script copy': 'Copia del script', 'Prepare this PC': 'Preparar este PC', 'Turn off': 'Apagar', 'How it works': 'C\u00f3mo funciona',
@@ -4294,9 +4301,10 @@ PAGES.remote = {
       var cards = pcs.map(function (p) {
         var on = !!S.sel.fleet[p.Name], isLive = !!live[p.Name], nm = esc(p.Name);
         var q = function (act, icn, tt) { return '<button class="btn sm ghost" data-a="fleetPower" data-act="' + act + '" data-n="' + esc(p.Target || p.Name) + '" title="' + esc(tt) + '">' + ico(icn) + '</button>'; };
-        return '<div class="rb-pc' + (on ? ' sel' : '') + '"><div class="hd"><input type="checkbox" class="chk" data-fs="' + esc(p.Name) + '" ' + (on ? 'checked' : '') + '><div class="av" style="background:' + hashCol(p.Name) + '">' + esc(initials(p.Name)) + '</div><div class="tx"><div class="nm"><span class="led ' + (isLive ? 'ok' : (p.WinRM ? 'warn' : '')) + '"></span>' + nm + '</div><div class="ds mono">' + esc(p.Ip || p.Target || '-') + '</div></div></div>' +
+        var noAg = !!S.fleetChecked && !p.Version && !isLive;
+        return '<div class="rb-pc' + (on ? ' sel' : '') + (noAg ? ' noag' : '') + '"><div class="hd"><input type="checkbox" class="chk" data-fs="' + esc(p.Name) + '" ' + (on ? 'checked' : '') + '><div class="av" style="background:' + hashCol(p.Name) + '">' + esc(initials(p.Name)) + '</div><div class="tx"><div class="nm"><span class="led ' + (isLive ? 'ok' : (noAg ? 'err' : (p.WinRM ? 'warn' : ''))) + '"></span>' + nm + '</div><div class="ds mono">' + esc(p.Ip || p.Target || '-') + '</div></div></div>' +
           '<div class="meta"><span class="mono">' + esc(p.Mac || t('MAC unknown')) + '</span></div>' +
-          '<div class="tags">' + (p.Version ? '<span class="badge">v' + esc(p.Version) + '</span>' : '') + (p.Manual ? '<span class="badge">' + esc(t('manual')) + '</span>' : (p.WinRM ? '<span class="badge ok">WinRM</span>' : '<span class="badge warn">' + esc(t('WinRM off')) + '</span>')) + (p.InWol ? '<span class="badge info">WoL</span>' : '') + '</div>' +
+          '<div class="tags">' + (noAg ? '<span class="badge err" title="' + esc(t('No agent answered: only usable for Wake on LAN. It is checked again in the background.')) + '">' + esc(t('WoL only - no agent')) + '</span>' : '') + (p.Version ? '<span class="badge">v' + esc(p.Version) + '</span>' : '') + (p.Manual ? '<span class="badge">' + esc(t('manual')) + '</span>' : (p.WinRM ? '<span class="badge ok">WinRM</span>' : '<span class="badge warn">' + esc(t('WinRM off')) + '</span>')) + (p.InWol ? '<span class="badge info">WoL</span>' : '') + '</div>' +
           '<div class="qa">' + q('Wake', 'play', t('Wake on LAN')) + q('Restart', 'refresh', t('Restart')) + q('Shutdown', 'power', t('Shut down')) + '<button class="btn sm ghost" data-a="rfOpen" data-n="' + esc(p.Target || p.Name) + '" title="' + esc(t('Files')) + '">' + ico('server') + '</button></div></div>';
       }).join('');
       var allOn = pcs.length && pcs.every(function (p) { return S.sel.fleet[p.Name]; });
@@ -4316,7 +4324,19 @@ PAGES.remote = {
     var all = $('#fleetAll'); if (all) { all.addEventListener('change', function () { S.sel.fleet = {}; if (all.checked) { fleetPcs().forEach(function (d) { S.sel.fleet[d.Name] = true; }); } render(true); }); }
   }
 };
-A.fleetLoad = function () { quick('fleet.list', {}, '', t('Loading Remote Box...')).then(function (r) { S.fleet = r || { pcs: [] }; if (S.page === 'remote') { render(true); } }); };
+A.fleetLoad = function () { quick('fleet.list', {}, '', t('Loading Remote Box...')).then(function (r) { S.fleet = r || { pcs: [] }; if (S.page === 'remote') { render(true); } A.fleetAgents(); }); };
+/* background check: which PCs answer as agents (red "WoL only" for the ones that do not); repeated every 60 s while this page is open */
+A.fleetAgents = function () {
+  if (S.agentBusy || S.page !== 'remote' || fleetRole() !== 'Orchestrator' || document.hidden) { return; }
+  var names = fleetPcs().map(function (p) { return p.Name; }); if (!names.length) { return; }
+  S.agentBusy = true;
+  api('fleet.agents', { names: names }).then(function (j) {
+    S.agentBusy = false;
+    if (j && j.ok && j.result) { var lv = {}; arr(j.result.live).forEach(function (n) { lv[n] = true; }); S.fleetLive = lv; S.fleetChecked = true; if (S.page === 'remote') { A.fleetLoadQuiet(); } }
+  }, function () { S.agentBusy = false; });
+};
+A.fleetLoadQuiet = function () { api('fleet.list', { agent: false }).then(function (j) { if (j && j.ok && j.result) { var ag = S.fleet && S.fleet.agent; S.fleet = j.result; S.fleet.agent = ag; } if (S.page === 'remote') { render(true); } }); };
+setInterval(function () { if (S.page === 'remote') { A.fleetAgents(); } }, 60000);
 A.rbRole = function (el) {
   var on = el.getAttribute('data-o') === '1';
   quick('role.set', { orchestrator: on }, on ? t('Orchestrator enabled.') : t('Orchestrator off.'), t('Changing role...')).then(A.fleetLoad);

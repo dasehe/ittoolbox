@@ -1,6 +1,6 @@
-# ITToolBox v4.23.1 - Documentacion de producto y manual de usuario
+# ITToolBox v4.24.0 - Documentacion de producto y manual de usuario
 
-> Version documentada: **4.23.1** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
+> Version documentada: **4.24.0** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
 
 ---
 
@@ -85,6 +85,7 @@ Dos papeles dentro del mismo script. Las ordenes viajan por **WinRM** (PowerShel
 - **Instalacion remota (4.18.0):** `[2]` Instalar en PCs combina **apps, packs y scripts** de la biblioteca (`Select-RemoteInstallItems`); en la web, dialogo *Instalar en PCs* con filtro y tres secciones. Los packs se expanden a sus apps (sin duplicados). Los scripts se ejecutan en cada PC con su propio PowerShell (5.1 o 7 segun el motor; los de enlace se descargan una vez aqui) y devuelven codigo de salida + ultima linea (`Invoke-RemoteScripts`). IA `deploy_apps` acepta `packs` y `scripts`.
 - **Energia (4.18.0):** `[5]` Energia / web (botones por PC y barra masiva) / IA `remote_power`: **Encender** (Wake on LAN con la MAC guardada), **Apagar**, **Reiniciar**, **Reinicio / apagado programado** (`30s`, `30m`, `2h`, `1d` o `HH:mm`; maximo 30 dias) y **Cancelar** el programado; mensaje al usuario y `Forzar` opcionales. Apagar / reiniciar / cancelar usan `shutdown.exe` por WinRM (`Invoke-FleetPower`, `Invoke-FleetJob`); queda en el historial por PC.
 - **Wake on LAN automatico (4.18.0):** el agente (4.18+) incluye en su respuesta `Mac` y `Bcast` de su NIC principal; el orquestador los guarda en `known.json`. `[W]` / *Anadir a Wake on LAN* / IA `pcs_to_wol` (`Add-FleetPcToWol`) crean el dispositivo WoL; si falta la MAC se obtiene por WinRM y, como ultimo recurso, de la cache ARP (`Resolve-FleetMac`). Tras *Descubrir* se ofrece anadir los PCs encontrados.
+- **PCs sin agente (4.24.0):** los PCs que llegan desde Wake on LAN o se agregan a mano y no tienen agente salen en **rojo** ("Solo WoL - sin agente"): solo sirven para encender. La web comprueba en segundo plano cada 60 s con un sondeo unicast al PC (`Test-FleetAgents`) y lo pone en verde con la version del agente en cuanto responde; la consola comprueba una vez al abrir el menu.
 - **Comprobar apps instaladas (4.23.0):** `[I]` / web *Comprobar apps* (barra masiva) / IA `remote_inventory`: lectura sin cambios; compara el catalogo (todo o las apps elegidas) con lo instalado en los PCs (registro Uninstall + winget: ruta real en WindowsApps o, si falla bajo WinRM, una vez como SYSTEM con tarea programada temporal; `$script:RemoteInventorySb`), muestra instaladas / no instaladas con version por PC, deja historial por PC y un CSV en `reports`.
 - **Lista compartida con Wake on LAN (4.22.0):** los dispositivos WoL y los PCs de Remote Box (con MAC) son una sola lista: lo que se agrega, escanea o descubre en un sitio aparece en el otro; los PCs sin MAC solo en Remote Box. Borrar en uno borra en el otro (y de los packs WoL). `Sync-FleetWol` se ejecuta al guardar cualquiera de las dos listas, al abrir Remote Box / WoL y al iniciar la web.
 - **Enviar archivos (4.19.0):** `[F]` / web *Enviar archivos* (barra masiva) / IA `send_files`: copia archivos o carpetas de este PC (rutas locales) a una carpeta absoluta de los PCs remotos por una sesion WinRM (`Send-FleetFiles`: crea la carpeta, sobrescribe, sin limite de tamano: bloques de 1 MB por la sesion WinRM, barra general + barra por archivo, ETA y cancelacion). Resultado por PC en el historial.
@@ -333,6 +334,7 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 
 | Version | Cambios principales |
 |---|---|
+| **4.24.0** | Remote Box: PCs sin agente en rojo ("Solo WoL - sin agente") con comprobacion en segundo plano cada 60 s (`Test-FleetAgents`, op `fleet.agents`). |
 | **4.23.1** | Comprobacion remota: winget localizado en WindowsApps y, si falla, ejecutado como SYSTEM con tarea programada temporal. |
 | **4.23.0** | Remote Box: comprobar apps instaladas del catalogo en PCs remotos (`Invoke-FleetInventory`, consola [I], web, IA `remote_inventory`, CSV). |
 | **4.22.0** | Lista compartida Wake on LAN <-> Remote Box (altas, descubrimiento, ediciones y borrados en ambos sentidos; `Sync-FleetWol`, `fleet\wol-link.json`). |

@@ -164,7 +164,7 @@ Check 'fleet: agent beacon answers discovery (UDP round trip, group filter, save
 Check 'fleet: agent needs Administrator / ps1 file' { if ($isWin) { $true } else { $r = $false; try { [void](Enable-ItbAgent) } catch { $r = ("$($_.Exception.Message)" -match 'Administrator') }; $r } }
 Check 'fleet: Web UI operations and AI actions exist' {
     UI-BuildOps
-    $ops = @('fleet.list', 'fleet.discover', 'fleet.add', 'fleet.forget', 'fleet.test', 'agent.enable', 'agent.disable', 'remote.deploy', 'role.set', 'fleet.wol', 'fleet.wake', 'fleet.power', 'fleet.send', 'fleet.inventory', 'cred.save', 'cred.delete', 'rfs.list', 'rfs.read', 'rfs.act', 'rfs.get', 'local.list') | Where-Object { -not $script:UI_Ops.ContainsKey($_) }
+    $ops = @('fleet.list', 'fleet.discover', 'fleet.add', 'fleet.forget', 'fleet.test', 'agent.enable', 'agent.disable', 'remote.deploy', 'role.set', 'fleet.wol', 'fleet.wake', 'fleet.power', 'fleet.send', 'fleet.inventory', 'fleet.agents', 'cred.save', 'cred.delete', 'rfs.list', 'rfs.read', 'rfs.act', 'rfs.get', 'local.list') | Where-Object { -not $script:UI_Ops.ContainsKey($_) }
     AI-BuildActions
     $ai = @('discover_pcs', 'agent_mode', 'deploy_apps', 'remote_power', 'orchestrator_mode', 'pcs_to_wol', 'send_files', 'list_credentials', 'remote_files', 'remote_inventory') | Where-Object { -not $script:AI_Actions.Contains($_) }
     @($ops).Count -eq 0 -and @($ai).Count -eq 0 -and ($text -match "id: 'remote'") -and ($text -match 'PAGES\.remote') -and $text.Contains('Show-FleetMenu')
@@ -276,6 +276,24 @@ Check 'remote box: installed apps check (catalog vs remote PCs, job mocked)' {
         $okSb = $script:RemoteInventorySb -is [scriptblock]
         $okSb -and $script:invArg.Count -eq 2 -and $script:invArg[0].Name -eq 'AppOne' -and $a.Count -eq 2 -and $a[0].Installed -eq 'Yes' -and $a[0].Version -eq '1.2.3 registry' -and $a[0].Category -eq 'Tools' -and $a[1].Installed -eq 'No' -and $bad.Count -eq 1 -and $bad[0].Installed -eq '?' -and $bad[0].Detail -match 'denied'
     } finally { $script:AppsConfig = $oldA }
+}
+
+Check 'remote box: agent presence probe (unicast, only the PCs asked for)' {
+    $ff = Get-FleetFile; $bak = $null; if (Test-Path -LiteralPath $ff) { $bak = [IO.File]::ReadAllText($ff) }
+    function Sync-FleetWol { }
+    function Find-ItbPcs { param($Group, $Seconds, $Port, $Extra, [switch]$NoBroadcast, [switch]$NoSave) $script:probe = @($Extra) -join ','; if ($NoBroadcast -and (@($Extra) -contains '10.2.2.2')) { return @([pscustomobject]@{ Name = 'AGENTPC' }) } else { return @() } }
+    try {
+        Save-FleetPcs @(
+            [pscustomobject]@{ Name = 'AGENTPC'; Target = 'AGENTPC'; Ip = '10.2.2.2'; Version = ''; OS = ''; WinRM = $false; Group = ''; LastSeen = ''; Manual = $true; Mac = ''; Bcast = '' },
+            [pscustomobject]@{ Name = 'WOLONLY'; Target = 'WOLONLY'; Ip = '10.2.2.3'; Version = ''; OS = ''; WinRM = $false; Group = ''; LastSeen = ''; Manual = $true; Mac = ''; Bcast = '' },
+            [pscustomobject]@{ Name = 'KNOWN'; Target = 'KNOWN'; Ip = '10.2.2.4'; Version = '4.23.1'; OS = ''; WinRM = $true; Group = ''; LastSeen = ''; Manual = $false; Mac = ''; Bcast = '' })
+        $up = @(Test-FleetAgents -Seconds 1)
+        $p1 = $script:probe
+        $up2 = @(Test-FleetAgents -OnlyNoAgent -Seconds 1)
+        $p2 = $script:probe
+        $up3 = @(Test-FleetAgents -Names @('KNOWN') -Seconds 1)
+        $up.Count -eq 1 -and $up[0] -eq 'AGENTPC' -and $p1 -eq '10.2.2.2,10.2.2.3,10.2.2.4' -and $p2 -eq '10.2.2.2,10.2.2.3' -and $up3.Count -eq 0 -and $script:probe -eq '10.2.2.4'
+    } finally { if ($null -ne $bak) { [IO.File]::WriteAllText($ff, $bak) } else { Remove-Item -LiteralPath $ff -Force -ErrorAction SilentlyContinue } }
 }
 
 Check 'remote box: send files (destination check, WinRM session mocked)' {

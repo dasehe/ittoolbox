@@ -10,6 +10,7 @@
 
 $WolConfig = @{
     Devices = @(
+        @{Name='PC-ADMIN01'; MAC='AA:BB:CC:11:22:33'; Broadcast='192.168.1.255'; Port=9; IP='192.168.1.21'}
     )
     Packs = @(
     )

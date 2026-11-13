@@ -3,6 +3,12 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.24.0:
+  NEW   Remote Box marks in RED the PCs that have no agent ("WoL only - no agent"; also red in
+        the console table): they came from Wake on LAN (or were added by hand) and only work
+        for Wake on LAN. The web page checks in the background every 60 s (unicast probe,
+        Test-FleetAgents / op fleet.agents) and turns the PC green with its agent version as
+        soon as the agent answers; the console checks once when the menu opens.
 CHANGELOG v4.23.1:
   CHG   Remote app check: winget is now found even under WinRM (real winget.exe path in
         WindowsApps) and, if it still cannot run, it is executed once as SYSTEM through a

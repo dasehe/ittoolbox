@@ -686,6 +686,17 @@ function Find-ItbPcs {
     return $res
 }
 
+# Which known PCs answer as agents right now? Unicast probe to each PC (IP, else its target); updates the saved info
+# (agent version / WinRM) of the ones that answer. Returns the names that answer. -OnlyNoAgent = only PCs never seen as agents.
+function Test-FleetAgents {
+    param([string[]]$Names = @(), [switch]$OnlyNoAgent, [int]$Seconds = 2)
+    $pcs = @(Get-FleetPcs | Where-Object { (-not $Names.Count -or $Names -icontains $_.Name) -and (-not $OnlyNoAgent -or -not $_.Version) })
+    $tg = @($pcs | ForEach-Object { if ($_.Ip) { "$($_.Ip)" } elseif ($_.Target) { "$($_.Target)" } } | Where-Object { $_ } | Select-Object -Unique)
+    if ($tg.Count -eq 0) { return @() }
+    $f = @(Find-ItbPcs -Extra $tg -NoBroadcast -Seconds $Seconds)
+    return @($f | ForEach-Object { "$($_.Name)" })
+}
+
 # WinRM reachable? Returns @{ Ok; Detail; Hint }. -Credential optional.
 function Get-WinrmHint {
     param([string]$Msg)
@@ -787,12 +798,12 @@ function Select-FleetPcs {
 }
 
 function Show-FleetPcTable {
-    param([object[]]$Pcs, [string[]]$OnlineNames = @())
+    param([object[]]$Pcs, [string[]]$OnlineNames = @(), [switch]$Probed)
     if (@($Pcs).Count -eq 0) { Write-Host "   (no known PCs - use [1] Discover)" -ForegroundColor DarkGray; return }
     Write-Host ("   {0,-18} {1,-16} {2,-8} {3,-6} {4}" -f 'PC', 'IP', 'Version', 'WinRM', 'Last seen') -ForegroundColor DarkGray
     foreach ($p in $Pcs) {
         $on = $OnlineNames -contains $p.Name
-        Write-Host ("   {0,-18} {1,-16} {2,-8} {3,-6} {4}{5}" -f $p.Name, $p.Ip, $p.Version, $(if ($p.WinRM) { 'yes' } else { 'no' }), $p.LastSeen, $(if ($on) { '  <- answers now' } else { '' })) -ForegroundColor $(if ($on) { 'Green' } else { 'Gray' })
+        Write-Host ("   {0,-18} {1,-16} {2,-8} {3,-6} {4}{5}" -f $p.Name, $p.Ip, $p.Version, $(if ($p.WinRM) { 'yes' } else { 'no' }), $p.LastSeen, $(if ($on) { '  <- answers now' } elseif ($Probed -and -not $p.Version) { '  <- WoL only (no agent)' } else { '' })) -ForegroundColor $(if ($on) { 'Green' } elseif ($Probed -and -not $p.Version) { 'Red' } else { 'Gray' })
     }
 }
 
@@ -1361,9 +1372,10 @@ function Show-FleetMenu {
             }
             continue
         }
+        if (-not $script:FleetProbeDone) { $script:FleetProbeDone = $true; if (@(Get-FleetPcs | Where-Object { -not $_.Version }).Count -gt 0) { Write-Host " Checking which PCs run the agent..." -ForegroundColor DarkGray; $online = @($online) + @(Test-FleetAgents -OnlyNoAgent | ForEach-Object { [pscustomobject]@{ Name = $_ } }) } }
         $known = @(Get-FleetPcs)
         Write-Host (" Known PCs: {0}   |   answering now: {1}" -f $known.Count, @($online).Count) -ForegroundColor DarkGray
-        Show-FleetPcTable -Pcs $known -OnlineNames @($online | ForEach-Object { $_.Name })
+        Show-FleetPcTable -Pcs $known -OnlineNames @($online | ForEach-Object { $_.Name }) -Probed
         Write-Host ""
         Write-Host "   [1] Discover PCs running ITToolBox  (broadcast + optional other subnets)" -ForegroundColor Cyan
         Write-Host "   [2] Install on PCs  (apps, packs, scripts)" -ForegroundColor Green
