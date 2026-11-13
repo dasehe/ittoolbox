@@ -164,9 +164,9 @@ Check 'fleet: agent beacon answers discovery (UDP round trip, group filter, save
 Check 'fleet: agent needs Administrator / ps1 file' { if ($isWin) { $true } else { $r = $false; try { [void](Enable-ItbAgent) } catch { $r = ("$($_.Exception.Message)" -match 'Administrator') }; $r } }
 Check 'fleet: Web UI operations and AI actions exist' {
     UI-BuildOps
-    $ops = @('fleet.list', 'fleet.discover', 'fleet.add', 'fleet.forget', 'fleet.test', 'agent.enable', 'agent.disable', 'remote.deploy', 'role.set', 'fleet.wol', 'fleet.wake', 'fleet.power', 'fleet.send', 'cred.save', 'cred.delete', 'rfs.list', 'rfs.read', 'rfs.act', 'rfs.get', 'local.list') | Where-Object { -not $script:UI_Ops.ContainsKey($_) }
+    $ops = @('fleet.list', 'fleet.discover', 'fleet.add', 'fleet.forget', 'fleet.test', 'agent.enable', 'agent.disable', 'remote.deploy', 'role.set', 'fleet.wol', 'fleet.wake', 'fleet.power', 'fleet.send', 'fleet.inventory', 'cred.save', 'cred.delete', 'rfs.list', 'rfs.read', 'rfs.act', 'rfs.get', 'local.list') | Where-Object { -not $script:UI_Ops.ContainsKey($_) }
     AI-BuildActions
-    $ai = @('discover_pcs', 'agent_mode', 'deploy_apps', 'remote_power', 'orchestrator_mode', 'pcs_to_wol', 'send_files', 'list_credentials', 'remote_files') | Where-Object { -not $script:AI_Actions.Contains($_) }
+    $ai = @('discover_pcs', 'agent_mode', 'deploy_apps', 'remote_power', 'orchestrator_mode', 'pcs_to_wol', 'send_files', 'list_credentials', 'remote_files', 'remote_inventory') | Where-Object { -not $script:AI_Actions.Contains($_) }
     @($ops).Count -eq 0 -and @($ai).Count -eq 0 -and ($text -match "id: 'remote'") -and ($text -match 'PAGES\.remote') -and $text.Contains('Show-FleetMenu')
 }
 
@@ -256,6 +256,26 @@ Check 'remote box: Wake on LAN and Remote Box share one list (add / edit / delet
         if ($null -ne $bak) { [IO.File]::WriteAllText($ff, $bak) } else { Remove-Item -LiteralPath $ff -Force -ErrorAction SilentlyContinue }
         if ($null -ne $bakL) { [IO.File]::WriteAllText($lf, $bakL) } else { Remove-Item -LiteralPath $lf -Force -ErrorAction SilentlyContinue }
     }
+}
+
+Check 'remote box: installed apps check (catalog vs remote PCs, job mocked)' {
+    $oldA = $script:AppsConfig
+    $script:AppsConfig = @(@{ Name = 'AppOne'; ID = 'Vendor.One'; Type = 'Winget'; Category = 'Tools'; UninstallMatch = '' }, @{ Name = 'AppTwo'; ID = 'Vendor.Two'; Type = 'Exe'; Category = 'Tools'; UninstallMatch = '' })
+    function Initialize-FleetClient { param($Targets) }
+    function Invoke-FleetJob { param($Computers, $Sb, $Arg, $Activity, $Label, $Credential)
+        $script:invArg = @($Arg[0])
+        @(foreach ($c in $Computers) {
+            if ($c -eq 'BADPC') { [pscustomobject]@{ Computer = $c; Name = $Label; ID = ''; Code = $null; Detail = 'Access is denied' } }
+            else { [pscustomobject]@{ Computer = $c; Name = 'AppOne'; ID = 'Vendor.One'; Code = 0; Detail = '1.2.3 registry' }; [pscustomobject]@{ Computer = $c; Name = 'AppTwo'; ID = 'Vendor.Two'; Code = 1; Detail = 'not installed' } }
+        })
+    }
+    try {
+        $rows = @(Invoke-FleetInventory -Computers @('PCA', 'BADPC'))
+        $a = @($rows | Where-Object { $_.Computer -eq 'PCA' })
+        $bad = @($rows | Where-Object { $_.Computer -eq 'BADPC' })
+        $okSb = $script:RemoteInventorySb -is [scriptblock]
+        $okSb -and $script:invArg.Count -eq 2 -and $script:invArg[0].Name -eq 'AppOne' -and $a.Count -eq 2 -and $a[0].Installed -eq 'Yes' -and $a[0].Version -eq '1.2.3 registry' -and $a[0].Category -eq 'Tools' -and $a[1].Installed -eq 'No' -and $bad.Count -eq 1 -and $bad[0].Installed -eq '?' -and $bad[0].Detail -match 'denied'
+    } finally { $script:AppsConfig = $oldA }
 }
 
 Check 'remote box: send files (destination check, WinRM session mocked)' {

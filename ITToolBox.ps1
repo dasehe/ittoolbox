@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.22.0
+    ITToolBox v4.23.0
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -62,6 +62,11 @@
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
 
+    CHANGELOG v4.23.0:
+      NEW   Remote Box > CHECK INSTALLED APPS (console [I], web "Check apps", AI remote_inventory):
+            read-only check of which catalog apps (all, or the ones you choose) are installed on
+            the selected PCs (Uninstall registry + winget when available), with version per PC,
+            a summary and a CSV in the reports folder. Works with every credential option.
     CHANGELOG v4.22.0:
       NEW   Wake on LAN devices and Remote Box PCs are ONE shared list (Sync-FleetWol): a device
             added, scanned, imported or edited in Wake on LAN appears in Remote Box, and a PC
@@ -603,7 +608,7 @@ try {
 try { $Host.UI.RawUI.BackgroundColor = "Black" } catch {}
 Clear-Host
 
-$SCRIPT_VERSION    = "4.22.0"
+$SCRIPT_VERSION    = "4.23.0"
 $script:CliArgs    = @($args)                # command line (-UI -Port N -Lan -NoBrowser -UISelfTest), read by Module 16
 $ScriptPath        = $PSCommandPath          # Path to this script (for self-modification)
 $script:AppsConfig = @()                     # App database (in memory)
@@ -3976,6 +3981,33 @@ $script:RemotePowerSb = {
     $o = & (Join-Path $env:SystemRoot 'System32\shutdown.exe') @A 2>&1 | Out-String
     [pscustomobject]@{ Computer = $env:COMPUTERNAME; Name = $Action; ID = 'shutdown.exe'; Code = $LASTEXITCODE; Detail = (($o -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 1) -join '').Trim() }
 }
+$script:RemoteInventorySb = {
+    param($Items)
+    $rp = @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*')
+    $reg = @(Get-ItemProperty $rp -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName })
+    $wg = @{}
+    try {
+        if (Get-Command winget -ErrorAction SilentlyContinue) {
+            $tmp = Join-Path $env:TEMP ('itb_inv_' + [Guid]::NewGuid().ToString('N') + '.json')
+            try { & winget export -o $tmp --include-versions --accept-source-agreements --disable-interactivity 2>&1 | Out-Null
+                if (Test-Path -LiteralPath $tmp) { $j = Get-Content -LiteralPath $tmp -Raw | ConvertFrom-Json; foreach ($s in @($j.Sources)) { foreach ($q in @($s.Packages)) { if ($q.PackageIdentifier) { $wg["$($q.PackageIdentifier)".ToLowerInvariant()] = "$($q.Version)" } } } }
+            } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+        }
+    } catch { }
+    foreach ($it in @($Items)) {
+        $ok = $false; $ver = ''; $src = ''
+        $k = "$($it.ID)".ToLowerInvariant()
+        if ($k -and $wg.ContainsKey($k)) { $ok = $true; $ver = $wg[$k]; $src = 'winget' }
+        if (-not $ok) {
+            $m = "$($it.Match)"; $e = $null
+            if ($m -match '^\{[0-9A-Fa-f\-]{36}\}$') { $e = @($reg | Where-Object { $_.PSChildName -eq $m }) | Select-Object -First 1 }
+            elseif ($m) { $e = @($reg | Where-Object { $_.DisplayName -like $m }) | Select-Object -First 1 }
+            else { $e = @($reg | Where-Object { $_.DisplayName -like "*$($it.Name)*" }) | Select-Object -First 1 }
+            if ($e) { $ok = $true; $ver = "$($e.DisplayVersion)"; $src = 'registry' }
+        }
+        [pscustomobject]@{ Computer = $env:COMPUTERNAME; Name = "$($it.Name)"; ID = "$($it.ID)"; Code = $(if ($ok) { 0 } else { 1 }); Detail = $(if ($ok) { ("$ver $src").Trim() } else { 'not installed' }) }
+    }
+}
 $script:RemoteScriptSb = {
     param($Items)
     foreach ($it in @($Items)) {
@@ -4045,6 +4077,39 @@ function Invoke-FleetPower {
     $rows = Invoke-FleetJob -Computers $pcs -Sb $script:RemotePowerSb -Arg (@(, $a) + @($Action)) -Activity "Remote $($Action.ToLower())" -Label $lab -Credential $Credential
     foreach ($r in @($rows)) { if ($r.Name -eq $Action) { $r.Name = $lab } }
     Write-FleetRows -Rows $rows -Action "Remote $($Action.ToLower())"
+    return @($rows)
+}
+
+# Checks which catalog apps (default: the whole catalog) are installed on remote PCs (registry + winget when available).
+# Returns rows { Computer; Category; Name; ID; Installed (Yes / No / ?); Version; Detail }. Read-only; CSV in the reports folder.
+function Invoke-FleetInventory {
+    param([string[]]$Computers, [object[]]$Apps = $null, [pscredential]$Credential, [switch]$AskCredential, [string]$Auth = '')
+    if ($Auth) { return (Invoke-FleetAuthSplit -Cmd 'Invoke-FleetInventory' -Params $PSBoundParameters -Auth $Auth) }
+    $pcs = @($Computers | Where-Object { $_ })
+    if ($null -eq $Apps) { $Apps = @($script:AppsConfig) }
+    $Apps = @($Apps | Where-Object { $_ })
+    if ($pcs.Count -eq 0) { Show-Message "No computers selected." "Warning"; return @() }
+    if ($Apps.Count -eq 0) { Show-Message "The catalog is empty." "Warning"; return @() }
+    if ($AskCredential -and -not $Credential) { $Credential = Read-FleetCredential }
+    $items = @($Apps | ForEach-Object { [pscustomobject]@{ Name = "$($_.Name)"; ID = "$($_.ID)"; Type = "$($_.Type)"; Match = "$($_.UninstallMatch)" } })
+    $cat = @{}; foreach ($a in $Apps) { $cat["$($a.Name)"] = "$($a.Category)" }
+    $raw = Invoke-FleetJob -Computers $pcs -Sb $script:RemoteInventorySb -Arg (, $items) -Activity 'Remote app check' -Label 'App check' -Credential $Credential
+    $rows = @(foreach ($r in @($raw)) {
+        $inst = if ($r.Code -eq 0) { 'Yes' } elseif ($r.Code -eq 1) { 'No' } else { '?' }
+        [pscustomobject][ordered]@{ Computer = "$($r.Computer)"; Category = "$($cat["$($r.Name)"])"; Name = "$($r.Name)"; ID = "$($r.ID)"; Installed = $inst; Version = $(if ($inst -eq 'Yes') { "$($r.Detail)" } else { '' }); Detail = $(if ($inst -eq '?') { "$($r.Detail)" } elseif ($inst -eq 'No') { 'not installed' } else { '' }) }
+    })
+    Write-Host ""
+    foreach ($g in @($rows | Group-Object Computer | Sort-Object Name)) {
+        $n = @($g.Group | Where-Object { $_.Installed -eq 'Yes' }).Count; $tot = @($g.Group | Where-Object { $_.ID }).Count
+        if ($tot -eq 0) { Write-Host ("  [X] {0}: {1}" -f $g.Name, (@($g.Group)[0].Detail)) -ForegroundColor Red; Write-ItbHistory -Action 'Remote app check' -Result 'FAILED' -Target $g.Name -Detail (@($g.Group)[0].Detail); continue }
+        Write-Host ("  {0}: {1} of {2} catalog app(s) installed" -f $g.Name, $n, $tot) -ForegroundColor Cyan
+        foreach ($x in @($g.Group | Where-Object { $_.Installed -eq 'Yes' } | Select-Object -First 60)) { Write-Host ("      [OK] {0,-34} {1}" -f $x.Name, $x.Version) -ForegroundColor Green }
+        $miss = @($g.Group | Where-Object { $_.Installed -eq 'No' }); if ($miss.Count -gt 0) { Write-Host ("      Not installed ({0}): {1}" -f $miss.Count, ((@($miss | Select-Object -First 40 | ForEach-Object { $_.Name })) -join ', ')) -ForegroundColor DarkGray }
+        Write-ItbHistory -Action 'Remote app check' -Result 'OK' -Target $g.Name -Detail ("{0}/{1} installed" -f $n, $tot)
+    }
+    $csv = ''
+    try { $csv = Join-Path (Get-ItbSubDir 'reports') ("ITToolBox_RemoteInventory_{0}.csv" -f (Get-Date -Format 'yyyyMMdd_HHmmss')); @($rows | Where-Object { $_.ID }) | Export-Csv -LiteralPath $csv -NoTypeInformation -Encoding UTF8; Write-Host ""; Write-Host "  CSV: $csv" -ForegroundColor DarkGray } catch { $csv = '' }
+    $script:FleetInventoryCsv = $csv
     return @($rows)
 }
 
@@ -4799,13 +4864,14 @@ function Show-FleetMenu {
         Write-Host "   [5] Power: wake, shut down, restart, scheduled restart" -ForegroundColor Yellow
         Write-Host "   [6] Test connection (WinRM) to PCs" -ForegroundColor Yellow
         Write-Host "   [7] Add / remove PCs in the list" -ForegroundColor Yellow
+        Write-Host "   [I] Check installed apps on PCs  (catalog vs what is installed)" -ForegroundColor Cyan
         Write-Host "   [F] Send files / folders to PCs" -ForegroundColor Cyan
         Write-Host "   [E] Explore files of a PC  (create / rename / delete / upload / download)" -ForegroundColor Cyan
         Write-Host "   [C] Credentials manager  (saved logins for one or several PCs)" -ForegroundColor Cyan
         Write-Host "   [W] Add PCs to Wake on LAN  (MAC detected automatically)" -ForegroundColor Cyan
         Write-Host "   [8] How it works / setup guide" -ForegroundColor White
         Write-Host "   [O] Turn Orchestrator off  (to use this PC as an Agent)" -ForegroundColor DarkGray
-        Show-PageFooter "[1-8, F, E, C, W, O] Choose`n[B] Back"
+        Show-PageFooter "[1-8, I, F, E, C, W, O] Choose`n[B] Back"
         switch ((Read-Host).Trim().ToUpper()) {
             '1' {
                 $g = (Read-Host " Group (ENTER = none)").Trim()
@@ -4859,6 +4925,13 @@ function Show-FleetMenu {
                 Show-FleetExplorer -Computer $pcs[0] -Auth (Read-FleetAuthChoice)
             }
             'C' { Show-FleetCredMenu }
+            'I' {
+                $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { break }
+                if (@($script:AppsConfig).Count -eq 0) { Show-Message "The catalog is empty." "Warning"; Wait-KeyPress; break }
+                $ac = Read-FleetAuthChoice
+                [void](Invoke-FleetInventory -Computers $pcs -Auth $ac)
+                Wait-KeyPress
+            }
             'F' {
                 $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { break }
                 $fp = @((Read-Host " Files / folders to send (full paths, separated by ;)") -split ';' | ForEach-Object { $_.Trim().Trim('"') } | Where-Object { $_ }); if ($fp.Count -eq 0) { break }
@@ -16908,6 +16981,24 @@ function AI-BuildActionsExtra {
         if (-not (Test-FleetDestPath ("$($a.destination)".Trim().TrimEnd('\') + '\'))) { return @{ Error = 'Destination must be an absolute path (C:\\Folder or \\\\server\\share).' } }
         return @{ Ctx = @{ Pcs = $pcs; Paths = $paths; Dest = "$($a.destination)".Trim() }; Risk = 'danger'; Lines = @("SEND FILES to $($pcs.Count) PC(s): $($pcs -join ', ')", "   -> $($a.destination)") + @($paths | ForEach-Object { "   $_" }) }
     }
+    AI-Def 'remote_inventory' 'services' 'safe' 'Remote Box: checks which catalog apps are installed on OTHER PCs (read-only, orchestrator only, WinRM). Default = the whole catalog; give apps to limit it. Returns installed / not installed and version per PC.' ([ordered]@{
+        computers = (AI-PS 'Computer names (known PCs), separated by commas or spaces'); apps = (AI-PA 'Optional catalog app names or IDs (empty = whole catalog)'); credential = (AI-PS 'current (default), ask, auto or the name of a saved credential')
+    }) @('computers') {
+        param($a, $ctx)
+        Assert-ItbOrchestrator
+        $rows = @(Invoke-FleetInventory -Computers $ctx.Pcs -Apps $ctx.Apps -Auth ([string]$a.credential))
+        $l = @(foreach ($g in @($rows | Group-Object Computer)) { $ins = @($g.Group | Where-Object { $_.Installed -eq 'Yes' }); $no = @($g.Group | Where-Object { $_.Installed -eq 'No' }); $bad = @($g.Group | Where-Object { $_.Installed -eq '?' })
+            if ($bad.Count -gt 0) { "$($g.Name) | FAILED: $($bad[0].Detail)" } else { "$($g.Name) | installed $($ins.Count): " + ((@($ins | ForEach-Object { "$($_.Name) $($_.Version)".Trim() })) -join '; ') + " | NOT installed $($no.Count): " + ((@($no | ForEach-Object { $_.Name })) -join '; ') } })
+        if ($l.Count -eq 0) { return 'No result (no PC reachable?).' }
+        return "REAL result per PC (do not invent):`n" + (AI-Cap $l 60)
+    } {
+        param($a)
+        $pcs = @(ConvertTo-ComputerList ([string]$a.computers)); if ($pcs.Count -eq 0) { return @{ Error = 'No valid computer names.' } }
+        $apps = @(foreach ($n in @($a.apps)) { $f = @($script:AppsConfig | Where-Object { $_.Name -ieq "$n" -or $_.ID -ieq "$n" }) | Select-Object -First 1; if ($f) { $f } })
+        if (@($a.apps | Where-Object { $_ }).Count -gt 0 -and $apps.Count -eq 0) { return @{ Error = 'None of those apps is in the catalog.' } }
+        if ($apps.Count -eq 0) { $apps = @($script:AppsConfig) }
+        return @{ Ctx = @{ Pcs = $pcs; Apps = $apps }; Risk = 'safe'; Lines = @("CHECK INSTALLED APPS ($($apps.Count)) on $($pcs.Count) PC(s): $($pcs -join ', ')") }
+    }
     AI-Def 'list_credentials' 'services' 'safe' 'Lists the saved Remote Box credentials (names, users, PCs; never passwords). Use a name in the credential parameter of the remote actions.' ([ordered]@{}) @() {
         param($a, $ctx)
         $c = @(Get-FleetCreds); if ($c.Count -eq 0) { return 'No saved credentials (remote actions use the current account).' }
@@ -19847,7 +19938,7 @@ function Show-MainMenu {
 # Pure ASCII, PS 5.1 and 7+. Internal prefix: functions UI-*, variables $script:UI_*.
 # ============================================================================
 
-$script:UI_Version    = '1.13.0'
+$script:UI_Version    = '1.14.0'
 $script:UI_Sync       = $null       # synchronized hashtable shared with the listener runspace
 $script:UI_Job        = $null       # task running on the main thread
 $script:UI_JobActive  = $false      # prompts / screen clears / output are bridged to the browser
@@ -20714,6 +20805,19 @@ function UI-BuildOps {
         if ($list.Count -gt 0 -or $verb -eq 'UpgradeAll') { $rows += @(Invoke-RemoteDeploy -Computers $pcs -Apps $list -Verb $verb -Auth $au) }
         if ($scr.Count -gt 0) { $rows += @(Invoke-RemoteScripts -Computers $pcs -Scripts $scr -Auth $au) }
         UI-Result @{ rows = @($rows | ForEach-Object { [ordered]@{ Computer = "$($_.Computer)"; Name = "$($_.Name)"; Result = (Get-ExitResult $_.Code); Code = "$($_.Code)"; Detail = "$($_.Detail)" } }) }
+    }
+    UI-Op 'fleet.inventory' $true $false 'Check installed apps' {
+        param($a)
+        Assert-ItbOrchestrator
+        $pcs = @(ConvertTo-ComputerList (UI-Str $a.computers 4000))
+        if ($pcs.Count -eq 0) { throw 'No valid computer names.' }
+        $apps = @(foreach ($i in (UI-Arr $a.ids)) { $x = UI-FindApp $i; if ($x) { $x } })
+        if ((UI-Arr $a.ids).Count -gt 0 -and $apps.Count -eq 0) { throw 'None of the apps was found in the catalog.' }
+        if ($apps.Count -eq 0) { $apps = @($script:AppsConfig) }
+        if ($apps.Count -eq 0) { throw 'The catalog is empty.' }
+        Show-PageTitle ("CHECK INSTALLED APPS: {0} APP(S) ON {1} PC(S)" -f $apps.Count, $pcs.Count)
+        $rows = @(Invoke-FleetInventory -Computers $pcs -Apps $apps -Auth (UI-Str $a.auth 60))
+        UI-Result @{ rows = @($rows | ForEach-Object { [ordered]@{ Computer = "$($_.Computer)"; Name = "$($_.Name)"; Installed = "$($_.Installed)"; Version = "$($_.Version)"; Detail = "$($_.Detail)" } }); csv = "$script:FleetInventoryCsv" }
     }
     UI-Op 'download.sha256' $true $false 'Compute SHA-256' {
         param($a)
@@ -22583,7 +22687,7 @@ var ES = {
   'Prerequisite type': 'Tipo de prerrequisito', 'Prerequisite ID / URL': 'ID / URL del prerrequisito', 'Prerequisite parameters': 'Par\u00e1metros del prerrequisito', 'What the app does or what it is for': 'Qu\u00e9 hace la app o para qu\u00e9 sirve', 'Prerequisite SHA-256': 'SHA-256 del prerrequisito', 'optional - Download prerequisite only': 'opcional - solo prerrequisito Download', 'Installer SHA-256': 'SHA-256 del instalador', 'optional - the installer only runs if it matches': 'opcional - el instalador solo se ejecuta si coincide', 'Compute': 'Calcular', 'Uninstall match': 'Coincidencia para desinstalar', 'exact name in Apps and Features (* ? allowed) or MSI {ProductCode}': 'nombre exacto en Aplicaciones (* ? permitidos) o {ProductCode} MSI', 'On other PCs': 'En otros PCs', 'Inventory report': 'Informe de inventario', 'History': 'Historial', 'Inventory': 'Inventario', 'Filter (app, action, result, PC, date)': 'Filtrar (app, accion, resultado, PC, fecha)', 'Export CSV': 'Exportar CSV', 'Date': 'Fecha', 'Action': 'Acci\u00f3n', 'Result': 'Resultado', 'Source': 'Origen', 'Detail': 'Detalle', 'No entries yet.': 'A\u00fan no hay entradas.', 'Installs, uninstalls and updates are recorded here.': 'Aqu\u00ed se registran instalaciones, desinstalaciones y actualizaciones.', 'Exported': 'Exportado', 'Delete the whole history?': '\u00bfBorrar todo el historial?', 'Run inventory': 'Hacer inventario', 'Open HTML': 'Abrir HTML', 'Open CSV': 'Abrir CSV', 'Installed and available version of every catalog app.': 'Versi\u00f3n instalada y disponible de cada app del cat\u00e1logo.', 'The report is saved as CSV and HTML in the reports folder.': 'El informe se guarda en CSV y HTML en la carpeta reports.', 'with updates': 'con actualizaciones', 'Installed': 'Instalada', 'Version': 'Versi\u00f3n', 'update available': 'actualizaci\u00f3n disponible', 'Scheduled tasks': 'Tareas programadas', 'Windows Task Scheduler: runs ITToolBox hidden with -RunTask, as you, elevated, while you are logged on.': 'Programador de tareas de Windows: ejecuta ITToolBox oculto con -RunTask, como t\u00fa, elevado, mientras tengas la sesi\u00f3n iniciada.', 'Next run': 'Pr\u00f3xima', 'Last run': '\u00daltima', 'Run now': 'Ejecutar ahora', 'No ITToolBox tasks yet.': 'A\u00fan no hay tareas de ITToolBox.', 'New task': 'Nueva tarea', 'Task': 'Tarea', 'Frequency': 'Frecuencia', 'Daily': 'Diaria', 'Weekly': 'Semanal', 'Day (weekly)': 'D\u00eda (semanal)', 'Time': 'Hora', 'Monday': 'Lunes', 'Tuesday': 'Martes', 'Wednesday': 'Mi\u00e9rcoles', 'Thursday': 'Jueves', 'Friday': 'Viernes', 'Saturday': 'S\u00e1bado', 'Sunday': 'Domingo', 'Started in the background.': 'Iniciada en segundo plano.', 'Install on other PCs (WinRM):': 'Instalar en otros PCs (WinRM):', 'Uninstall on other PCs (WinRM):': 'Desinstalar en otros PCs (WinRM):', 'Computers': 'Equipos', 'Use other credentials (asked in the next step)': 'Usar otras credenciales (se piden en el siguiente paso)', 'Needs PowerShell remoting on the targets, an admin account there and winget for Winget / Store apps. Downloads run on each PC with the SHA-256 check.': 'Requiere PowerShell remoting en los destinos, una cuenta de administrador all\u00ed y winget para apps Winget / Store. Las descargas se ejecutan en cada PC con la comprobaci\u00f3n SHA-256.', 'Install on other PCs': 'Instalar en otros PCs', 'Uninstall on other PCs': 'Desinstalar en otros PCs', 'Update all apps (winget upgrade --all)': 'Actualizar todas las apps (winget upgrade --all)', 'Catalog sync from the default source (safe changes only, https)': 'Sincronizar el cat\u00e1logo desde el origen por defecto (solo cambios seguros, https)', 'Inventory report (CSV + HTML)': 'Informe de inventario (CSV + HTML)', 'latest release': '\u00faltima versi\u00f3n publicada', 'Check it against the vendor published hash if there is one.': 'Comprueba que coincide con el hash publicado por el fabricante, si lo hay.',
   'Always ask (UI / Verbose / AI / Agent)': 'Preguntar siempre (UI / Verbose / IA / Agente)', 'Agent Mode (receive orders)': 'Modo Agente (recibir \u00f3rdenes)',
    'Find the PCs that run ITToolBox and send them orders (WinRM).': 'Encuentra los PCs que ejecutan ITToolBox y env\u00eda-les \u00f3rdenes (WinRM).', 'Add PC': 'A\u00f1adir PC', 'Discover': 'Descubrir', 'answers': 'responde', 'manual': 'manual', 'not seen': 'no visto',
-  'WinRM off': 'WinRM apagado', 'Last seen': '\u00daltima vez', 'Install apps': 'Instalar apps', 'Uninstall apps': 'Desinstalar apps', 'Update all apps': 'Actualizar todas las apps', 'Test connection': 'Probar conexi\u00f3n', 'Remove from list': 'Quitar de la lista',
+  'WinRM off': 'WinRM apagado', 'Check apps': 'Comprobar apps', 'Check installed apps': 'Comprobar apps instaladas', 'Check': 'Comprobar', 'Apps to check (optional: IDs separated by spaces; empty = the whole catalog)': 'Apps a comprobar (opcional: IDs separados por espacios; vac\u00edo = todo el cat\u00e1logo)', 'Last seen': '\u00daltima vez', 'Install apps': 'Instalar apps', 'Uninstall apps': 'Desinstalar apps', 'Update all apps': 'Actualizar todas las apps', 'Test connection': 'Probar conexi\u00f3n', 'Remove from list': 'Quitar de la lista',
   'No PCs yet': 'A\u00fan no hay PCs', 'Run Discover (the PCs need agent mode ON) or add PCs by name / IP.': 'Pulsa Descubrir (los PCs necesitan el modo agente activado) o a\u00f1ade PCs por nombre / IP.', 'This PC: agent mode': 'Este PC: modo agente',
   'Prepare this PC so another ITToolBox can find it and send it orders. Needs Administrator.': 'Prepara este PC para que otro ITToolBox lo encuentre y le env\u00ede \u00f3rdenes. Requiere Administrador.', 'Startup task': 'Tarea de inicio', 'Firewall (discovery)': 'Firewall (descubrimiento)',
   'Answers discovery': 'Responde al descubrimiento', 'Allowed from': 'Permitido desde', 'Group': 'Grupo', 'Script copy': 'Copia del script', 'Prepare this PC': 'Preparar este PC', 'Turn off': 'Apagar', 'How it works': 'C\u00f3mo funciona',
@@ -24112,7 +24216,7 @@ PAGES.remote = {
       }).join('');
       var allOn = pcs.length && pcs.every(function (p) { return S.sel.fleet[p.Name]; });
       var bulk = n ? '<div class="bulk"><b>' + n + ' ' + esc(t('selected')) + '</b><div class="sp"></div>' + btn(t('Install'), 'fleetDeploy', { kind: 'pri', ic: 'download', data: 'data-v="Install"' }) + btn(t('Uninstall'), 'fleetDeploy', { ic: 'trash', data: 'data-v="Uninstall"' }) +
-        btn(t('Update all apps'), 'fleetUpgrade', { ic: 'refresh' }) + btn(t('Wake'), 'fleetPower', { ic: 'play', data: 'data-act="Wake"' }) + btn(t('Restart'), 'fleetPower', { ic: 'refresh', data: 'data-act="Restart"' }) + btn(t('Shut down'), 'fleetPower', { ic: 'power', data: 'data-act="Shutdown"' }) + btn(t('Scheduled'), 'fleetPower', { ic: 'clock', data: 'data-act="Sched"' }) + btn(t('Cancel scheduled'), 'fleetPower', { ic: 'x', data: 'data-act="Cancel"' }) +
+        btn(t('Check apps'), 'fleetInventory', { ic: 'check' }) + btn(t('Update all apps'), 'fleetUpgrade', { ic: 'refresh' }) + btn(t('Wake'), 'fleetPower', { ic: 'play', data: 'data-act="Wake"' }) + btn(t('Restart'), 'fleetPower', { ic: 'refresh', data: 'data-act="Restart"' }) + btn(t('Shut down'), 'fleetPower', { ic: 'power', data: 'data-act="Shutdown"' }) + btn(t('Scheduled'), 'fleetPower', { ic: 'clock', data: 'data-act="Sched"' }) + btn(t('Cancel scheduled'), 'fleetPower', { ic: 'x', data: 'data-act="Cancel"' }) +
         btn(t('Send files'), 'fleetSend', { ic: 'upload' }) + btn(t('Add to Wake on LAN'), 'fleetWol', { ic: 'plus' }) + btn(t('Test connection'), 'fleetTest', { ic: 'zap' }) + btn(t('Remove from list'), 'fleetForget', { kind: 'danger', ic: 'trash' }) + btn(t('Clear'), 'clearSel', { kind: 'ghost', data: 'data-k="fleet"' }) + '</div>' : '';
       out += pcs.length ? '<div class="row mt" style="justify-content:space-between"><label class="row" style="cursor:pointer"><input type="checkbox" class="chk" id="fleetAll" ' + (allOn ? 'checked' : '') + '><span class="muted small">' + esc(t('Select all')) + '</span></label></div><div class="rb-pcs">' + cards + '</div>' + bulk :
         '<div class="mt">' + emptyBox('server', t('No PCs yet'), fl ? t('Run Discover (the PCs need agent mode ON) or add PCs by name / IP.') : t('Working...'), btn(t('Discover'), 'fleetDiscover', { kind: 'pri', ic: 'wifi' }) + btn(t('Add PC'), 'fleetAdd', { ic: 'plus' })) + '</div>';
@@ -24171,6 +24275,12 @@ A.fleetWol = function () {
   quick('fleet.wol', { names: l }).then(function (x) { if (x) { rowsBox(t('Add to Wake on LAN'), x.rows, [['Name', 'PC'], ['Ok', 'Result'], ['Detail', 'Detail']]); A.fleetLoad(); } });
 };
 A.pcAdd = function (el) { var ta = document.querySelector('textarea[name="pcs"]'); if (ta) { ta.value = (ta.value.trim() + ' ' + el.getAttribute('data-n')).trim(); } };
+A.fleetInventory = function () {
+  var l = fleetTargets(); if (!l.length) { return; }
+  formBox({ title: t('Check installed apps'), ok: t('Check'), body: '<p>' + esc(l.join(', ')) + '</p><label class="f">' + esc(t('Apps to check (optional: IDs separated by spaces; empty = the whole catalog)')) + '<input class="in mono" name="ids" placeholder="Git.Git 7zip.7zip"></label>' + authSel() + '', check: function () { return ''; } }).then(function (v) {
+    if (v) { job('fleet.inventory', { computers: l.join(' '), ids: (v.ids || '').trim().split(/\s+/).filter(Boolean), auth: v.auth }, t('Check installed apps'), { keepOpen: true }); }
+  });
+};
 A.fleetUpgrade = function () {
   var l = fleetTargets(); if (!l.length) { return; }
   formBox({ title: t('Update all apps'), ok: t('Update'), danger: true, body: '<p>' + esc(l.join(', ')) + '</p>' + authSel() + '', check: function () { return ''; } }).then(function (v) {

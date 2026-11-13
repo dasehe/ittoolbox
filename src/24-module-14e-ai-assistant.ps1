@@ -4296,6 +4296,24 @@ function AI-BuildActionsExtra {
         if (-not (Test-FleetDestPath ("$($a.destination)".Trim().TrimEnd('\') + '\'))) { return @{ Error = 'Destination must be an absolute path (C:\\Folder or \\\\server\\share).' } }
         return @{ Ctx = @{ Pcs = $pcs; Paths = $paths; Dest = "$($a.destination)".Trim() }; Risk = 'danger'; Lines = @("SEND FILES to $($pcs.Count) PC(s): $($pcs -join ', ')", "   -> $($a.destination)") + @($paths | ForEach-Object { "   $_" }) }
     }
+    AI-Def 'remote_inventory' 'services' 'safe' 'Remote Box: checks which catalog apps are installed on OTHER PCs (read-only, orchestrator only, WinRM). Default = the whole catalog; give apps to limit it. Returns installed / not installed and version per PC.' ([ordered]@{
+        computers = (AI-PS 'Computer names (known PCs), separated by commas or spaces'); apps = (AI-PA 'Optional catalog app names or IDs (empty = whole catalog)'); credential = (AI-PS 'current (default), ask, auto or the name of a saved credential')
+    }) @('computers') {
+        param($a, $ctx)
+        Assert-ItbOrchestrator
+        $rows = @(Invoke-FleetInventory -Computers $ctx.Pcs -Apps $ctx.Apps -Auth ([string]$a.credential))
+        $l = @(foreach ($g in @($rows | Group-Object Computer)) { $ins = @($g.Group | Where-Object { $_.Installed -eq 'Yes' }); $no = @($g.Group | Where-Object { $_.Installed -eq 'No' }); $bad = @($g.Group | Where-Object { $_.Installed -eq '?' })
+            if ($bad.Count -gt 0) { "$($g.Name) | FAILED: $($bad[0].Detail)" } else { "$($g.Name) | installed $($ins.Count): " + ((@($ins | ForEach-Object { "$($_.Name) $($_.Version)".Trim() })) -join '; ') + " | NOT installed $($no.Count): " + ((@($no | ForEach-Object { $_.Name })) -join '; ') } })
+        if ($l.Count -eq 0) { return 'No result (no PC reachable?).' }
+        return "REAL result per PC (do not invent):`n" + (AI-Cap $l 60)
+    } {
+        param($a)
+        $pcs = @(ConvertTo-ComputerList ([string]$a.computers)); if ($pcs.Count -eq 0) { return @{ Error = 'No valid computer names.' } }
+        $apps = @(foreach ($n in @($a.apps)) { $f = @($script:AppsConfig | Where-Object { $_.Name -ieq "$n" -or $_.ID -ieq "$n" }) | Select-Object -First 1; if ($f) { $f } })
+        if (@($a.apps | Where-Object { $_ }).Count -gt 0 -and $apps.Count -eq 0) { return @{ Error = 'None of those apps is in the catalog.' } }
+        if ($apps.Count -eq 0) { $apps = @($script:AppsConfig) }
+        return @{ Ctx = @{ Pcs = $pcs; Apps = $apps }; Risk = 'safe'; Lines = @("CHECK INSTALLED APPS ($($apps.Count)) on $($pcs.Count) PC(s): $($pcs -join ', ')") }
+    }
     AI-Def 'list_credentials' 'services' 'safe' 'Lists the saved Remote Box credentials (names, users, PCs; never passwords). Use a name in the credential parameter of the remote actions.' ([ordered]@{}) @() {
         param($a, $ctx)
         $c = @(Get-FleetCreds); if ($c.Count -eq 0) { return 'No saved credentials (remote actions use the current account).' }

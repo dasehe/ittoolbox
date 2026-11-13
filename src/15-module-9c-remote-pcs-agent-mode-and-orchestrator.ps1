@@ -472,6 +472,33 @@ $script:RemotePowerSb = {
     $o = & (Join-Path $env:SystemRoot 'System32\shutdown.exe') @A 2>&1 | Out-String
     [pscustomobject]@{ Computer = $env:COMPUTERNAME; Name = $Action; ID = 'shutdown.exe'; Code = $LASTEXITCODE; Detail = (($o -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 1) -join '').Trim() }
 }
+$script:RemoteInventorySb = {
+    param($Items)
+    $rp = @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*')
+    $reg = @(Get-ItemProperty $rp -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName })
+    $wg = @{}
+    try {
+        if (Get-Command winget -ErrorAction SilentlyContinue) {
+            $tmp = Join-Path $env:TEMP ('itb_inv_' + [Guid]::NewGuid().ToString('N') + '.json')
+            try { & winget export -o $tmp --include-versions --accept-source-agreements --disable-interactivity 2>&1 | Out-Null
+                if (Test-Path -LiteralPath $tmp) { $j = Get-Content -LiteralPath $tmp -Raw | ConvertFrom-Json; foreach ($s in @($j.Sources)) { foreach ($q in @($s.Packages)) { if ($q.PackageIdentifier) { $wg["$($q.PackageIdentifier)".ToLowerInvariant()] = "$($q.Version)" } } } }
+            } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+        }
+    } catch { }
+    foreach ($it in @($Items)) {
+        $ok = $false; $ver = ''; $src = ''
+        $k = "$($it.ID)".ToLowerInvariant()
+        if ($k -and $wg.ContainsKey($k)) { $ok = $true; $ver = $wg[$k]; $src = 'winget' }
+        if (-not $ok) {
+            $m = "$($it.Match)"; $e = $null
+            if ($m -match '^\{[0-9A-Fa-f\-]{36}\}$') { $e = @($reg | Where-Object { $_.PSChildName -eq $m }) | Select-Object -First 1 }
+            elseif ($m) { $e = @($reg | Where-Object { $_.DisplayName -like $m }) | Select-Object -First 1 }
+            else { $e = @($reg | Where-Object { $_.DisplayName -like "*$($it.Name)*" }) | Select-Object -First 1 }
+            if ($e) { $ok = $true; $ver = "$($e.DisplayVersion)"; $src = 'registry' }
+        }
+        [pscustomobject]@{ Computer = $env:COMPUTERNAME; Name = "$($it.Name)"; ID = "$($it.ID)"; Code = $(if ($ok) { 0 } else { 1 }); Detail = $(if ($ok) { ("$ver $src").Trim() } else { 'not installed' }) }
+    }
+}
 $script:RemoteScriptSb = {
     param($Items)
     foreach ($it in @($Items)) {
@@ -541,6 +568,39 @@ function Invoke-FleetPower {
     $rows = Invoke-FleetJob -Computers $pcs -Sb $script:RemotePowerSb -Arg (@(, $a) + @($Action)) -Activity "Remote $($Action.ToLower())" -Label $lab -Credential $Credential
     foreach ($r in @($rows)) { if ($r.Name -eq $Action) { $r.Name = $lab } }
     Write-FleetRows -Rows $rows -Action "Remote $($Action.ToLower())"
+    return @($rows)
+}
+
+# Checks which catalog apps (default: the whole catalog) are installed on remote PCs (registry + winget when available).
+# Returns rows { Computer; Category; Name; ID; Installed (Yes / No / ?); Version; Detail }. Read-only; CSV in the reports folder.
+function Invoke-FleetInventory {
+    param([string[]]$Computers, [object[]]$Apps = $null, [pscredential]$Credential, [switch]$AskCredential, [string]$Auth = '')
+    if ($Auth) { return (Invoke-FleetAuthSplit -Cmd 'Invoke-FleetInventory' -Params $PSBoundParameters -Auth $Auth) }
+    $pcs = @($Computers | Where-Object { $_ })
+    if ($null -eq $Apps) { $Apps = @($script:AppsConfig) }
+    $Apps = @($Apps | Where-Object { $_ })
+    if ($pcs.Count -eq 0) { Show-Message "No computers selected." "Warning"; return @() }
+    if ($Apps.Count -eq 0) { Show-Message "The catalog is empty." "Warning"; return @() }
+    if ($AskCredential -and -not $Credential) { $Credential = Read-FleetCredential }
+    $items = @($Apps | ForEach-Object { [pscustomobject]@{ Name = "$($_.Name)"; ID = "$($_.ID)"; Type = "$($_.Type)"; Match = "$($_.UninstallMatch)" } })
+    $cat = @{}; foreach ($a in $Apps) { $cat["$($a.Name)"] = "$($a.Category)" }
+    $raw = Invoke-FleetJob -Computers $pcs -Sb $script:RemoteInventorySb -Arg (, $items) -Activity 'Remote app check' -Label 'App check' -Credential $Credential
+    $rows = @(foreach ($r in @($raw)) {
+        $inst = if ($r.Code -eq 0) { 'Yes' } elseif ($r.Code -eq 1) { 'No' } else { '?' }
+        [pscustomobject][ordered]@{ Computer = "$($r.Computer)"; Category = "$($cat["$($r.Name)"])"; Name = "$($r.Name)"; ID = "$($r.ID)"; Installed = $inst; Version = $(if ($inst -eq 'Yes') { "$($r.Detail)" } else { '' }); Detail = $(if ($inst -eq '?') { "$($r.Detail)" } elseif ($inst -eq 'No') { 'not installed' } else { '' }) }
+    })
+    Write-Host ""
+    foreach ($g in @($rows | Group-Object Computer | Sort-Object Name)) {
+        $n = @($g.Group | Where-Object { $_.Installed -eq 'Yes' }).Count; $tot = @($g.Group | Where-Object { $_.ID }).Count
+        if ($tot -eq 0) { Write-Host ("  [X] {0}: {1}" -f $g.Name, (@($g.Group)[0].Detail)) -ForegroundColor Red; Write-ItbHistory -Action 'Remote app check' -Result 'FAILED' -Target $g.Name -Detail (@($g.Group)[0].Detail); continue }
+        Write-Host ("  {0}: {1} of {2} catalog app(s) installed" -f $g.Name, $n, $tot) -ForegroundColor Cyan
+        foreach ($x in @($g.Group | Where-Object { $_.Installed -eq 'Yes' } | Select-Object -First 60)) { Write-Host ("      [OK] {0,-34} {1}" -f $x.Name, $x.Version) -ForegroundColor Green }
+        $miss = @($g.Group | Where-Object { $_.Installed -eq 'No' }); if ($miss.Count -gt 0) { Write-Host ("      Not installed ({0}): {1}" -f $miss.Count, ((@($miss | Select-Object -First 40 | ForEach-Object { $_.Name })) -join ', ')) -ForegroundColor DarkGray }
+        Write-ItbHistory -Action 'Remote app check' -Result 'OK' -Target $g.Name -Detail ("{0}/{1} installed" -f $n, $tot)
+    }
+    $csv = ''
+    try { $csv = Join-Path (Get-ItbSubDir 'reports') ("ITToolBox_RemoteInventory_{0}.csv" -f (Get-Date -Format 'yyyyMMdd_HHmmss')); @($rows | Where-Object { $_.ID }) | Export-Csv -LiteralPath $csv -NoTypeInformation -Encoding UTF8; Write-Host ""; Write-Host "  CSV: $csv" -ForegroundColor DarkGray } catch { $csv = '' }
+    $script:FleetInventoryCsv = $csv
     return @($rows)
 }
 
@@ -1295,13 +1355,14 @@ function Show-FleetMenu {
         Write-Host "   [5] Power: wake, shut down, restart, scheduled restart" -ForegroundColor Yellow
         Write-Host "   [6] Test connection (WinRM) to PCs" -ForegroundColor Yellow
         Write-Host "   [7] Add / remove PCs in the list" -ForegroundColor Yellow
+        Write-Host "   [I] Check installed apps on PCs  (catalog vs what is installed)" -ForegroundColor Cyan
         Write-Host "   [F] Send files / folders to PCs" -ForegroundColor Cyan
         Write-Host "   [E] Explore files of a PC  (create / rename / delete / upload / download)" -ForegroundColor Cyan
         Write-Host "   [C] Credentials manager  (saved logins for one or several PCs)" -ForegroundColor Cyan
         Write-Host "   [W] Add PCs to Wake on LAN  (MAC detected automatically)" -ForegroundColor Cyan
         Write-Host "   [8] How it works / setup guide" -ForegroundColor White
         Write-Host "   [O] Turn Orchestrator off  (to use this PC as an Agent)" -ForegroundColor DarkGray
-        Show-PageFooter "[1-8, F, E, C, W, O] Choose`n[B] Back"
+        Show-PageFooter "[1-8, I, F, E, C, W, O] Choose`n[B] Back"
         switch ((Read-Host).Trim().ToUpper()) {
             '1' {
                 $g = (Read-Host " Group (ENTER = none)").Trim()
@@ -1355,6 +1416,13 @@ function Show-FleetMenu {
                 Show-FleetExplorer -Computer $pcs[0] -Auth (Read-FleetAuthChoice)
             }
             'C' { Show-FleetCredMenu }
+            'I' {
+                $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { break }
+                if (@($script:AppsConfig).Count -eq 0) { Show-Message "The catalog is empty." "Warning"; Wait-KeyPress; break }
+                $ac = Read-FleetAuthChoice
+                [void](Invoke-FleetInventory -Computers $pcs -Auth $ac)
+                Wait-KeyPress
+            }
             'F' {
                 $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { break }
                 $fp = @((Read-Host " Files / folders to send (full paths, separated by ;)") -split ';' | ForEach-Object { $_.Trim().Trim('"') } | Where-Object { $_ }); if ($fp.Count -eq 0) { break }

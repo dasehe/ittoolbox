@@ -3,6 +3,11 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.23.0:
+  NEW   Remote Box > CHECK INSTALLED APPS (console [I], web "Check apps", AI remote_inventory):
+        read-only check of which catalog apps (all, or the ones you choose) are installed on
+        the selected PCs (Uninstall registry + winget when available), with version per PC,
+        a summary and a CSV in the reports folder. Works with every credential option.
 CHANGELOG v4.22.0:
   NEW   Wake on LAN devices and Remote Box PCs are ONE shared list (Sync-FleetWol): a device
         added, scanned, imported or edited in Wake on LAN appears in Remote Box, and a PC
