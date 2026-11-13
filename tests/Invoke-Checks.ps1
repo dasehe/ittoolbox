@@ -170,6 +170,10 @@ Check 'fleet: Web UI operations and AI actions exist' {
     @($ops).Count -eq 0 -and @($ai).Count -eq 0 -and ($text -match "id: 'remote'") -and ($text -match 'PAGES\.remote') -and $text.Contains('Show-FleetMenu')
 }
 
+Check 'start mode: Agent Mode wired (selector, setting, web, dispatch)' {
+    $text.Contains("'4' { `$script:ItbAgentStart = `$true; return }") -and $text.Contains("'Classic', 'AI', 'UI', 'Agent') -notcontains") -and $text.Contains("'AI', 'Classic', 'UI', 'Agent') | Where-Object") -and $text.Contains('Show-ItbAgentMode') -and $text.Contains("['Agent', t('Agent Mode (receive orders)')]")
+}
+
 # ---- Windows only ------------------------------------------------------------------------------------
 if ($isWin) {
     Check '[Windows] registry lookup works' { $r = Get-RegistryInstalled -Name 'zzzz-not-installed-zzzz'; -not $r.Installed }

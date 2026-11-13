@@ -1050,7 +1050,7 @@ function Show-SettingsMenu {
         $lg = if ($script:AI_State -and $script:AI_State.Lang) { $script:AI_State.Lang } else { 'en-US' }
         $sm = if ($script:AI_State -and $script:AI_State.StartupMode) { $script:AI_State.StartupMode } else { 'Ask' }
         Write-Host "  [1] Language  ($lg)" -ForegroundColor Green
-        $smName = @{ ask = 'Ask'; ui = 'UI Mode'; classic = 'Verbose Mode'; ai = 'AI Mode' }[([string]$sm).ToLowerInvariant()]
+        $smName = @{ ask = 'Ask'; ui = 'UI Mode'; classic = 'Verbose Mode'; ai = 'AI Mode'; agent = 'Agent Mode' }[([string]$sm).ToLowerInvariant()]
         if (-not $smName) { $smName = $sm }
         Write-Host "  [2] Start mode  ($smName)" -ForegroundColor Green
         Write-Host ""
@@ -1059,8 +1059,8 @@ function Show-SettingsMenu {
         switch ((Read-Host).Trim().ToUpper()) {
             "1" { Show-LanguageMenu }
             "2" {
-                $pk = AI-PickFromList 'On program start:' @('Always ask (UI / Verbose / AI)', 'UI Mode (web interface)', 'Verbose Mode (console menus)', 'AI Mode')
-                if ($pk) { $script:AI_State.StartupMode = @{ 'Always ask (UI / Verbose / AI)' = 'Ask'; 'UI Mode (web interface)' = 'UI'; 'Verbose Mode (console menus)' = 'Classic'; 'AI Mode' = 'AI' }[$pk]; AI-SaveState }
+                $pk = AI-PickFromList 'On program start:' @('Always ask (UI / Verbose / AI / Agent)', 'UI Mode (web interface)', 'Verbose Mode (console menus)', 'AI Mode', 'Agent Mode (receive orders)')
+                if ($pk) { $script:AI_State.StartupMode = @{ 'Always ask (UI / Verbose / AI / Agent)' = 'Ask'; 'UI Mode (web interface)' = 'UI'; 'Verbose Mode (console menus)' = 'Classic'; 'AI Mode' = 'AI'; 'Agent Mode (receive orders)' = 'Agent' }[$pk]; AI-SaveState }
             }
             "V" { return }
         }

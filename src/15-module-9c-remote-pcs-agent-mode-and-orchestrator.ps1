@@ -183,7 +183,7 @@ function Enable-ItbAgent {
     }
     Invoke-FleetStep "Copy this script to $dest" {
         if ((Resolve-Path -LiteralPath $ScriptPath).Path -ne $dest) { Copy-Item -LiteralPath $ScriptPath -Destination $dest -Force }
-        $cfgJson = ([ordered]@{ Group = $Group; AllowFrom = $AllowFrom; Version = $SCRIPT_VERSION; Enabled = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') } | ConvertTo-Json)
+        $cfgJson = ([ordered]@{ Group = $Group; AllowFrom = $AllowFrom; Workgroup = [bool]$Workgroup; Version = $SCRIPT_VERSION; Enabled = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') } | ConvertTo-Json)
         [IO.File]::WriteAllText((Join-Path $dir 'agent.json'), $cfgJson, (New-Object Text.UTF8Encoding($false)))
     } $log
     Invoke-FleetStep "Register the startup task '$($script:ItbAgentTask)' (SYSTEM) and start it" {
@@ -215,6 +215,12 @@ function Disable-ItbAgent {
         Unregister-ScheduledTask -TaskName $script:ItbAgentTask -TaskPath $script:ItbAgentPath -Confirm:$false -ErrorAction Stop
     } $log
     Invoke-FleetStep 'Remove the discovery firewall rule' { Get-NetFirewallRule -DisplayName $script:ItbAgentRule -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction Stop } $log
+    Invoke-FleetStep 'Revert the workgroup setting (if it was set by agent mode)' {
+        $f = Join-Path (Get-ItbAgentDir) 'agent.json'
+        if ((Test-Path -LiteralPath $f) -and ((Get-Content -LiteralPath $f -Raw | ConvertFrom-Json).Workgroup -eq $true)) {
+            Remove-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -Name LocalAccountTokenFilterPolicy -ErrorAction Stop
+        }
+    } $log
     Invoke-FleetStep 'Remove the agent folder' { Remove-Item -LiteralPath (Get-ItbAgentDir) -Recurse -Force -ErrorAction Stop } $log
     if ($DisableRemoting) { Invoke-FleetStep 'Disable PowerShell remoting' { Disable-PSRemoting -Force | Out-Null } $log }
     Write-Host ""
@@ -360,6 +366,7 @@ function Get-FleetGuideLines {
         '   Run ITToolBox as Administrator > Remote PCs > "This PC: agent mode" > Prepare.',
         '   It enables WinRM, opens the firewall only for your subnet (or the scope you choose), keeps a copy of',
         '   the script in ProgramData and runs a hidden SYSTEM task at boot that answers discovery (UDP 47820).',
+        '   Shortcut: choose "Agent Mode" on the start screen (or Settings > Start mode) and it does it for you.',
         '   Many PCs at once: run the same on each with a GPO / script, or use: ITToolBox.ps1 -EnableAgent',
         '',
         '2) ON YOUR PC  (orchestrator)',
@@ -448,6 +455,49 @@ function Show-FleetAgentMenu {
             }
             'B' { return }
             '' { }
+        }
+    } while ($true)
+}
+
+# START MODE "Agent Mode": turns agent mode on directly (defaults: saved agent.json, else this subnet) and shows its
+# status. Returns 'menu' (continue to the main menu) or 'quit' (leave; the agent keeps running as a startup task).
+function Show-ItbAgentMode {
+    $res = 'quit'
+    do {
+        Show-Header
+        Show-PageTitle "AGENT MODE"
+        $s = Get-ItbAgentStatus
+        if (-not ($s.Running -and $s.WinRM -and $s.Firewall -and $s.Script)) {
+            if (-not $s.Admin) { Show-Message "Run ITToolBox as Administrator to enable agent mode." "Error" }
+            else {
+                Write-Host " Preparing this PC to receive orders..." -ForegroundColor Cyan
+                $cfg = Get-ItbAgentConfig
+                $dom = $true; try { $dom = [bool](Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).PartOfDomain } catch { }
+                if (-not $dom) { Write-Host " [!] Not in a domain: remote local administrators are allowed (LocalAccountTokenFilterPolicy=1). Turn agent mode off to revert." -ForegroundColor Yellow }
+                try { [void](Enable-ItbAgent -Group $cfg.Group -AllowFrom $cfg.AllowFrom -Workgroup:(-not $dom)) } catch { Show-Message $_.Exception.Message "Error" }
+                Start-Sleep -Seconds 2
+                $s = Get-ItbAgentStatus
+            }
+        }
+        $y = { param($b) if ($b) { 'OK' } else { 'NO' } }
+        Write-Host ""
+        Write-Host (" This PC       : {0}   (ITToolBox v{1})" -f [Environment]::MachineName, $SCRIPT_VERSION) -ForegroundColor White
+        Write-Host (" Startup task  : {0}" -f $s.Task) -ForegroundColor $(if ($s.Running) { 'Green' } else { 'Yellow' })
+        Write-Host (" WinRM: {0}   Firewall: {1}   Answers discovery: {2}" -f (& $y $s.WinRM), (& $y $s.Firewall), (& $y $s.Listening)) -ForegroundColor Gray
+        Write-Host (" Allowed from  : {0}    Group: '{1}'" -f $s.AllowFrom, $s.Group) -ForegroundColor Gray
+        Write-Host ""
+        if ($s.Running -and $s.WinRM) { Write-Host " READY: this PC can be found and controlled from the orchestrator (Remote PCs > Discover)." -ForegroundColor Green }
+        else { Write-Host " NOT READY: see the status above." -ForegroundColor Red }
+        Write-Host ""
+        Write-Host "   [R] Refresh" -ForegroundColor Cyan
+        Write-Host "   [O] Turn agent mode off" -ForegroundColor Red
+        Write-Host "   [M] Continue to the main menu" -ForegroundColor White
+        Write-Host "   [Q] Quit  (the agent keeps running in the background)" -ForegroundColor White
+        switch ((Read-Host " Option [Q]").Trim().ToUpper()) {
+            'R' { }
+            'O' { if ((Read-Host " Type YES to turn agent mode off").Trim().ToUpper() -eq 'YES') { try { [void](Disable-ItbAgent) } catch { Show-Message $_.Exception.Message "Error" }; Wait-KeyPress } }
+            'M' { return 'menu' }
+            default { return 'quit' }
         }
     } while ($true)
 }

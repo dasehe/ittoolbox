@@ -114,7 +114,7 @@ function AI-LoadState {
         } catch { Write-Host "[AI] Unreadable AI settings, using defaults: $($_.Exception.Message)" -ForegroundColor Yellow }
     }
     # normalize
-    if (@('Ask', 'Classic', 'AI', 'UI') -notcontains [string]$st.StartupMode) { $st.StartupMode = 'Ask' }
+    if (@('Ask', 'Classic', 'AI', 'UI', 'Agent') -notcontains [string]$st.StartupMode) { $st.StartupMode = 'Ask' }
     $ms = 0; if (-not [int]::TryParse([string]$st.MaxSteps, [ref]$ms) -or $ms -lt 1 -or $ms -gt 20) { $ms = 8 }; $st.MaxSteps = $ms
     $ht = 0; if (-not [int]::TryParse([string]$st.HistoryTurns, [ref]$ht) -or $ht -lt 1 -or $ht -gt 30) { $ht = 6 }; $st.HistoryTurns = $ht
     $st.AllTools = ([string]$st.AllTools -eq 'True')
@@ -2167,6 +2167,12 @@ START MODE ||| MODO DE INICIO
 [1] UI Mode       (web interface in the browser) ||| [1] Modo UI       (interfaz web en el navegador)
 [2] Verbose Mode  (classic console menus) ||| [2] Modo Verbose  (menus clasicos de consola)
 [3] AI Mode       (natural language: Ollama / LM Studio / network) ||| [3] Modo IA       (lenguaje natural: Ollama / LM Studio / red)
+[4] Agent Mode    (this PC is controlled from the orchestrator) ||| [4] Modo Agente   (este PC se controla desde el orquestador)
+Always ask (UI / Verbose / AI / Agent) ||| Preguntar siempre (UI / Verbose / IA / Agente)
+Agent Mode (receive orders) ||| Modo Agente (recibir ordenes)
+Agent Mode ||| Modo Agente
+AGENT MODE ||| MODO AGENTE
+Preparing this PC to receive orders... ||| Preparando este PC para recibir ordenes...
 To skip this screen: Settings > Start mode. ||| Para no ver esta pantalla: Ajustes > Modo de inicio.
 Option [1] ||| Opcion [1]
 [2] Start mode  ({0}) ||| [2] Modo de inicio  ({0})
@@ -5493,6 +5499,7 @@ function Invoke-AIStartupChoice {
         AI-ApplyLanguage
         $mode = [string]$script:AI_State.StartupMode
         if ($mode -eq 'classic') { return }
+        if ($mode -eq 'agent') { $script:ItbAgentStart = $true; return }
         if ($mode -eq 'ui') { $web = $true }
         elseif ($mode -ne 'ai') {
             Show-Header
@@ -5500,12 +5507,14 @@ function Invoke-AIStartupChoice {
             Write-Host '  [1] UI Mode       (web interface in the browser)' -ForegroundColor Green
             Write-Host '  [2] Verbose Mode  (classic console menus)' -ForegroundColor White
             Write-Host '  [3] AI Mode       (natural language: Ollama / LM Studio / network)' -ForegroundColor Cyan
+            Write-Host '  [4] Agent Mode    (this PC is controlled from the orchestrator)' -ForegroundColor Yellow
             Write-Host ''
             Write-Host '  To skip this screen: Settings > Start mode.' -ForegroundColor DarkGray
             $k = (Read-Host ' Option [1]').Trim()
             switch ($k) {
                 '2' { return }
                 '3' { }
+                '4' { $script:ItbAgentStart = $true; return }
                 default { $web = $true }
             }
         }

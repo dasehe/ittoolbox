@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.16.1
+    ITToolBox v4.17.0
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -62,6 +62,13 @@
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
 
+    CHANGELOG v4.17.0:
+      NEW   START MODE "Agent Mode": [4] on the start screen (and Settings > Start mode, also in the
+            Web UI settings). It turns agent mode on directly (WinRM + scoped firewall + startup
+            task, reusing the saved scope / group) and shows its status: READY = this PC can be found
+            and controlled from the orchestrator. [R] refresh, [O] turn off, [M] main menu, [Q] quit
+            (the agent keeps running in the background). Outside a domain it also allows remote local
+            administrators (LocalAccountTokenFilterPolicy=1); turning agent mode off reverts it.
     CHANGELOG v4.16.1:
       CHG   Web UI 1.8.1: no repeated information. The sidebar shows program, version / OS, device
             name and PowerShell version; the top bar only shows the page name; pages no longer
@@ -541,7 +548,7 @@ try {
 try { $Host.UI.RawUI.BackgroundColor = "Black" } catch {}
 Clear-Host
 
-$SCRIPT_VERSION    = "4.16.1"
+$SCRIPT_VERSION    = "4.17.0"
 $script:CliArgs    = @($args)                # command line (-UI -Port N -Lan -NoBrowser -UISelfTest), read by Module 16
 $ScriptPath        = $PSCommandPath          # Path to this script (for self-modification)
 $script:AppsConfig = @()                     # App database (in memory)
@@ -3624,7 +3631,7 @@ function Enable-ItbAgent {
     }
     Invoke-FleetStep "Copy this script to $dest" {
         if ((Resolve-Path -LiteralPath $ScriptPath).Path -ne $dest) { Copy-Item -LiteralPath $ScriptPath -Destination $dest -Force }
-        $cfgJson = ([ordered]@{ Group = $Group; AllowFrom = $AllowFrom; Version = $SCRIPT_VERSION; Enabled = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') } | ConvertTo-Json)
+        $cfgJson = ([ordered]@{ Group = $Group; AllowFrom = $AllowFrom; Workgroup = [bool]$Workgroup; Version = $SCRIPT_VERSION; Enabled = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') } | ConvertTo-Json)
         [IO.File]::WriteAllText((Join-Path $dir 'agent.json'), $cfgJson, (New-Object Text.UTF8Encoding($false)))
     } $log
     Invoke-FleetStep "Register the startup task '$($script:ItbAgentTask)' (SYSTEM) and start it" {
@@ -3656,6 +3663,12 @@ function Disable-ItbAgent {
         Unregister-ScheduledTask -TaskName $script:ItbAgentTask -TaskPath $script:ItbAgentPath -Confirm:$false -ErrorAction Stop
     } $log
     Invoke-FleetStep 'Remove the discovery firewall rule' { Get-NetFirewallRule -DisplayName $script:ItbAgentRule -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction Stop } $log
+    Invoke-FleetStep 'Revert the workgroup setting (if it was set by agent mode)' {
+        $f = Join-Path (Get-ItbAgentDir) 'agent.json'
+        if ((Test-Path -LiteralPath $f) -and ((Get-Content -LiteralPath $f -Raw | ConvertFrom-Json).Workgroup -eq $true)) {
+            Remove-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -Name LocalAccountTokenFilterPolicy -ErrorAction Stop
+        }
+    } $log
     Invoke-FleetStep 'Remove the agent folder' { Remove-Item -LiteralPath (Get-ItbAgentDir) -Recurse -Force -ErrorAction Stop } $log
     if ($DisableRemoting) { Invoke-FleetStep 'Disable PowerShell remoting' { Disable-PSRemoting -Force | Out-Null } $log }
     Write-Host ""
@@ -3801,6 +3814,7 @@ function Get-FleetGuideLines {
         '   Run ITToolBox as Administrator > Remote PCs > "This PC: agent mode" > Prepare.',
         '   It enables WinRM, opens the firewall only for your subnet (or the scope you choose), keeps a copy of',
         '   the script in ProgramData and runs a hidden SYSTEM task at boot that answers discovery (UDP 47820).',
+        '   Shortcut: choose "Agent Mode" on the start screen (or Settings > Start mode) and it does it for you.',
         '   Many PCs at once: run the same on each with a GPO / script, or use: ITToolBox.ps1 -EnableAgent',
         '',
         '2) ON YOUR PC  (orchestrator)',
@@ -3889,6 +3903,49 @@ function Show-FleetAgentMenu {
             }
             'B' { return }
             '' { }
+        }
+    } while ($true)
+}
+
+# START MODE "Agent Mode": turns agent mode on directly (defaults: saved agent.json, else this subnet) and shows its
+# status. Returns 'menu' (continue to the main menu) or 'quit' (leave; the agent keeps running as a startup task).
+function Show-ItbAgentMode {
+    $res = 'quit'
+    do {
+        Show-Header
+        Show-PageTitle "AGENT MODE"
+        $s = Get-ItbAgentStatus
+        if (-not ($s.Running -and $s.WinRM -and $s.Firewall -and $s.Script)) {
+            if (-not $s.Admin) { Show-Message "Run ITToolBox as Administrator to enable agent mode." "Error" }
+            else {
+                Write-Host " Preparing this PC to receive orders..." -ForegroundColor Cyan
+                $cfg = Get-ItbAgentConfig
+                $dom = $true; try { $dom = [bool](Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).PartOfDomain } catch { }
+                if (-not $dom) { Write-Host " [!] Not in a domain: remote local administrators are allowed (LocalAccountTokenFilterPolicy=1). Turn agent mode off to revert." -ForegroundColor Yellow }
+                try { [void](Enable-ItbAgent -Group $cfg.Group -AllowFrom $cfg.AllowFrom -Workgroup:(-not $dom)) } catch { Show-Message $_.Exception.Message "Error" }
+                Start-Sleep -Seconds 2
+                $s = Get-ItbAgentStatus
+            }
+        }
+        $y = { param($b) if ($b) { 'OK' } else { 'NO' } }
+        Write-Host ""
+        Write-Host (" This PC       : {0}   (ITToolBox v{1})" -f [Environment]::MachineName, $SCRIPT_VERSION) -ForegroundColor White
+        Write-Host (" Startup task  : {0}" -f $s.Task) -ForegroundColor $(if ($s.Running) { 'Green' } else { 'Yellow' })
+        Write-Host (" WinRM: {0}   Firewall: {1}   Answers discovery: {2}" -f (& $y $s.WinRM), (& $y $s.Firewall), (& $y $s.Listening)) -ForegroundColor Gray
+        Write-Host (" Allowed from  : {0}    Group: '{1}'" -f $s.AllowFrom, $s.Group) -ForegroundColor Gray
+        Write-Host ""
+        if ($s.Running -and $s.WinRM) { Write-Host " READY: this PC can be found and controlled from the orchestrator (Remote PCs > Discover)." -ForegroundColor Green }
+        else { Write-Host " NOT READY: see the status above." -ForegroundColor Red }
+        Write-Host ""
+        Write-Host "   [R] Refresh" -ForegroundColor Cyan
+        Write-Host "   [O] Turn agent mode off" -ForegroundColor Red
+        Write-Host "   [M] Continue to the main menu" -ForegroundColor White
+        Write-Host "   [Q] Quit  (the agent keeps running in the background)" -ForegroundColor White
+        switch ((Read-Host " Option [Q]").Trim().ToUpper()) {
+            'R' { }
+            'O' { if ((Read-Host " Type YES to turn agent mode off").Trim().ToUpper() -eq 'YES') { try { [void](Disable-ItbAgent) } catch { Show-Message $_.Exception.Message "Error" }; Wait-KeyPress } }
+            'M' { return 'menu' }
+            default { return 'quit' }
         }
     } while ($true)
 }
@@ -11806,7 +11863,7 @@ function AI-LoadState {
         } catch { Write-Host "[AI] Unreadable AI settings, using defaults: $($_.Exception.Message)" -ForegroundColor Yellow }
     }
     # normalize
-    if (@('Ask', 'Classic', 'AI', 'UI') -notcontains [string]$st.StartupMode) { $st.StartupMode = 'Ask' }
+    if (@('Ask', 'Classic', 'AI', 'UI', 'Agent') -notcontains [string]$st.StartupMode) { $st.StartupMode = 'Ask' }
     $ms = 0; if (-not [int]::TryParse([string]$st.MaxSteps, [ref]$ms) -or $ms -lt 1 -or $ms -gt 20) { $ms = 8 }; $st.MaxSteps = $ms
     $ht = 0; if (-not [int]::TryParse([string]$st.HistoryTurns, [ref]$ht) -or $ht -lt 1 -or $ht -gt 30) { $ht = 6 }; $st.HistoryTurns = $ht
     $st.AllTools = ([string]$st.AllTools -eq 'True')
@@ -13859,6 +13916,12 @@ START MODE ||| MODO DE INICIO
 [1] UI Mode       (web interface in the browser) ||| [1] Modo UI       (interfaz web en el navegador)
 [2] Verbose Mode  (classic console menus) ||| [2] Modo Verbose  (menus clasicos de consola)
 [3] AI Mode       (natural language: Ollama / LM Studio / network) ||| [3] Modo IA       (lenguaje natural: Ollama / LM Studio / red)
+[4] Agent Mode    (this PC is controlled from the orchestrator) ||| [4] Modo Agente   (este PC se controla desde el orquestador)
+Always ask (UI / Verbose / AI / Agent) ||| Preguntar siempre (UI / Verbose / IA / Agente)
+Agent Mode (receive orders) ||| Modo Agente (recibir ordenes)
+Agent Mode ||| Modo Agente
+AGENT MODE ||| MODO AGENTE
+Preparing this PC to receive orders... ||| Preparando este PC para recibir ordenes...
 To skip this screen: Settings > Start mode. ||| Para no ver esta pantalla: Ajustes > Modo de inicio.
 Option [1] ||| Opcion [1]
 [2] Start mode  ({0}) ||| [2] Modo de inicio  ({0})
@@ -17185,6 +17248,7 @@ function Invoke-AIStartupChoice {
         AI-ApplyLanguage
         $mode = [string]$script:AI_State.StartupMode
         if ($mode -eq 'classic') { return }
+        if ($mode -eq 'agent') { $script:ItbAgentStart = $true; return }
         if ($mode -eq 'ui') { $web = $true }
         elseif ($mode -ne 'ai') {
             Show-Header
@@ -17192,12 +17256,14 @@ function Invoke-AIStartupChoice {
             Write-Host '  [1] UI Mode       (web interface in the browser)' -ForegroundColor Green
             Write-Host '  [2] Verbose Mode  (classic console menus)' -ForegroundColor White
             Write-Host '  [3] AI Mode       (natural language: Ollama / LM Studio / network)' -ForegroundColor Cyan
+            Write-Host '  [4] Agent Mode    (this PC is controlled from the orchestrator)' -ForegroundColor Yellow
             Write-Host ''
             Write-Host '  To skip this screen: Settings > Start mode.' -ForegroundColor DarkGray
             $k = (Read-Host ' Option [1]').Trim()
             switch ($k) {
                 '2' { return }
                 '3' { }
+                '4' { $script:ItbAgentStart = $true; return }
                 default { $web = $true }
             }
         }
@@ -18726,7 +18792,7 @@ function Show-SettingsMenu {
         $lg = if ($script:AI_State -and $script:AI_State.Lang) { $script:AI_State.Lang } else { 'en-US' }
         $sm = if ($script:AI_State -and $script:AI_State.StartupMode) { $script:AI_State.StartupMode } else { 'Ask' }
         Write-Host "  [1] Language  ($lg)" -ForegroundColor Green
-        $smName = @{ ask = 'Ask'; ui = 'UI Mode'; classic = 'Verbose Mode'; ai = 'AI Mode' }[([string]$sm).ToLowerInvariant()]
+        $smName = @{ ask = 'Ask'; ui = 'UI Mode'; classic = 'Verbose Mode'; ai = 'AI Mode'; agent = 'Agent Mode' }[([string]$sm).ToLowerInvariant()]
         if (-not $smName) { $smName = $sm }
         Write-Host "  [2] Start mode  ($smName)" -ForegroundColor Green
         Write-Host ""
@@ -18735,8 +18801,8 @@ function Show-SettingsMenu {
         switch ((Read-Host).Trim().ToUpper()) {
             "1" { Show-LanguageMenu }
             "2" {
-                $pk = AI-PickFromList 'On program start:' @('Always ask (UI / Verbose / AI)', 'UI Mode (web interface)', 'Verbose Mode (console menus)', 'AI Mode')
-                if ($pk) { $script:AI_State.StartupMode = @{ 'Always ask (UI / Verbose / AI)' = 'Ask'; 'UI Mode (web interface)' = 'UI'; 'Verbose Mode (console menus)' = 'Classic'; 'AI Mode' = 'AI' }[$pk]; AI-SaveState }
+                $pk = AI-PickFromList 'On program start:' @('Always ask (UI / Verbose / AI / Agent)', 'UI Mode (web interface)', 'Verbose Mode (console menus)', 'AI Mode', 'Agent Mode (receive orders)')
+                if ($pk) { $script:AI_State.StartupMode = @{ 'Always ask (UI / Verbose / AI / Agent)' = 'Ask'; 'UI Mode (web interface)' = 'UI'; 'Verbose Mode (console menus)' = 'Classic'; 'AI Mode' = 'AI'; 'Agent Mode (receive orders)' = 'Agent' }[$pk]; AI-SaveState }
             }
             "V" { return }
         }
@@ -18826,7 +18892,7 @@ function Show-MainMenu {
 # Pure ASCII, PS 5.1 and 7+. Internal prefix: functions UI-*, variables $script:UI_*.
 # ============================================================================
 
-$script:UI_Version    = '1.8.1'
+$script:UI_Version    = '1.9.0'
 $script:UI_Sync       = $null       # synchronized hashtable shared with the listener runspace
 $script:UI_Job        = $null       # task running on the main thread
 $script:UI_JobActive  = $false      # prompts / screen clears / output are bridged to the browser
@@ -20120,7 +20186,7 @@ function UI-BuildOps {
     UI-Op 'ai.reset' $false $false 'New conversation' { param($a) $script:AI_History.Clear(); UI-Result 1 }
     UI-Op 'ai.startupMode' $false $true 'Start mode' {
         param($a)
-        $m = @('Ask', 'AI', 'Classic', 'UI') | Where-Object { $_ -ieq [string]$a.mode } | Select-Object -First 1
+        $m = @('Ask', 'AI', 'Classic', 'UI', 'Agent') | Where-Object { $_ -ieq [string]$a.mode } | Select-Object -First 1
         if (-not $m) { throw 'Invalid start mode.' }
         if ($null -eq $script:AI_State) { AI-LoadState }
         $script:AI_State.StartupMode = $m
@@ -21336,6 +21402,7 @@ var ES = {
   'Add app': 'A\u00f1adir app', 'Search winget': 'Buscar en winget', 'Manual (URL / script)': 'Manual (URL / script)', 'Edit app': 'Editar app', 'New app': 'Nueva app',
   'Move to category': 'Mover a categor\u00eda', 'Delete selected': 'Eliminar seleccionadas', 'ID / URL': 'ID / URL', 'Installer template': 'Plantilla del instalador', 'Verify ID': 'Verificar ID',
   'Prerequisite type': 'Tipo de prerrequisito', 'Prerequisite ID / URL': 'ID / URL del prerrequisito', 'Prerequisite parameters': 'Par\u00e1metros del prerrequisito', 'What the app does or what it is for': 'Qu\u00e9 hace la app o para qu\u00e9 sirve', 'Prerequisite SHA-256': 'SHA-256 del prerrequisito', 'optional - Download prerequisite only': 'opcional - solo prerrequisito Download', 'Installer SHA-256': 'SHA-256 del instalador', 'optional - the installer only runs if it matches': 'opcional - el instalador solo se ejecuta si coincide', 'Compute': 'Calcular', 'Uninstall match': 'Coincidencia para desinstalar', 'exact name in Apps and Features (* ? allowed) or MSI {ProductCode}': 'nombre exacto en Aplicaciones (* ? permitidos) o {ProductCode} MSI', 'On other PCs': 'En otros PCs', 'Inventory report': 'Informe de inventario', 'History': 'Historial', 'Inventory': 'Inventario', 'Filter (app, action, result, PC, date)': 'Filtrar (app, accion, resultado, PC, fecha)', 'Export CSV': 'Exportar CSV', 'Date': 'Fecha', 'Action': 'Acci\u00f3n', 'Result': 'Resultado', 'Source': 'Origen', 'Detail': 'Detalle', 'No entries yet.': 'A\u00fan no hay entradas.', 'Installs, uninstalls and updates are recorded here.': 'Aqu\u00ed se registran instalaciones, desinstalaciones y actualizaciones.', 'Exported': 'Exportado', 'Delete the whole history?': '\u00bfBorrar todo el historial?', 'Run inventory': 'Hacer inventario', 'Open HTML': 'Abrir HTML', 'Open CSV': 'Abrir CSV', 'Installed and available version of every catalog app.': 'Versi\u00f3n instalada y disponible de cada app del cat\u00e1logo.', 'The report is saved as CSV and HTML in the reports folder.': 'El informe se guarda en CSV y HTML en la carpeta reports.', 'with updates': 'con actualizaciones', 'Installed': 'Instalada', 'Version': 'Versi\u00f3n', 'update available': 'actualizaci\u00f3n disponible', 'Scheduled tasks': 'Tareas programadas', 'Windows Task Scheduler: runs ITToolBox hidden with -RunTask, as you, elevated, while you are logged on.': 'Programador de tareas de Windows: ejecuta ITToolBox oculto con -RunTask, como t\u00fa, elevado, mientras tengas la sesi\u00f3n iniciada.', 'Next run': 'Pr\u00f3xima', 'Last run': '\u00daltima', 'Run now': 'Ejecutar ahora', 'No ITToolBox tasks yet.': 'A\u00fan no hay tareas de ITToolBox.', 'New task': 'Nueva tarea', 'Task': 'Tarea', 'Frequency': 'Frecuencia', 'Daily': 'Diaria', 'Weekly': 'Semanal', 'Day (weekly)': 'D\u00eda (semanal)', 'Time': 'Hora', 'Monday': 'Lunes', 'Tuesday': 'Martes', 'Wednesday': 'Mi\u00e9rcoles', 'Thursday': 'Jueves', 'Friday': 'Viernes', 'Saturday': 'S\u00e1bado', 'Sunday': 'Domingo', 'Started in the background.': 'Iniciada en segundo plano.', 'Install on other PCs (WinRM):': 'Instalar en otros PCs (WinRM):', 'Uninstall on other PCs (WinRM):': 'Desinstalar en otros PCs (WinRM):', 'Computers': 'Equipos', 'Use other credentials (asked in the next step)': 'Usar otras credenciales (se piden en el siguiente paso)', 'Needs PowerShell remoting on the targets, an admin account there and winget for Winget / Store apps. Downloads run on each PC with the SHA-256 check.': 'Requiere PowerShell remoting en los destinos, una cuenta de administrador all\u00ed y winget para apps Winget / Store. Las descargas se ejecutan en cada PC con la comprobaci\u00f3n SHA-256.', 'Install on other PCs': 'Instalar en otros PCs', 'Uninstall on other PCs': 'Desinstalar en otros PCs', 'Update all apps (winget upgrade --all)': 'Actualizar todas las apps (winget upgrade --all)', 'Catalog sync from the default source (safe changes only, https)': 'Sincronizar el cat\u00e1logo desde el origen por defecto (solo cambios seguros, https)', 'Inventory report (CSV + HTML)': 'Informe de inventario (CSV + HTML)', 'latest release': '\u00faltima versi\u00f3n publicada', 'Check it against the vendor published hash if there is one.': 'Comprueba que coincide con el hash publicado por el fabricante, si lo hay.',
+  'Always ask (UI / Verbose / AI / Agent)': 'Preguntar siempre (UI / Verbose / IA / Agente)', 'Agent Mode (receive orders)': 'Modo Agente (recibir \u00f3rdenes)',
   'Remote PCs': 'PCs remotos', 'Find the PCs that run ITToolBox and send them orders (WinRM).': 'Encuentra los PCs que ejecutan ITToolBox y env\u00eda-les \u00f3rdenes (WinRM).', 'Add PC': 'A\u00f1adir PC', 'Discover': 'Descubrir', 'answers': 'responde', 'manual': 'manual', 'not seen': 'no visto',
   'WinRM off': 'WinRM apagado', 'Last seen': '\u00daltima vez', 'Install apps': 'Instalar apps', 'Uninstall apps': 'Desinstalar apps', 'Update all apps': 'Actualizar todas las apps', 'Test connection': 'Probar conexi\u00f3n', 'Remove from list': 'Quitar de la lista',
   'No PCs yet': 'A\u00fan no hay PCs', 'Run Discover (the PCs need agent mode ON) or add PCs by name / IP.': 'Pulsa Descubrir (los PCs necesitan el modo agente activado) o a\u00f1ade PCs por nombre / IP.', 'This PC: agent mode': 'Este PC: modo agente',
@@ -23234,7 +23301,7 @@ PAGES.settings = {
       (low(ai.lang).indexOf('en') !== 0 && low(ai.lang).indexOf('es') !== 0 && ai.lang ? '<option selected value="' + esc(ai.lang) + '">' + esc(ai.lang) + '</option>' : '') + '</select></label></div></div>' +
       aiProvCard() +
       '<div class="card"><h3>' + ico('play') + esc(t('Program start')) + '</h3><div class="sub">' + esc(t('Program')) + '</div><div class="form"><label class="f">' + esc(t('Program start')) + '<select class="in" id="cfMode">' +
-      [['Ask', t('Always ask (UI / Verbose / AI)')], ['UI', t('UI Mode (web interface)')], ['Classic', t('Verbose Mode (console menus)')], ['AI', t('AI Mode')]].map(function (x) { return '<option value="' + x[0] + '" ' + (low(ai.startupMode) === low(x[0]) ? 'selected' : '') + '>' + esc(x[1]) + '</option>'; }).join('') + '</select></label></div></div>' +
+      [['Ask', t('Always ask (UI / Verbose / AI / Agent)')], ['UI', t('UI Mode (web interface)')], ['Classic', t('Verbose Mode (console menus)')], ['AI', t('AI Mode')], ['Agent', t('Agent Mode (receive orders)')]].map(function (x) { return '<option value="' + x[0] + '" ' + (low(ai.startupMode) === low(x[0]) ? 'selected' : '') + '>' + esc(x[1]) + '</option>'; }).join('') + '</select></label></div></div>' +
       '<div class="card"><h3>' + ico('server') + esc(t('Web UI server')) + '</h3><div class="sub">' + esc(t('Applies the next time the Web UI starts.')) + '</div><div class="form c2">' +
       '<label class="f">' + esc(t('Default port')) + '<input class="in mono" id="wuPort" type="number" min="1024" max="65535" value="' + esc(w.Port || 8765) + '"></label><div style="align-self:end">' + sw('wuLan', w.Lan, t('Allow other PCs (LAN)')) + '</div>' +
       '<div class="full">' + sw('wuOpen', w.OpenBrowser !== false, t('Open the browser automatically')) + '</div></div><div class="btns mt">' + btn(t('Save'), 'wuSave', { kind: 'pri', ic: 'check' }) + '</div></div>' +
@@ -23481,6 +23548,7 @@ try {
         Invoke-WebUIFromCli
     } else {
         Invoke-AIStartupChoice
+        if ($script:ItbAgentStart) { if ((Show-ItbAgentMode) -eq 'quit') { exit 0 } }
     }
     Show-MainMenu
 } finally { Invoke-ServicesShutdown }

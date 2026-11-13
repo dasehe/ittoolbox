@@ -1,6 +1,6 @@
-# ITToolBox v4.16.1 - Documentacion de producto y manual de usuario
+# ITToolBox v4.17.0 - Documentacion de producto y manual de usuario
 
-> Version documentada: **4.16.1** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
+> Version documentada: **4.17.0** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
 
 ---
 
@@ -82,6 +82,7 @@ Dos papeles dentro del mismo script. Las ordenes viajan por **WinRM** (PowerShel
 - **Agente** (*Este PC: modo agente* > Preparar; web *PCs remotos* > *Preparar este PC*; IA `agent_mode`; sin interfaz: `ITToolBox.ps1 -EnableAgent [-Group x] [-AllowFrom LocalSubnet|Any|IPs/CIDRs] [-Workgroup]` y `-DisableAgent [-DisableRemoting]`): activa WinRM, limita el firewall de WinRM y de descubrimiento (UDP 47820) al ambito elegido (por defecto **tu subred**), copia el script a `%ProgramData%\ITToolBox\Agent` y registra una tarea **SYSTEM al arrancar** (`\ITToolBox-Agent\ITToolBox Agent`) que ejecuta `ITToolBox.ps1 -Agent`: un proceso oculto que **solo responde al descubrimiento** (nombre, version, SO, IPs, estado de WinRM; no ejecuta nada). Opciones: *grupo* (el orquestador debe usar el mismo) y *grupo de trabajo* (fija `LocalAccountTokenFilterPolicy=1` para administrar con un admin local). *Apagar* lo deja todo como estaba (WinRM opcional).
 - **Orquestador** (`[R]` Remote PCs; web *PCs remotos*; IA `discover_pcs`): **Descubrir** envia un broadcast por cada subred local (y a las subredes / IPs extra que escribas, p. ej. `10.0.5.0/24`, porque los broadcast no cruzan routers), lista los PCs que ejecutan ITToolBox y los guarda en `%LOCALAPPDATA%\ITToolBox\fleet\known.json`. Con los PCs marcados: **Instalar / Desinstalar apps**, **Actualizar todo** (`winget upgrade --all`), **Probar conexion**. Tambien puedes anadir PCs a mano. Instalar / Desinstalar `[R]` y *En otros PCs* ofrecen elegir entre los PCs descubiertos.
 - **Ayuda WinRM**: el cliente arranca el servicio WinRM y, fuera de dominio, ofrece anadir los destinos a *TrustedHosts*; un fallo explica la causa probable (acceso denegado, nombre, firewall / agente apagado). Guia integrada: `[R]` > `[8]` y tarjeta *Como funciona* de la web.
+- **Modo de inicio "Modo Agente" (4.17.0):** opcion `[4]` de la pantalla de inicio (o *Ajustes > Modo de inicio*, tambien en los ajustes de la web). Activa directamente el modo agente (reutiliza el ambito / grupo guardados; fuera de dominio permite administradores locales remotos, y *Apagar* lo revierte) y muestra el estado: `LISTO` = este PC puede ser descubierto y controlado desde el orquestador. `[R]` refrescar, `[O]` apagar, `[M]` menu principal, `[Q]` salir (el agente sigue en segundo plano).
 
 ### 3.2 Datos y sync (menu [8])
 - **Sincronizacion de catalogo remoto** (`[1]`): descarga el JSON, comprueba SHA-256 opcional, muestra vista previa (nuevo / cambiado / igual / solo local) y permite: *Anadir nuevos*, *Anadir + actualizar*, *Elegir uno a uno* o *Espejo* (hace el PC identico al catalogo; exige escribir MIRROR).
@@ -321,7 +322,8 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 
 | Version | Cambios principales |
 |---|---|
-| **4.16.1** | Interfaz web 1.8.1 sin informacion repetida: la barra lateral muestra programa, version / SO, nombre del equipo y version de PowerShell; la barra superior solo el nombre de la pagina; las paginas ya no repiten su titulo (el Dashboard empieza directamente por su contenido) |
+| **4.17.0** | Modo de inicio **Modo Agente**: activa directamente el modo agente al arrancar y muestra su estado (pantalla de inicio `[4]`, Ajustes, web 1.9.0) |
+| 4.16.1 | Interfaz web 1.8.1 sin informacion repetida: la barra lateral muestra programa, version / SO, nombre del equipo y version de PowerShell; la barra superior solo el nombre de la pagina; las paginas ya no repiten su titulo (el Dashboard empieza directamente por su contenido) |
 | 4.16.0 | **PCs remotos**: modo **agente** (prepara el PC: WinRM + firewall acotado + tarea SYSTEM oculta que responde al descubrimiento UDP 47820; `-EnableAgent` / `-DisableAgent` sin interfaz) y **orquestador** (descubre los PCs con ITToolBox, lista conocida, instalar / desinstalar / actualizar todo, probar conexion); ayuda WinRM (servicio cliente, TrustedHosts, causas probables); menu `[R]`, web 1.8.0 (pagina *PCs remotos*), IA `discover_pcs` / `agent_mode` / `deploy_apps` con `UpdateAll` |
 | 4.15.1 | Repositorio con `src/` por modulos, pruebas Pester y **CI en GitHub Actions** (Windows, PowerShell 7 y 5.1: build, Pester, verificacion de cada ID de winget del catalogo de ejemplo, `-UISelfTest`); corregido el autotest de la interfaz web en 5.1; catalogo de ejemplo sin UltraVNC |
 | 4.15.0 | Tipo **GitHub** (ultima version, verificada con el digest); descripcion automatica desde winget; importar `winget export`; **historial**, **inventario** CSV/HTML, **tareas programadas** (`-RunTask`) y **despliegue remoto por WinRM**; interfaz web 1.7.0 con **HTTPS en LAN** |

@@ -3,6 +3,13 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.17.0:
+  NEW   START MODE "Agent Mode": [4] on the start screen (and Settings > Start mode, also in the
+        Web UI settings). It turns agent mode on directly (WinRM + scoped firewall + startup
+        task, reusing the saved scope / group) and shows its status: READY = this PC can be found
+        and controlled from the orchestrator. [R] refresh, [O] turn off, [M] main menu, [Q] quit
+        (the agent keeps running in the background). Outside a domain it also allows remote local
+        administrators (LocalAccountTokenFilterPolicy=1); turning agent mode off reverts it.
 CHANGELOG v4.16.1:
   CHG   Web UI 1.8.1: no repeated information. The sidebar shows program, version / OS, device
         name and PowerShell version; the top bar only shows the page name; pages no longer

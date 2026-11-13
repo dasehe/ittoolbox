@@ -111,6 +111,7 @@ try {
         Invoke-WebUIFromCli
     } else {
         Invoke-AIStartupChoice
+        if ($script:ItbAgentStart) { if ((Show-ItbAgentMode) -eq 'quit') { exit 0 } }
     }
     Show-MainMenu
 } finally { Invoke-ServicesShutdown }
