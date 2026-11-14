@@ -899,6 +899,18 @@ function UI-BuildOps {
         $log = @(Disable-ItbAgent -DisableRemoting:([bool]$a.remoting))
         UI-Result @{ ok = (@($log | Where-Object { -not $_.Ok }).Count -eq 0); steps = @($log | ForEach-Object { [ordered]@{ Step = "$($_.Step)"; Ok = [bool]$_.Ok; Detail = "$($_.Detail)" } }) }
     }
+    UI-Op 'agent.stop' $true $true 'Agent service stop' {
+        param($a)
+        Show-PageTitle 'STOP THE AGENT SERVICE'
+        $log = @(Stop-ItbAgentService)
+        UI-Result @{ ok = (@($log | Where-Object { -not $_.Ok }).Count -eq 0); steps = @($log | ForEach-Object { [ordered]@{ Step = "$($_.Step)"; Ok = [bool]$_.Ok; Detail = "$($_.Detail)" } }) }
+    }
+    UI-Op 'agent.start' $true $true 'Agent service start' {
+        param($a)
+        Show-PageTitle 'START THE AGENT SERVICE'
+        $log = @(Start-ItbAgentService)
+        UI-Result @{ ok = (@($log | Where-Object { -not $_.Ok }).Count -eq 0); steps = @($log | ForEach-Object { [ordered]@{ Step = "$($_.Step)"; Ok = [bool]$_.Ok; Detail = "$($_.Detail)" } }) }
+    }
     UI-Op 'remote.deploy' $true $false 'Remote deployment' {
         param($a)
         Assert-ItbOrchestrator
@@ -1672,6 +1684,7 @@ function UI-SpawnWorker {
         try { $p = Start-Process -FilePath $exe -ArgumentList "-WindowStyle Hidden $argText" -WindowStyle Hidden -PassThru -ErrorAction Stop }
         catch { $p = Start-Process -FilePath $exe -ArgumentList $argText -PassThru -ErrorAction Stop -RedirectStandardOutput (Join-Path (UI-TempDir) "itb_w_$($Job.Id).out") -RedirectStandardError (Join-Path (UI-TempDir) "itb_w_$($Job.Id).err") }
         $r = $script:UI_Sync.Running[$Job.Id]; if ($r) { $r.Worker = $true; $r.Proc = $p }
+        if ($p) { Register-ItbChild -ProcId $p.Id }
         UI-JobAdd $Job ' Starting a separate process for this task...' 'DarkGray'
         return $true
     } catch {
@@ -1716,6 +1729,7 @@ function UI-Housekeep {
         if (-not $j.Final) {
             $dead = $true; try { $dead = $r.Proc.HasExited } catch { }
             if ($dead) {
+                try { Unregister-ItbChild -ProcId $r.Proc.Id } catch { }
                 if (-not $r.DeadAt) { $r.DeadAt = [datetime]::UtcNow }
                 elseif (([datetime]::UtcNow - $r.DeadAt).TotalSeconds -gt 3) { $j.Final = @{ state = $(if ($j.Cancel) { 'cancelled' } else { 'error' }); error = $(if ($j.Cancel) { $script:UI_CancelText } else { 'The task process ended unexpectedly.' }) } }
             } elseif ($j.Cancel) {
@@ -4303,7 +4317,8 @@ function agentCard(ag) {
   return '<div class="card mt"><h3>' + ico('power') + esc(t('This PC: agent mode')) + ' ' + (ag && ag.Running ? '<span class="badge ok">ON</span>' : '<span class="badge">OFF</span>') + '</h3><div class="sub">' + esc(t('Prepare this PC so another ITToolBox can find it and send it orders. Needs Administrator.')) + '</div>' +
     (ag ? '<dl class="kv mb"><dt>' + esc(t('Startup task')) + '</dt><dd>' + esc(ag.Task) + '</dd><dt>WinRM</dt><dd>' + fleetYn(ag.WinRM) + '</dd><dt>' + esc(t('Firewall (discovery)')) + '</dt><dd>' + fleetYn(ag.Firewall) + '</dd><dt>' + esc(t('Answers discovery')) + '</dt><dd>' + fleetYn(ag.Listening) + '</dd><dt>' + esc(t('Allowed from')) + '</dt><dd class="mono small">' + esc(ag.AllowFrom) + '</dd>' +
       (ag.Group ? '<dt>' + esc(t('Group')) + '</dt><dd>' + esc(ag.Group) + '</dd>' : '') + (ag.Version ? '<dt>' + esc(t('Script copy')) + '</dt><dd>v' + esc(ag.Version) + '</dd>' : '') + '</dl>' : '<div class="muted mb">' + esc(t('Working...')) + '</div>') +
-    '<div class="btns">' + btn(t('Refresh'), 'fleetLoad', { ic: 'refresh' }) + '</div></div>';
+    '<div class="btns">' + btn(t('Refresh'), 'fleetLoad', { ic: 'refresh' }) +
+      (ag && ag.Task && ag.Task !== 'Not installed' ? (ag.Running ? btn(t('Stop service'), 'agentStop', { ic: 'x' }) : btn(t('Start service'), 'agentStart', { ic: 'power' })) : '') + '</div></div>';
 }
 PAGES.remote = {
   render: function () {
@@ -4466,6 +4481,8 @@ A.agentOn = function () {
     if (v) { job('agent.enable', { allow: v.allow.trim(), group: v.group.trim(), workgroup: !!v.wg }, t('Prepare this PC'), { keepOpen: true }).then(A.fleetLoad); }
   });
 };
+A.agentStop = function () { job('agent.stop', {}, t('Stop service'), { keepOpen: true }).then(A.fleetLoad); };
+A.agentStart = function () { job('agent.start', {}, t('Start service'), { keepOpen: true }).then(A.fleetLoad); };
 A.agentOff = function () {
   formBox({ title: t('Turn off'), ok: t('Turn off'), danger: true, body: '<p>' + esc(t('Removes the startup task, the discovery firewall rule and the agent folder.')) + '</p><label class="row mt" style="cursor:pointer"><input type="checkbox" class="chk" name="dr"><span>' + esc(t('Also turn WinRM off')) + '</span></label>', check: function () { return ''; } }).then(function (v) {
     if (v) { job('agent.disable', { remoting: !!v.dr }, t('Turn off'), { keepOpen: true }).then(A.fleetLoad); }

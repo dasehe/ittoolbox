@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.26.1
+    ITToolBox v4.27.0
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -62,6 +62,16 @@
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
 
+    CHANGELOG v4.27.0:
+      FIX   Closing the console window with the X button left background processes running. A
+            console-close handler now stops what ITToolBox started in the background: the HTTP
+            file server (unless "Keep running on exit" is ON), Ollama if ITToolBox started it,
+            and Web UI worker processes. A server orphaned by a window closed before this fix is
+            stopped at the next start (it records its owner PID).
+      NEW   Agent: the agent is the persistent service (startup task, SYSTEM) and survives closing
+            the window by design. Agent menu (console [7] in Remote Box, and the start screen):
+            [4]/[S] Stop the service now (stays installed), [5]/[T] Start it, and Uninstall (task,
+            firewall rule, agent folder, optional WinRM). Web: Stop / Start service buttons.
     CHANGELOG v4.26.1:
       FIX   Start mode "Agent": [O] Turn agent mode off came back ON (the screen re-enabled the
             agent when it redrew) and never offered to turn WinRM off. Now it asks "Also turn
@@ -637,7 +647,7 @@ try {
 try { $Host.UI.RawUI.BackgroundColor = "Black" } catch {}
 Clear-Host
 
-$SCRIPT_VERSION    = "4.26.1"
+$SCRIPT_VERSION    = "4.27.0"
 $script:CliArgs    = @($args)                # command line (-UI -Port N -Lan -NoBrowser -UISelfTest), read by Module 16
 $ScriptPath        = $PSCommandPath          # Path to this script (for self-modification)
 $script:AppsConfig = @()                     # App database (in memory)
@@ -3769,6 +3779,31 @@ function Disable-ItbAgent {
     return @($log)
 }
 
+# Stops the agent service (the startup task and the -Agent process) WITHOUT uninstalling anything: it
+# starts again at the next boot or with Start-ItbAgentService. Uninstall = Disable-ItbAgent.
+function Stop-ItbAgentService {
+    if (-not (Test-FleetAdmin)) { throw 'Run ITToolBox as Administrator.' }
+    $log = New-Object System.Collections.ArrayList
+    Invoke-FleetStep 'Stop the agent service (startup task)' {
+        Stop-ScheduledTask -TaskName $script:ItbAgentTask -TaskPath $script:ItbAgentPath -ErrorAction Stop
+    } $log
+    Invoke-FleetStep 'Stop any leftover agent process' {
+        $f = [IO.Path]::GetFullPath((Join-Path (Get-ItbAgentDir) 'ITToolBox.ps1'))
+        foreach ($p in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match '-Agent\b' -and $_.CommandLine -like "*$f*" -and [int]$_.ProcessId -ne $PID })) { & taskkill.exe /PID $p.ProcessId /T /F 2>&1 | Out-Null }
+    } $log
+    Write-ItbHistory -Action 'Agent stop' -Result 'OK'
+    return @($log)
+}
+function Start-ItbAgentService {
+    if (-not (Test-FleetAdmin)) { throw 'Run ITToolBox as Administrator.' }
+    $log = New-Object System.Collections.ArrayList
+    Invoke-FleetStep 'Start the agent service (startup task)' {
+        Start-ScheduledTask -TaskName $script:ItbAgentTask -TaskPath $script:ItbAgentPath -ErrorAction Stop
+    } $log
+    Write-ItbHistory -Action 'Agent start' -Result 'OK'
+    return @($log)
+}
+
 # State of agent mode on this PC (read only).
 function Get-ItbAgentStatus {
     $cfg = Get-ItbAgentConfig
@@ -4371,9 +4406,11 @@ function Show-FleetAgentMenu {
         Write-Host (" Answers discovery now: {0}    Scope: {1}    Group: '{2}'" -f (& $f $s.Listening), $s.AllowFrom, $s.Group) -ForegroundColor Gray
         Write-Host ""
         Write-Host "   [1] Prepare this PC to receive orders  (WinRM + firewall + startup task)" -ForegroundColor Green
-        Write-Host "   [2] Turn agent mode off" -ForegroundColor Red
+        Write-Host "   [2] Uninstall agent mode  (task + firewall + folder; optional WinRM)" -ForegroundColor Red
         Write-Host "   [3] Refresh" -ForegroundColor Cyan
-        Show-PageFooter "[1-3] Choose`n[B] Back"
+        Write-Host "   [4] Stop the service now  (stays installed; starts again at boot)" -ForegroundColor Yellow
+        Write-Host "   [5] Start the service" -ForegroundColor Green
+        Show-PageFooter "[1-5] Choose`n[B] Back"
         switch ((Read-Host).Trim().ToUpper()) {
             '1' {
                 if (-not $s.Admin) { Show-Message "Run ITToolBox as Administrator." "Error"; Wait-KeyPress; break }
@@ -4391,6 +4428,8 @@ function Show-FleetAgentMenu {
                     Wait-KeyPress
                 }
             }
+            '4' { try { [void](Stop-ItbAgentService); Show-Message "Agent service stopped." "Success" } catch { Show-Message $_.Exception.Message "Error" }; Wait-KeyPress }
+            '5' { try { [void](Start-ItbAgentService); Start-Sleep -Seconds 2 } catch { Show-Message $_.Exception.Message "Error" }; Wait-KeyPress }
             'B' { return }
             '' { }
         }
@@ -4401,11 +4440,12 @@ function Show-FleetAgentMenu {
 # status. Returns 'menu' (continue to the main menu) or 'quit' (leave; the agent keeps running as a startup task).
 function Show-ItbAgentMode {
     $res = 'quit'
+    $held = $false   # the user stopped the service on purpose: do not start it again in this screen
     do {
         Show-Header
         Show-PageTitle "AGENT MODE"
         $s = Get-ItbAgentStatus
-        if (-not ($s.Running -and $s.WinRM -and $s.Firewall -and $s.Script)) {
+        if (-not $held -and -not ($s.Running -and $s.WinRM -and $s.Firewall -and $s.Script)) {
             if (-not $s.Admin) { Show-Message "Run ITToolBox as Administrator to enable agent mode." "Error" }
             else {
                 Write-Host " Preparing this PC to receive orders..." -ForegroundColor Cyan
@@ -4425,16 +4465,21 @@ function Show-ItbAgentMode {
         Write-Host (" Allowed from  : {0}    Group: '{1}'" -f $s.AllowFrom, $s.Group) -ForegroundColor Gray
         Write-Host ""
         if ($s.Running -and $s.WinRM) { Write-Host " READY: this PC can be found and controlled from the orchestrator (Remote Box > Discover)." -ForegroundColor Green }
+        elseif ($held) { Write-Host " STOPPED: the service is installed but not running (it starts again at boot)." -ForegroundColor Yellow }
         else { Write-Host " NOT READY: see the status above." -ForegroundColor Red }
         Write-Host ""
         Write-Host "   [R] Refresh" -ForegroundColor Cyan
-        Write-Host "   [O] Turn agent mode off" -ForegroundColor Red
+        Write-Host "   [S] Stop the service now  (stays installed)" -ForegroundColor Yellow
+        Write-Host "   [T] Start the service" -ForegroundColor Green
+        Write-Host "   [O] Uninstall agent mode  (task, firewall rule, folder; optional WinRM)" -ForegroundColor Red
         Write-Host "   [M] Continue to the main menu" -ForegroundColor White
-        Write-Host "   [Q] Quit  (the agent keeps running in the background)" -ForegroundColor White
+        Write-Host "   [Q] Quit  (the agent is persistent: it keeps running; reopen this screen to stop or uninstall it)" -ForegroundColor White
         switch ((Read-Host " Option [Q]").Trim().ToUpper()) {
             'R' { }
+            'S' { try { [void](Stop-ItbAgentService); $held = $true } catch { Show-Message $_.Exception.Message "Error" }; Wait-KeyPress }
+            'T' { try { [void](Start-ItbAgentService); $held = $false; Start-Sleep -Seconds 2 } catch { Show-Message $_.Exception.Message "Error" }; Wait-KeyPress }
             'O' {
-                if ((Read-Host " Type YES to turn agent mode off").Trim().ToUpper() -eq 'YES') {
+                if ((Read-Host " Type YES to uninstall agent mode").Trim().ToUpper() -eq 'YES') {
                     $dr = ((Read-Host " Also turn WinRM off? (Y/N)").Trim().ToUpper() -in @('Y', 'S'))
                     $off = $false
                     try { [void](Disable-ItbAgent -DisableRemoting:$dr); $off = $true } catch { Show-Message $_.Exception.Message "Error" }
@@ -15169,8 +15214,15 @@ Known PCs: {0}   |   answering now: {1} ||| PCs conocidos: {0}   |   responden a
 THIS PC: AGENT MODE (receive orders) ||| ESTE PC: MODO AGENTE (recibir ordenes)
 [1] Prepare this PC to receive orders  (WinRM + firewall + startup task) ||| [1] Preparar este PC para recibir ordenes  (WinRM + firewall + tarea de inicio)
 [2] Turn agent mode off ||| [2] Desactivar el modo agente
+[2] Uninstall agent mode  (task + firewall + folder; optional WinRM) ||| [2] Desinstalar el modo agente  (tarea + firewall + carpeta; WinRM opcional)
+[4] Stop the service now  (stays installed; starts again at boot) ||| [4] Parar el servicio ahora  (sigue instalado; arranca de nuevo al iniciar)
+[5] Start the service ||| [5] Iniciar el servicio
+[S] Stop the service now  (stays installed) ||| [S] Parar el servicio ahora  (sigue instalado)
+[T] Start the service ||| [T] Iniciar el servicio
 This PC is ready to receive orders (agent mode ON). Discover it from the orchestrator with [1]. ||| Este PC esta listo para recibir ordenes (modo agente ACTIVO). Descubrelo desde el orquestador con [1].
 Agent mode OFF. ||| Modo agente DESACTIVADO.
+Stop service ||| Detener servicio
+Start service ||| Iniciar servicio
 No PC answered. Is agent mode ON there? (they must be on the same LAN or in the subnets you typed) ||| Ningun PC respondio. Esta activado el modo agente alli? (deben estar en la misma LAN o en las subredes indicadas)
 {0} PC(s) found and saved to the list. ||| {0} PC(s) encontrados y guardados en la lista.
 No known PCs yet. Use [1] Discover (or type names now). ||| Aun no hay PCs conocidos. Usa [1] Descubrir (o escribe nombres ahora).
@@ -15801,10 +15853,10 @@ function AI-StartOllama($p) {
     try {
         if (Test-Path -LiteralPath $appExe -PathType Leaf) {
             AI-Say "Starting Ollama ($appExe)..." 'Cyan'
-            Start-Process -FilePath $appExe | Out-Null
+            $op = Start-Process -FilePath $appExe -PassThru; if ($op) { Register-ItbChild -ProcId $op.Id }
         } else {
             AI-Say "Starting Ollama ($exe serve)$(if ($md) { " with models in $md" })..." 'Cyan'
-            Start-Process -FilePath $exe -ArgumentList 'serve' -WindowStyle Hidden | Out-Null
+            $op = Start-Process -FilePath $exe -ArgumentList 'serve' -WindowStyle Hidden -PassThru; if ($op) { Register-ItbChild -ProcId $op.Id }
         }
     } catch { AI-Say "Could not start it: $($_.Exception.Message)" 'Red'; return $false }
     for ($i = 0; $i -lt 40; $i++) {
@@ -18959,6 +19011,58 @@ function Show-StartupSyncSettings {
 # ============================================================================
 
 # ---- Services: settings and state files ------------------------------------
+# ---- Close-window cleanup (v4.27.0) ------------------------------------------------------------
+# Closing the console window with the X button skips every normal exit path, so hidden children
+# (HTTP server, Ollama started by ITToolBox, Web UI workers) used to be left running. A console
+# control handler (CTRL_CLOSE / LOGOFF / SHUTDOWN) kills the registered children (taskkill /T).
+# Only children that are NOT persistent are registered: the HTTP server with "keep running on exit"
+# and the agent startup task (a scheduled task, never a child of this window) are left alone.
+function Initialize-ItbExitGuard {
+    if ($script:ItbExitGuard) { return }
+    $script:ItbExitGuard = $true
+    if ([Environment]::OSVersion.Platform -ne 'Win32NT') { return }
+    try {
+        if (-not ('ItbExitGuard' -as [type])) {
+            Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+public static class ItbExitGuard {
+    public delegate bool Handler(int ctrlType);
+    [DllImport("kernel32.dll")] static extern bool SetConsoleCtrlHandler(Handler h, bool add);
+    static Handler _h;
+    static readonly List<int> _pids = new List<int>();
+    public static void Install() { if (_h == null) { _h = new Handler(OnCtrl); SetConsoleCtrlHandler(_h, true); } }
+    public static void Add(int pid) { lock (_pids) { if (!_pids.Contains(pid)) _pids.Add(pid); } }
+    public static void Remove(int pid) { lock (_pids) { _pids.Remove(pid); } }
+    public static int Count() { lock (_pids) { return _pids.Count; } }
+    public static void KillAll() {
+        int[] a; lock (_pids) { a = _pids.ToArray(); }
+        List<Process> ps = new List<Process>();
+        foreach (int pid in a) {
+            try { ProcessStartInfo psi = new ProcessStartInfo("taskkill.exe", "/PID " + pid + " /T /F"); psi.CreateNoWindow = true; psi.UseShellExecute = false; ps.Add(Process.Start(psi)); } catch { }
+        }
+        foreach (Process p in ps) { try { p.WaitForExit(3000); } catch { } }
+    }
+    static bool OnCtrl(int t) { if (t == 2 || t == 5 || t == 6) KillAll(); return false; }
+}
+'@
+        }
+        [ItbExitGuard]::Install()
+        try { [void](Register-EngineEvent -SourceIdentifier PowerShell.Exiting -Action { try { [ItbExitGuard]::KillAll() } catch { } }) } catch { }
+    } catch { }
+}
+function Register-ItbChild { param([int]$ProcId) if ($ProcId -le 0) { return }; Initialize-ItbExitGuard; try { [ItbExitGuard]::Add($ProcId) } catch { } }
+function Unregister-ItbChild { param([int]$ProcId) try { if ('ItbExitGuard' -as [type]) { [ItbExitGuard]::Remove($ProcId) } } catch { } }
+# The HTTP server dies with the window unless "keep running on exit" is on.
+function Sync-HttpSrvGuard {
+    param([bool]$KeepAlive)
+    $s = $script:HttpSrv
+    if (-not $s -or -not $s.Proc) { return }
+    if ($KeepAlive) { Unregister-ItbChild -ProcId $s.Proc.Id } else { Register-ItbChild -ProcId $s.Proc.Id }
+}
+
 function Get-SvcDir {
     $d = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'ITToolBox\services'
     if (-not (Test-Path -LiteralPath $d)) { try { New-Item -ItemType Directory -Path $d -Force | Out-Null } catch { } }
@@ -18984,13 +19088,14 @@ function Save-SvcConfig {
     try {
         $o = [ordered]@{ Dir = [string]$C.Dir; Port = [int]$C.Port; Lan = [bool]$C.Lan; AutoStart = [bool]$C.AutoStart; KeepAlive = [bool]$C.KeepAlive }
         [System.IO.File]::WriteAllText((Join-Path (Get-SvcDir) 'config.json'), (ConvertTo-Json -InputObject $o), (New-Object System.Text.UTF8Encoding($false)))
+        Sync-HttpSrvGuard -KeepAlive ([bool]$C.KeepAlive)
     } catch { Write-Host " Could not save the services settings: $($_.Exception.Message)" -ForegroundColor Yellow }
 }
 
 function Save-HttpStateFile {
     param($S)
     try {
-        $o = [ordered]@{ Pid = [int]$S.Proc.Id; Port = [int]$S.Port; Dir = [string]$S.Dir; Lan = [bool]$S.Lan; Started = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') }
+        $o = [ordered]@{ Pid = [int]$S.Proc.Id; Port = [int]$S.Port; Dir = [string]$S.Dir; Lan = [bool]$S.Lan; Owner = [int]$PID; Started = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') }
         [System.IO.File]::WriteAllText((Join-Path (Get-SvcDir) 'http-state.json'), (ConvertTo-Json -InputObject $o), (New-Object System.Text.UTF8Encoding($false)))
     } catch { }
 }
@@ -19017,7 +19122,7 @@ function Get-HttpSrvState {
         $port = [int]$j.Port
         $script:HttpSrv = @{
             Proc = $p; Port = $port; Dir = [string]$j.Dir; Lan = ([string]$j.Lan -eq 'True'); Base = "http://127.0.0.1:$port/"
-            LanBase = "http://$($env:COMPUTERNAME):$port/"; PrevDefault = $null; Adopted = $true
+            LanBase = "http://$($env:COMPUTERNAME):$port/"; PrevDefault = $null; Adopted = $true; Owner = $(try { [int]$j.Owner } catch { 0 })
         }
         return $script:HttpSrv
     } catch { Remove-HttpStateFile; return $null }
@@ -19134,6 +19239,7 @@ function Start-HttpSrvCore {
         Save-HttpStateFile $script:HttpSrv
         $c = Get-SvcConfig; $c.Dir = $Dir; $c.Port = $Port; $c.Lan = $Lan; Save-SvcConfig $c
     }
+    try { Sync-HttpSrvGuard -KeepAlive ([bool](Get-SvcConfig).KeepAlive) } catch { }
     return $true
 }
 
@@ -19192,6 +19298,7 @@ function Stop-HttpSrv {
     if (-not $s) { return }
     if ($s.Proc -and -not $s.Proc.HasExited) { & taskkill.exe /PID $s.Proc.Id /T /F 2>&1 | Out-Null }
     if ($s.Lan) { UI-FirewallClose -Port ([int]$s.Port) -Name 'ITToolBox HTTP server' }
+    Unregister-ItbChild -ProcId $s.Proc.Id
     $script:HttpSrv = $null
     Remove-HttpStateFile
     if ($Quiet) { return }
@@ -19251,7 +19358,13 @@ function Invoke-ServicesStartup {
     try {
         $c = Get-SvcConfig
         $s = Get-HttpSrvState
-        if ($s) { Write-Host " HTTP server already running in the background (port $($s.Port))." -ForegroundColor Green; return }
+        if ($s) {
+            # left by a window that was closed: not persistent and its owner is gone -> orphan, stop it
+            $orphan = $false
+            if (-not $c.KeepAlive -and $s.Adopted) { try { $orphan = (-not $s.Owner) -or (-not (Get-Process -Id ([int]$s.Owner) -ErrorAction SilentlyContinue)) } catch { $orphan = $true } }
+            if ($orphan) { Stop-HttpSrv -Quiet; Write-Host " HTTP server left by a closed window: stopped." -ForegroundColor DarkYellow; $s = $null }
+            else { Sync-HttpSrvGuard -KeepAlive ([bool]$c.KeepAlive); Write-Host " HTTP server already running in the background (port $($s.Port))." -ForegroundColor Green; return }
+        }
         if (-not $c.AutoStart -or -not $c.Dir -or -not (Test-Path -LiteralPath $c.Dir -PathType Container)) { return }
         if (Get-NetTCPConnection -LocalPort $c.Port -State Listen -ErrorAction SilentlyContinue) { Write-Host " HTTP server auto-start skipped: port $($c.Port) is in use." -ForegroundColor DarkYellow; return }
         if (Start-HttpSrvCore -Dir $c.Dir -Port $c.Port -Lan $c.Lan) { Write-Host " HTTP server started in the background (port $($c.Port))." -ForegroundColor Green }
@@ -20974,6 +21087,18 @@ function UI-BuildOps {
         $log = @(Disable-ItbAgent -DisableRemoting:([bool]$a.remoting))
         UI-Result @{ ok = (@($log | Where-Object { -not $_.Ok }).Count -eq 0); steps = @($log | ForEach-Object { [ordered]@{ Step = "$($_.Step)"; Ok = [bool]$_.Ok; Detail = "$($_.Detail)" } }) }
     }
+    UI-Op 'agent.stop' $true $true 'Agent service stop' {
+        param($a)
+        Show-PageTitle 'STOP THE AGENT SERVICE'
+        $log = @(Stop-ItbAgentService)
+        UI-Result @{ ok = (@($log | Where-Object { -not $_.Ok }).Count -eq 0); steps = @($log | ForEach-Object { [ordered]@{ Step = "$($_.Step)"; Ok = [bool]$_.Ok; Detail = "$($_.Detail)" } }) }
+    }
+    UI-Op 'agent.start' $true $true 'Agent service start' {
+        param($a)
+        Show-PageTitle 'START THE AGENT SERVICE'
+        $log = @(Start-ItbAgentService)
+        UI-Result @{ ok = (@($log | Where-Object { -not $_.Ok }).Count -eq 0); steps = @($log | ForEach-Object { [ordered]@{ Step = "$($_.Step)"; Ok = [bool]$_.Ok; Detail = "$($_.Detail)" } }) }
+    }
     UI-Op 'remote.deploy' $true $false 'Remote deployment' {
         param($a)
         Assert-ItbOrchestrator
@@ -21747,6 +21872,7 @@ function UI-SpawnWorker {
         try { $p = Start-Process -FilePath $exe -ArgumentList "-WindowStyle Hidden $argText" -WindowStyle Hidden -PassThru -ErrorAction Stop }
         catch { $p = Start-Process -FilePath $exe -ArgumentList $argText -PassThru -ErrorAction Stop -RedirectStandardOutput (Join-Path (UI-TempDir) "itb_w_$($Job.Id).out") -RedirectStandardError (Join-Path (UI-TempDir) "itb_w_$($Job.Id).err") }
         $r = $script:UI_Sync.Running[$Job.Id]; if ($r) { $r.Worker = $true; $r.Proc = $p }
+        if ($p) { Register-ItbChild -ProcId $p.Id }
         UI-JobAdd $Job ' Starting a separate process for this task...' 'DarkGray'
         return $true
     } catch {
@@ -21791,6 +21917,7 @@ function UI-Housekeep {
         if (-not $j.Final) {
             $dead = $true; try { $dead = $r.Proc.HasExited } catch { }
             if ($dead) {
+                try { Unregister-ItbChild -ProcId $r.Proc.Id } catch { }
                 if (-not $r.DeadAt) { $r.DeadAt = [datetime]::UtcNow }
                 elseif (([datetime]::UtcNow - $r.DeadAt).TotalSeconds -gt 3) { $j.Final = @{ state = $(if ($j.Cancel) { 'cancelled' } else { 'error' }); error = $(if ($j.Cancel) { $script:UI_CancelText } else { 'The task process ended unexpectedly.' }) } }
             } elseif ($j.Cancel) {
@@ -24378,7 +24505,8 @@ function agentCard(ag) {
   return '<div class="card mt"><h3>' + ico('power') + esc(t('This PC: agent mode')) + ' ' + (ag && ag.Running ? '<span class="badge ok">ON</span>' : '<span class="badge">OFF</span>') + '</h3><div class="sub">' + esc(t('Prepare this PC so another ITToolBox can find it and send it orders. Needs Administrator.')) + '</div>' +
     (ag ? '<dl class="kv mb"><dt>' + esc(t('Startup task')) + '</dt><dd>' + esc(ag.Task) + '</dd><dt>WinRM</dt><dd>' + fleetYn(ag.WinRM) + '</dd><dt>' + esc(t('Firewall (discovery)')) + '</dt><dd>' + fleetYn(ag.Firewall) + '</dd><dt>' + esc(t('Answers discovery')) + '</dt><dd>' + fleetYn(ag.Listening) + '</dd><dt>' + esc(t('Allowed from')) + '</dt><dd class="mono small">' + esc(ag.AllowFrom) + '</dd>' +
       (ag.Group ? '<dt>' + esc(t('Group')) + '</dt><dd>' + esc(ag.Group) + '</dd>' : '') + (ag.Version ? '<dt>' + esc(t('Script copy')) + '</dt><dd>v' + esc(ag.Version) + '</dd>' : '') + '</dl>' : '<div class="muted mb">' + esc(t('Working...')) + '</div>') +
-    '<div class="btns">' + btn(t('Refresh'), 'fleetLoad', { ic: 'refresh' }) + '</div></div>';
+    '<div class="btns">' + btn(t('Refresh'), 'fleetLoad', { ic: 'refresh' }) +
+      (ag && ag.Task && ag.Task !== 'Not installed' ? (ag.Running ? btn(t('Stop service'), 'agentStop', { ic: 'x' }) : btn(t('Start service'), 'agentStart', { ic: 'power' })) : '') + '</div></div>';
 }
 PAGES.remote = {
   render: function () {
@@ -24541,6 +24669,8 @@ A.agentOn = function () {
     if (v) { job('agent.enable', { allow: v.allow.trim(), group: v.group.trim(), workgroup: !!v.wg }, t('Prepare this PC'), { keepOpen: true }).then(A.fleetLoad); }
   });
 };
+A.agentStop = function () { job('agent.stop', {}, t('Stop service'), { keepOpen: true }).then(A.fleetLoad); };
+A.agentStart = function () { job('agent.start', {}, t('Start service'), { keepOpen: true }).then(A.fleetLoad); };
 A.agentOff = function () {
   formBox({ title: t('Turn off'), ok: t('Turn off'), danger: true, body: '<p>' + esc(t('Removes the startup task, the discovery firewall rule and the agent folder.')) + '</p><label class="row mt" style="cursor:pointer"><input type="checkbox" class="chk" name="dr"><span>' + esc(t('Also turn WinRM off')) + '</span></label>', check: function () { return ''; } }).then(function (v) {
     if (v) { job('agent.disable', { remoting: !!v.dr }, t('Turn off'), { keepOpen: true }).then(A.fleetLoad); }

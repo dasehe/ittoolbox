@@ -11,6 +11,58 @@
 # ============================================================================
 
 # ---- Services: settings and state files ------------------------------------
+# ---- Close-window cleanup (v4.27.0) ------------------------------------------------------------
+# Closing the console window with the X button skips every normal exit path, so hidden children
+# (HTTP server, Ollama started by ITToolBox, Web UI workers) used to be left running. A console
+# control handler (CTRL_CLOSE / LOGOFF / SHUTDOWN) kills the registered children (taskkill /T).
+# Only children that are NOT persistent are registered: the HTTP server with "keep running on exit"
+# and the agent startup task (a scheduled task, never a child of this window) are left alone.
+function Initialize-ItbExitGuard {
+    if ($script:ItbExitGuard) { return }
+    $script:ItbExitGuard = $true
+    if ([Environment]::OSVersion.Platform -ne 'Win32NT') { return }
+    try {
+        if (-not ('ItbExitGuard' -as [type])) {
+            Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+public static class ItbExitGuard {
+    public delegate bool Handler(int ctrlType);
+    [DllImport("kernel32.dll")] static extern bool SetConsoleCtrlHandler(Handler h, bool add);
+    static Handler _h;
+    static readonly List<int> _pids = new List<int>();
+    public static void Install() { if (_h == null) { _h = new Handler(OnCtrl); SetConsoleCtrlHandler(_h, true); } }
+    public static void Add(int pid) { lock (_pids) { if (!_pids.Contains(pid)) _pids.Add(pid); } }
+    public static void Remove(int pid) { lock (_pids) { _pids.Remove(pid); } }
+    public static int Count() { lock (_pids) { return _pids.Count; } }
+    public static void KillAll() {
+        int[] a; lock (_pids) { a = _pids.ToArray(); }
+        List<Process> ps = new List<Process>();
+        foreach (int pid in a) {
+            try { ProcessStartInfo psi = new ProcessStartInfo("taskkill.exe", "/PID " + pid + " /T /F"); psi.CreateNoWindow = true; psi.UseShellExecute = false; ps.Add(Process.Start(psi)); } catch { }
+        }
+        foreach (Process p in ps) { try { p.WaitForExit(3000); } catch { } }
+    }
+    static bool OnCtrl(int t) { if (t == 2 || t == 5 || t == 6) KillAll(); return false; }
+}
+'@
+        }
+        [ItbExitGuard]::Install()
+        try { [void](Register-EngineEvent -SourceIdentifier PowerShell.Exiting -Action { try { [ItbExitGuard]::KillAll() } catch { } }) } catch { }
+    } catch { }
+}
+function Register-ItbChild { param([int]$ProcId) if ($ProcId -le 0) { return }; Initialize-ItbExitGuard; try { [ItbExitGuard]::Add($ProcId) } catch { } }
+function Unregister-ItbChild { param([int]$ProcId) try { if ('ItbExitGuard' -as [type]) { [ItbExitGuard]::Remove($ProcId) } } catch { } }
+# The HTTP server dies with the window unless "keep running on exit" is on.
+function Sync-HttpSrvGuard {
+    param([bool]$KeepAlive)
+    $s = $script:HttpSrv
+    if (-not $s -or -not $s.Proc) { return }
+    if ($KeepAlive) { Unregister-ItbChild -ProcId $s.Proc.Id } else { Register-ItbChild -ProcId $s.Proc.Id }
+}
+
 function Get-SvcDir {
     $d = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'ITToolBox\services'
     if (-not (Test-Path -LiteralPath $d)) { try { New-Item -ItemType Directory -Path $d -Force | Out-Null } catch { } }
@@ -36,13 +88,14 @@ function Save-SvcConfig {
     try {
         $o = [ordered]@{ Dir = [string]$C.Dir; Port = [int]$C.Port; Lan = [bool]$C.Lan; AutoStart = [bool]$C.AutoStart; KeepAlive = [bool]$C.KeepAlive }
         [System.IO.File]::WriteAllText((Join-Path (Get-SvcDir) 'config.json'), (ConvertTo-Json -InputObject $o), (New-Object System.Text.UTF8Encoding($false)))
+        Sync-HttpSrvGuard -KeepAlive ([bool]$C.KeepAlive)
     } catch { Write-Host " Could not save the services settings: $($_.Exception.Message)" -ForegroundColor Yellow }
 }
 
 function Save-HttpStateFile {
     param($S)
     try {
-        $o = [ordered]@{ Pid = [int]$S.Proc.Id; Port = [int]$S.Port; Dir = [string]$S.Dir; Lan = [bool]$S.Lan; Started = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') }
+        $o = [ordered]@{ Pid = [int]$S.Proc.Id; Port = [int]$S.Port; Dir = [string]$S.Dir; Lan = [bool]$S.Lan; Owner = [int]$PID; Started = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') }
         [System.IO.File]::WriteAllText((Join-Path (Get-SvcDir) 'http-state.json'), (ConvertTo-Json -InputObject $o), (New-Object System.Text.UTF8Encoding($false)))
     } catch { }
 }
@@ -69,7 +122,7 @@ function Get-HttpSrvState {
         $port = [int]$j.Port
         $script:HttpSrv = @{
             Proc = $p; Port = $port; Dir = [string]$j.Dir; Lan = ([string]$j.Lan -eq 'True'); Base = "http://127.0.0.1:$port/"
-            LanBase = "http://$($env:COMPUTERNAME):$port/"; PrevDefault = $null; Adopted = $true
+            LanBase = "http://$($env:COMPUTERNAME):$port/"; PrevDefault = $null; Adopted = $true; Owner = $(try { [int]$j.Owner } catch { 0 })
         }
         return $script:HttpSrv
     } catch { Remove-HttpStateFile; return $null }
@@ -186,6 +239,7 @@ function Start-HttpSrvCore {
         Save-HttpStateFile $script:HttpSrv
         $c = Get-SvcConfig; $c.Dir = $Dir; $c.Port = $Port; $c.Lan = $Lan; Save-SvcConfig $c
     }
+    try { Sync-HttpSrvGuard -KeepAlive ([bool](Get-SvcConfig).KeepAlive) } catch { }
     return $true
 }
 
@@ -244,6 +298,7 @@ function Stop-HttpSrv {
     if (-not $s) { return }
     if ($s.Proc -and -not $s.Proc.HasExited) { & taskkill.exe /PID $s.Proc.Id /T /F 2>&1 | Out-Null }
     if ($s.Lan) { UI-FirewallClose -Port ([int]$s.Port) -Name 'ITToolBox HTTP server' }
+    Unregister-ItbChild -ProcId $s.Proc.Id
     $script:HttpSrv = $null
     Remove-HttpStateFile
     if ($Quiet) { return }
@@ -303,7 +358,13 @@ function Invoke-ServicesStartup {
     try {
         $c = Get-SvcConfig
         $s = Get-HttpSrvState
-        if ($s) { Write-Host " HTTP server already running in the background (port $($s.Port))." -ForegroundColor Green; return }
+        if ($s) {
+            # left by a window that was closed: not persistent and its owner is gone -> orphan, stop it
+            $orphan = $false
+            if (-not $c.KeepAlive -and $s.Adopted) { try { $orphan = (-not $s.Owner) -or (-not (Get-Process -Id ([int]$s.Owner) -ErrorAction SilentlyContinue)) } catch { $orphan = $true } }
+            if ($orphan) { Stop-HttpSrv -Quiet; Write-Host " HTTP server left by a closed window: stopped." -ForegroundColor DarkYellow; $s = $null }
+            else { Sync-HttpSrvGuard -KeepAlive ([bool]$c.KeepAlive); Write-Host " HTTP server already running in the background (port $($s.Port))." -ForegroundColor Green; return }
+        }
         if (-not $c.AutoStart -or -not $c.Dir -or -not (Test-Path -LiteralPath $c.Dir -PathType Container)) { return }
         if (Get-NetTCPConnection -LocalPort $c.Port -State Listen -ErrorAction SilentlyContinue) { Write-Host " HTTP server auto-start skipped: port $($c.Port) is in use." -ForegroundColor DarkYellow; return }
         if (Start-HttpSrvCore -Dir $c.Dir -Port $c.Port -Lan $c.Lan) { Write-Host " HTTP server started in the background (port $($c.Port))." -ForegroundColor Green }

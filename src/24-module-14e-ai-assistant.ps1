@@ -2336,8 +2336,15 @@ Known PCs: {0}   |   answering now: {1} ||| PCs conocidos: {0}   |   responden a
 THIS PC: AGENT MODE (receive orders) ||| ESTE PC: MODO AGENTE (recibir ordenes)
 [1] Prepare this PC to receive orders  (WinRM + firewall + startup task) ||| [1] Preparar este PC para recibir ordenes  (WinRM + firewall + tarea de inicio)
 [2] Turn agent mode off ||| [2] Desactivar el modo agente
+[2] Uninstall agent mode  (task + firewall + folder; optional WinRM) ||| [2] Desinstalar el modo agente  (tarea + firewall + carpeta; WinRM opcional)
+[4] Stop the service now  (stays installed; starts again at boot) ||| [4] Parar el servicio ahora  (sigue instalado; arranca de nuevo al iniciar)
+[5] Start the service ||| [5] Iniciar el servicio
+[S] Stop the service now  (stays installed) ||| [S] Parar el servicio ahora  (sigue instalado)
+[T] Start the service ||| [T] Iniciar el servicio
 This PC is ready to receive orders (agent mode ON). Discover it from the orchestrator with [1]. ||| Este PC esta listo para recibir ordenes (modo agente ACTIVO). Descubrelo desde el orquestador con [1].
 Agent mode OFF. ||| Modo agente DESACTIVADO.
+Stop service ||| Detener servicio
+Start service ||| Iniciar servicio
 No PC answered. Is agent mode ON there? (they must be on the same LAN or in the subnets you typed) ||| Ningun PC respondio. Esta activado el modo agente alli? (deben estar en la misma LAN o en las subredes indicadas)
 {0} PC(s) found and saved to the list. ||| {0} PC(s) encontrados y guardados en la lista.
 No known PCs yet. Use [1] Discover (or type names now). ||| Aun no hay PCs conocidos. Usa [1] Descubrir (o escribe nombres ahora).
@@ -2968,10 +2975,10 @@ function AI-StartOllama($p) {
     try {
         if (Test-Path -LiteralPath $appExe -PathType Leaf) {
             AI-Say "Starting Ollama ($appExe)..." 'Cyan'
-            Start-Process -FilePath $appExe | Out-Null
+            $op = Start-Process -FilePath $appExe -PassThru; if ($op) { Register-ItbChild -ProcId $op.Id }
         } else {
             AI-Say "Starting Ollama ($exe serve)$(if ($md) { " with models in $md" })..." 'Cyan'
-            Start-Process -FilePath $exe -ArgumentList 'serve' -WindowStyle Hidden | Out-Null
+            $op = Start-Process -FilePath $exe -ArgumentList 'serve' -WindowStyle Hidden -PassThru; if ($op) { Register-ItbChild -ProcId $op.Id }
         }
     } catch { AI-Say "Could not start it: $($_.Exception.Message)" 'Red'; return $false }
     for ($i = 0; $i -lt 40; $i++) {

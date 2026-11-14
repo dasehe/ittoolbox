@@ -344,6 +344,28 @@ Check 'agent start screen: [O] turns agent mode off and does not switch it on ag
     $r -eq 'menu' -and $script:en -eq 1 -and $script:on -eq $false -and ($script:dis -join ',') -eq 'rm=True'
 }
 
+Check 'agent start screen: [S] stops the service without restarting it, [T] starts it' {
+    $script:on = $true; $script:stp = 0; $script:sta = 0; $script:en = 0; $script:dis = 0; $script:ans = New-Object System.Collections.Queue; foreach ($q in 'S', 'R', 'T', 'Q') { $script:ans.Enqueue($q) }
+    function Show-Header { }; function Show-PageTitle { param($t) }; function Show-Message { param($m, $k) }; function Wait-KeyPress { }; function Start-Sleep { param($Seconds) }
+    function Read-Host { param($Prompt) if ($script:ans.Count -gt 0) { return $script:ans.Dequeue() } else { return 'Q' } }
+    function Get-ItbAgentConfig { return [pscustomobject]@{ Group = ''; AllowFrom = 'LocalSubnet' } }
+    function Get-CimInstance { param($ClassName, $ErrorAction) return [pscustomobject]@{ PartOfDomain = $true } }
+    function Get-ItbAgentStatus { return [pscustomobject]@{ Task = 'Ready'; Running = $script:on; WinRM = $true; Firewall = $true; Script = $true; Listening = $script:on; Group = ''; AllowFrom = 'LocalSubnet'; Admin = $true; Version = '' } }
+    function Enable-ItbAgent { param($Group, $AllowFrom, [switch]$Workgroup) $script:en++ }
+    function Disable-ItbAgent { param([switch]$DisableRemoting) $script:dis++ }
+    function Stop-ItbAgentService { $script:on = $false; $script:stp++ }
+    function Start-ItbAgentService { $script:on = $true; $script:sta++ }
+    $r = Show-ItbAgentMode
+    $r -eq 'quit' -and $script:stp -eq 1 -and $script:sta -eq 1 -and $script:en -eq 0 -and $script:dis -eq 0 -and $script:on
+}
+
+Check 'close-window cleanup: HTTP server guard follows Keep-running, orphan owner, wiring' {
+    $okWire = $text.Contains('SetConsoleCtrlHandler') -and $text.Contains('Register-ItbChild -ProcId $op.Id') -and $text.Contains('Sync-HttpSrvGuard -KeepAlive ([bool]$C.KeepAlive)') -and $text.Contains('Owner = [int]$PID') -and $text.Contains("UI-Op 'agent.stop'") -and $text.Contains('A.agentStop')
+    $okLinux = $true
+    if (-not $isWin) { Initialize-ItbExitGuard; Register-ItbChild -ProcId 999999; Unregister-ItbChild -ProcId 999999; $okLinux = -not ('ItbExitGuard' -as [type]) }
+    $okWire -and $okLinux
+}
+
 Check 'remote box: send files (destination check, WinRM session mocked)' {
     $okD = (Test-FleetDestPath 'C:\Temp\ITB') -and (Test-FleetDestPath '\\srv\share\x') -and -not (Test-FleetDestPath 'Temp\x') -and -not (Test-FleetDestPath 'C:\a|b')
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ('itb_send_' + [Guid]::NewGuid().ToString('N') + '.txt'); [IO.File]::WriteAllText($tmp, 'hello')

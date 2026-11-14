@@ -231,6 +231,31 @@ function Disable-ItbAgent {
     return @($log)
 }
 
+# Stops the agent service (the startup task and the -Agent process) WITHOUT uninstalling anything: it
+# starts again at the next boot or with Start-ItbAgentService. Uninstall = Disable-ItbAgent.
+function Stop-ItbAgentService {
+    if (-not (Test-FleetAdmin)) { throw 'Run ITToolBox as Administrator.' }
+    $log = New-Object System.Collections.ArrayList
+    Invoke-FleetStep 'Stop the agent service (startup task)' {
+        Stop-ScheduledTask -TaskName $script:ItbAgentTask -TaskPath $script:ItbAgentPath -ErrorAction Stop
+    } $log
+    Invoke-FleetStep 'Stop any leftover agent process' {
+        $f = [IO.Path]::GetFullPath((Join-Path (Get-ItbAgentDir) 'ITToolBox.ps1'))
+        foreach ($p in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match '-Agent\b' -and $_.CommandLine -like "*$f*" -and [int]$_.ProcessId -ne $PID })) { & taskkill.exe /PID $p.ProcessId /T /F 2>&1 | Out-Null }
+    } $log
+    Write-ItbHistory -Action 'Agent stop' -Result 'OK'
+    return @($log)
+}
+function Start-ItbAgentService {
+    if (-not (Test-FleetAdmin)) { throw 'Run ITToolBox as Administrator.' }
+    $log = New-Object System.Collections.ArrayList
+    Invoke-FleetStep 'Start the agent service (startup task)' {
+        Start-ScheduledTask -TaskName $script:ItbAgentTask -TaskPath $script:ItbAgentPath -ErrorAction Stop
+    } $log
+    Write-ItbHistory -Action 'Agent start' -Result 'OK'
+    return @($log)
+}
+
 # State of agent mode on this PC (read only).
 function Get-ItbAgentStatus {
     $cfg = Get-ItbAgentConfig
@@ -833,9 +858,11 @@ function Show-FleetAgentMenu {
         Write-Host (" Answers discovery now: {0}    Scope: {1}    Group: '{2}'" -f (& $f $s.Listening), $s.AllowFrom, $s.Group) -ForegroundColor Gray
         Write-Host ""
         Write-Host "   [1] Prepare this PC to receive orders  (WinRM + firewall + startup task)" -ForegroundColor Green
-        Write-Host "   [2] Turn agent mode off" -ForegroundColor Red
+        Write-Host "   [2] Uninstall agent mode  (task + firewall + folder; optional WinRM)" -ForegroundColor Red
         Write-Host "   [3] Refresh" -ForegroundColor Cyan
-        Show-PageFooter "[1-3] Choose`n[B] Back"
+        Write-Host "   [4] Stop the service now  (stays installed; starts again at boot)" -ForegroundColor Yellow
+        Write-Host "   [5] Start the service" -ForegroundColor Green
+        Show-PageFooter "[1-5] Choose`n[B] Back"
         switch ((Read-Host).Trim().ToUpper()) {
             '1' {
                 if (-not $s.Admin) { Show-Message "Run ITToolBox as Administrator." "Error"; Wait-KeyPress; break }
@@ -853,6 +880,8 @@ function Show-FleetAgentMenu {
                     Wait-KeyPress
                 }
             }
+            '4' { try { [void](Stop-ItbAgentService); Show-Message "Agent service stopped." "Success" } catch { Show-Message $_.Exception.Message "Error" }; Wait-KeyPress }
+            '5' { try { [void](Start-ItbAgentService); Start-Sleep -Seconds 2 } catch { Show-Message $_.Exception.Message "Error" }; Wait-KeyPress }
             'B' { return }
             '' { }
         }
@@ -863,11 +892,12 @@ function Show-FleetAgentMenu {
 # status. Returns 'menu' (continue to the main menu) or 'quit' (leave; the agent keeps running as a startup task).
 function Show-ItbAgentMode {
     $res = 'quit'
+    $held = $false   # the user stopped the service on purpose: do not start it again in this screen
     do {
         Show-Header
         Show-PageTitle "AGENT MODE"
         $s = Get-ItbAgentStatus
-        if (-not ($s.Running -and $s.WinRM -and $s.Firewall -and $s.Script)) {
+        if (-not $held -and -not ($s.Running -and $s.WinRM -and $s.Firewall -and $s.Script)) {
             if (-not $s.Admin) { Show-Message "Run ITToolBox as Administrator to enable agent mode." "Error" }
             else {
                 Write-Host " Preparing this PC to receive orders..." -ForegroundColor Cyan
@@ -887,16 +917,21 @@ function Show-ItbAgentMode {
         Write-Host (" Allowed from  : {0}    Group: '{1}'" -f $s.AllowFrom, $s.Group) -ForegroundColor Gray
         Write-Host ""
         if ($s.Running -and $s.WinRM) { Write-Host " READY: this PC can be found and controlled from the orchestrator (Remote Box > Discover)." -ForegroundColor Green }
+        elseif ($held) { Write-Host " STOPPED: the service is installed but not running (it starts again at boot)." -ForegroundColor Yellow }
         else { Write-Host " NOT READY: see the status above." -ForegroundColor Red }
         Write-Host ""
         Write-Host "   [R] Refresh" -ForegroundColor Cyan
-        Write-Host "   [O] Turn agent mode off" -ForegroundColor Red
+        Write-Host "   [S] Stop the service now  (stays installed)" -ForegroundColor Yellow
+        Write-Host "   [T] Start the service" -ForegroundColor Green
+        Write-Host "   [O] Uninstall agent mode  (task, firewall rule, folder; optional WinRM)" -ForegroundColor Red
         Write-Host "   [M] Continue to the main menu" -ForegroundColor White
-        Write-Host "   [Q] Quit  (the agent keeps running in the background)" -ForegroundColor White
+        Write-Host "   [Q] Quit  (the agent is persistent: it keeps running; reopen this screen to stop or uninstall it)" -ForegroundColor White
         switch ((Read-Host " Option [Q]").Trim().ToUpper()) {
             'R' { }
+            'S' { try { [void](Stop-ItbAgentService); $held = $true } catch { Show-Message $_.Exception.Message "Error" }; Wait-KeyPress }
+            'T' { try { [void](Start-ItbAgentService); $held = $false; Start-Sleep -Seconds 2 } catch { Show-Message $_.Exception.Message "Error" }; Wait-KeyPress }
             'O' {
-                if ((Read-Host " Type YES to turn agent mode off").Trim().ToUpper() -eq 'YES') {
+                if ((Read-Host " Type YES to uninstall agent mode").Trim().ToUpper() -eq 'YES') {
                     $dr = ((Read-Host " Also turn WinRM off? (Y/N)").Trim().ToUpper() -in @('Y', 'S'))
                     $off = $false
                     try { [void](Disable-ItbAgent -DisableRemoting:$dr); $off = $true } catch { Show-Message $_.Exception.Message "Error" }

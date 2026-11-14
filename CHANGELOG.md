@@ -3,6 +3,16 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.27.0:
+  FIX   Closing the console window with the X button left background processes running. A
+        console-close handler now stops what ITToolBox started in the background: the HTTP
+        file server (unless "Keep running on exit" is ON), Ollama if ITToolBox started it,
+        and Web UI worker processes. A server orphaned by a window closed before this fix is
+        stopped at the next start (it records its owner PID).
+  NEW   Agent: the agent is the persistent service (startup task, SYSTEM) and survives closing
+        the window by design. Agent menu (console [7] in Remote Box, and the start screen):
+        [4]/[S] Stop the service now (stays installed), [5]/[T] Start it, and Uninstall (task,
+        firewall rule, agent folder, optional WinRM). Web: Stop / Start service buttons.
 CHANGELOG v4.26.1:
   FIX   Start mode "Agent": [O] Turn agent mode off came back ON (the screen re-enabled the
         agent when it redrew) and never offered to turn WinRM off. Now it asks "Also turn
