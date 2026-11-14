@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.26.0
+    ITToolBox v4.26.1
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -62,6 +62,10 @@
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
 
+    CHANGELOG v4.26.1:
+      FIX   Start mode "Agent": [O] Turn agent mode off came back ON (the screen re-enabled the
+            agent when it redrew) and never offered to turn WinRM off. Now it asks "Also turn
+            WinRM off?", turns agent mode off and leaves the screen (main menu).
     CHANGELOG v4.26.0:
       NEW   Web: "Browse remote..." (remote folder picker) next to the destination of Send files:
             browse the folders of the remote PC (pick the PC when several), refreshed every N s

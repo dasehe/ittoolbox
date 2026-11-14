@@ -895,7 +895,16 @@ function Show-ItbAgentMode {
         Write-Host "   [Q] Quit  (the agent keeps running in the background)" -ForegroundColor White
         switch ((Read-Host " Option [Q]").Trim().ToUpper()) {
             'R' { }
-            'O' { if ((Read-Host " Type YES to turn agent mode off").Trim().ToUpper() -eq 'YES') { try { [void](Disable-ItbAgent) } catch { Show-Message $_.Exception.Message "Error" }; Wait-KeyPress } }
+            'O' {
+                if ((Read-Host " Type YES to turn agent mode off").Trim().ToUpper() -eq 'YES') {
+                    $dr = ((Read-Host " Also turn WinRM off? (Y/N)").Trim().ToUpper() -in @('Y', 'S'))
+                    $off = $false
+                    try { [void](Disable-ItbAgent -DisableRemoting:$dr); $off = $true } catch { Show-Message $_.Exception.Message "Error" }
+                    Wait-KeyPress
+                    # leave this screen: it would switch the agent on again at the top of the loop
+                    if ($off) { return 'menu' }
+                }
+            }
             'M' { return 'menu' }
             default { return 'quit' }
         }

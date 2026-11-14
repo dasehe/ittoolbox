@@ -1,6 +1,6 @@
-# ITToolBox v4.26.0 - Documentacion de producto y manual de usuario
+# ITToolBox v4.26.1 - Documentacion de producto y manual de usuario
 
-> Version documentada: **4.26.0** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
+> Version documentada: **4.26.1** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
 
 ---
 
@@ -336,6 +336,7 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 
 | Version | Cambios principales |
 |---|---|
+| **4.26.1** | Corrige el modo de inicio Agente: [O] desactivar ya no se reactiva solo y pregunta si apagar tambien WinRM. |
 | **4.26.0** | Selector de carpetas remotas (Examinar remoto..., refresco cada N s, crear carpeta) y *Obtener archivos* de PCs remotos (web, consola [G]; `Receive-FleetFiles`). |
 | **4.25.0** | Velocidad de la comprobacion de agentes en Remote: web 5 / 10 / 20 s (defecto 10 s), consola [T], IA `remote_check_interval` (3-600 s). |
 | **4.24.0** | Remote Box: PCs sin agente en rojo ("Solo WoL - sin agente") con comprobacion en segundo plano cada 60 s (`Test-FleetAgents`, op `fleet.agents`). |

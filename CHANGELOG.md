@@ -3,6 +3,10 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.26.1:
+  FIX   Start mode "Agent": [O] Turn agent mode off came back ON (the screen re-enabled the
+        agent when it redrew) and never offered to turn WinRM off. Now it asks "Also turn
+        WinRM off?", turns agent mode off and leaves the screen (main menu).
 CHANGELOG v4.26.0:
   NEW   Web: "Browse remote..." (remote folder picker) next to the destination of Send files:
         browse the folders of the remote PC (pick the PC when several), refreshed every N s

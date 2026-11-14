@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.26.0
+    ITToolBox v4.26.1
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -62,6 +62,10 @@
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
 
+    CHANGELOG v4.26.1:
+      FIX   Start mode "Agent": [O] Turn agent mode off came back ON (the screen re-enabled the
+            agent when it redrew) and never offered to turn WinRM off. Now it asks "Also turn
+            WinRM off?", turns agent mode off and leaves the screen (main menu).
     CHANGELOG v4.26.0:
       NEW   Web: "Browse remote..." (remote folder picker) next to the destination of Send files:
             browse the folders of the remote PC (pick the PC when several), refreshed every N s
@@ -633,7 +637,7 @@ try {
 try { $Host.UI.RawUI.BackgroundColor = "Black" } catch {}
 Clear-Host
 
-$SCRIPT_VERSION    = "4.26.0"
+$SCRIPT_VERSION    = "4.26.1"
 $script:CliArgs    = @($args)                # command line (-UI -Port N -Lan -NoBrowser -UISelfTest), read by Module 16
 $ScriptPath        = $PSCommandPath          # Path to this script (for self-modification)
 $script:AppsConfig = @()                     # App database (in memory)
@@ -4429,7 +4433,16 @@ function Show-ItbAgentMode {
         Write-Host "   [Q] Quit  (the agent keeps running in the background)" -ForegroundColor White
         switch ((Read-Host " Option [Q]").Trim().ToUpper()) {
             'R' { }
-            'O' { if ((Read-Host " Type YES to turn agent mode off").Trim().ToUpper() -eq 'YES') { try { [void](Disable-ItbAgent) } catch { Show-Message $_.Exception.Message "Error" }; Wait-KeyPress } }
+            'O' {
+                if ((Read-Host " Type YES to turn agent mode off").Trim().ToUpper() -eq 'YES') {
+                    $dr = ((Read-Host " Also turn WinRM off? (Y/N)").Trim().ToUpper() -in @('Y', 'S'))
+                    $off = $false
+                    try { [void](Disable-ItbAgent -DisableRemoting:$dr); $off = $true } catch { Show-Message $_.Exception.Message "Error" }
+                    Wait-KeyPress
+                    # leave this screen: it would switch the agent on again at the top of the loop
+                    if ($off) { return 'menu' }
+                }
+            }
             'M' { return 'menu' }
             default { return 'quit' }
         }

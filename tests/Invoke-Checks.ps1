@@ -331,6 +331,19 @@ Check 'remote box: get files from several PCs (chunks, per-PC sub folders, missi
     } finally { Remove-Item -LiteralPath $rem, $loc -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
+Check 'agent start screen: [O] turns agent mode off and does not switch it on again' {
+    $script:on = $false; $script:en = 0; $script:dis = @(); $script:ans = New-Object System.Collections.Queue; foreach ($q in 'O', 'YES', 'Y') { $script:ans.Enqueue($q) }
+    function Show-Header { }; function Show-PageTitle { param($t) }; function Show-Message { param($m, $k) }; function Wait-KeyPress { }; function Start-Sleep { param($Seconds) }
+    function Read-Host { param($Prompt) if ($script:ans.Count -gt 0) { return $script:ans.Dequeue() } else { return 'Q' } }
+    function Get-ItbAgentConfig { return [pscustomobject]@{ Group = ''; AllowFrom = 'LocalSubnet' } }
+    function Get-CimInstance { param($ClassName, $ErrorAction) return [pscustomobject]@{ PartOfDomain = $true } }
+    function Get-ItbAgentStatus { return [pscustomobject]@{ Task = $(if ($script:on) { 'Running' } else { 'Not installed' }); Running = $script:on; WinRM = $script:on; Firewall = $script:on; Script = $script:on; Listening = $script:on; Group = ''; AllowFrom = 'LocalSubnet'; Admin = $true; Version = '' } }
+    function Enable-ItbAgent { param($Group, $AllowFrom, [switch]$Workgroup) $script:on = $true; $script:en++ }
+    function Disable-ItbAgent { param([switch]$DisableRemoting) $script:on = $false; $script:dis += "rm=$([bool]$DisableRemoting)" }
+    $r = Show-ItbAgentMode
+    $r -eq 'menu' -and $script:en -eq 1 -and $script:on -eq $false -and ($script:dis -join ',') -eq 'rm=True'
+}
+
 Check 'remote box: send files (destination check, WinRM session mocked)' {
     $okD = (Test-FleetDestPath 'C:\Temp\ITB') -and (Test-FleetDestPath '\\srv\share\x') -and -not (Test-FleetDestPath 'Temp\x') -and -not (Test-FleetDestPath 'C:\a|b')
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ('itb_send_' + [Guid]::NewGuid().ToString('N') + '.txt'); [IO.File]::WriteAllText($tmp, 'hello')
