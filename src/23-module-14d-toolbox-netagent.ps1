@@ -347,6 +347,7 @@ function NA-KvLines($d, [int]$Indent = 0) {
 function NA-Render($Res) {
     $lines = New-Object System.Collections.ArrayList
     if ($Res -is [System.Collections.IDictionary]) {
+        if ($Res.Contains('access_points') -and $Res.Contains('connected')) { return ,(NA-WifiRenderLines $Res) }
         if ($Res.Contains('stdout') -and $Res.Contains('exit_code')) {
             $o = @(([string]$Res['stdout']) -split "\r?\n")
             if ($o.Count -eq 1 -and $o[0] -eq '') { $o = @('(sin salida)') }
@@ -1068,6 +1069,131 @@ function NA-WifiEnrich($d, $connBssid) {
         ap_grupo = $grp; util_canal = $d['ch_util']; clientes = $d['stations'] }
 }
 
+# ---- Wi-Fi: readable panel (connected AP first, every BSSID of the same SSID, security / speed / signal) ----
+function NA-WifiGen([string]$Radio, [string]$Band) {
+    $r = ([string]$Radio).ToLower()
+    if ($r -match '802\.11be') { return 'Wi-Fi 7 (802.11be)' }
+    if ($r -match '802\.11ax') { if (([string]$Band).StartsWith('6')) { return 'Wi-Fi 6E (802.11ax)' }; return 'Wi-Fi 6 (802.11ax)' }
+    if ($r -match '802\.11ac') { return 'Wi-Fi 5 (802.11ac)' }
+    if ($r -match '802\.11n') { return 'Wi-Fi 4 (802.11n)' }
+    if ($r) { return ([string]$Radio + ' (antiguo)') }
+    return ''
+}
+function NA-SigQual($Pct) {
+    if ($null -eq $Pct -or "$Pct" -eq '') { return '' }
+    $p = [int]$Pct
+    if ($p -ge 80) { return 'Excelente' }
+    if ($p -ge 60) { return 'Buena' }
+    if ($p -ge 40) { return 'Justa' }
+    return 'Debil'
+}
+function NA-SigColor($Pct) {
+    if ($null -eq $Pct -or "$Pct" -eq '') { return 'DarkGray' }
+    $p = [int]$Pct
+    if ($p -ge 70) { return 'Green' }
+    if ($p -ge 50) { return 'Yellow' }
+    if ($p -ge 35) { return 'DarkYellow' }
+    return 'Red'
+}
+function NA-SigBar($Pct, [int]$Len = 10) {
+    $p = 0; if ($null -ne $Pct -and "$Pct" -ne '') { $p = [Math]::Max(0, [Math]::Min(100, [int]$Pct)) }
+    $f = [int][Math]::Round($p * $Len / 100.0)
+    return ('[' + ('#' * $f) + ('-' * ($Len - $f)) + ']')
+}
+function NA-SecLevel([string]$Auth, [string]$Cipher) {
+    $a = (NA-Norm $Auth); $c = (NA-Norm $Cipher)
+    if (-not $a) { return [pscustomobject]@{ Text = ''; Color = 'DarkGray' } }
+    if ($a -match 'wpa3') { return [pscustomobject]@{ Text = 'Muy buena (WPA3)'; Color = 'Green' } }
+    if ($a -match 'wpa2' -and $c -match 'tkip') { return [pscustomobject]@{ Text = 'Mejorable (WPA2 con TKIP)'; Color = 'Yellow' } }
+    if ($a -match 'wpa2') {
+        $t = 'Buena (WPA2-Personal / AES)'; if ($a -match 'enterprise|empresa|802\.1x') { $t = 'Buena (WPA2-Enterprise)' }
+        return [pscustomobject]@{ Text = $t; Color = 'Green' }
+    }
+    if ($a -match 'wpa') { return [pscustomobject]@{ Text = 'Antigua (WPA): evitar'; Color = 'Yellow' } }
+    if ($a -match 'wep|compartida|shared') { return [pscustomobject]@{ Text = 'INSEGURA (WEP)'; Color = 'Red' } }
+    if ($a -match 'open|abiert' -or $c -match 'none|ninguno') { return [pscustomobject]@{ Text = 'SIN CIFRADO (red abierta)'; Color = 'Red' } }
+    return [pscustomobject]@{ Text = $Auth; Color = 'Gray' }
+}
+function NA-WifiShortGen([string]$Radio, [string]$Band) {
+    $g = NA-WifiGen $Radio $Band
+    if ($g -match '^(Wi-Fi \S+)') { return $Matches[1] }
+    return [string]$Radio
+}
+function NA-WifiRenderLines($Res) {
+    $L = New-Object System.Collections.ArrayList
+    $c = $Res['connected']
+    $aps = @($Res['access_points'])
+    if ($c) {
+        [void]$L.Add((NA-LineOf @((NA-Seg 'CONECTADO AHORA' 'Yellow'))))
+        [void]$L.Add((NA-LineOf @((NA-Seg '  Red (SSID)      ' 'DarkCyan'), (NA-Seg ([string]$c['ssid']) 'White'))))
+        $apTxt = ''; if ($c['ap']) { $apTxt = '  (' + $c['ap'] + ')' }
+        [void]$L.Add((NA-LineOf @((NA-Seg '  MAC emision AP  ' 'DarkCyan'), (NA-Seg ([string]$c['bssid_ap']).ToUpper() 'Cyan'), (NA-Seg $apTxt 'White'), (NA-Seg '   <- BSSID: la MAC concreta que emite' 'DarkGray'))))
+        if ($c['fabricante_ap']) { [void]$L.Add((NA-LineOf @((NA-Seg '  Fabricante AP   ' 'DarkCyan'), (NA-Seg ([string]$c['fabricante_ap']) 'Gray')))) }
+        elseif ($c['mac_virtual']) { [void]$L.Add((NA-LineOf @((NA-Seg '  Fabricante AP   ' 'DarkCyan'), (NA-Seg '(MAC virtual / multi-SSID: no se puede deducir)' 'DarkGray')))) }
+        $ch = ''; if ($c['canal']) { $ch = "canal $($c['canal'])" }; if ($c['frecuencia_mhz']) { $ch += " ($($c['frecuencia_mhz']) MHz)" }
+        [void]$L.Add((NA-LineOf @((NA-Seg '  Banda / canal   ' 'DarkCyan'), (NA-Seg (("{0}  {1}" -f $c['banda'], $ch).Trim()) 'White'))))
+        $gen = $c['generacion']; if (-not $gen) { $gen = $c['estandar'] }
+        if ($gen) { [void]$L.Add((NA-LineOf @((NA-Seg '  Estandar        ' 'DarkCyan'), (NA-Seg ([string]$gen) 'White')))) }
+        $sc = NA-SigColor $c['senal_pct']
+        [void]$L.Add((NA-LineOf @((NA-Seg '  Senal           ' 'DarkCyan'), (NA-Seg (NA-SigBar $c['senal_pct']) $sc), (NA-Seg (' {0}%  ~{1} dBm  {2}' -f $c['senal_pct'], $c['senal_dbm_aprox'], $c['calidad']) $sc))))
+        [void]$L.Add((NA-LineOf @((NA-Seg '  Velocidad       ' 'DarkCyan'), (NA-Seg ("bajada {0} Mbps  /  subida {1} Mbps" -f $c['velocidad_rx_mbps'], $c['velocidad_tx_mbps']) 'White'))))
+        $sl = NA-SecLevel ([string]$c['autenticacion']) ([string]$c['cifrado'])
+        [void]$L.Add((NA-LineOf @((NA-Seg '  Seguridad       ' 'DarkCyan'), (NA-Seg ("{0} / {1}" -f $c['autenticacion'], $c['cifrado']) 'White'), (NA-Seg ('   ' + $sl.Text) $sl.Color))))
+        [void]$L.Add((NA-LineOf @((NA-Seg '  Adaptador       ' 'DarkCyan'), (NA-Seg ("{0}  MAC {1}" -f $c['interfaz'], $c['mac_adaptador']) 'Gray'))))
+        if ($c['perfil']) { [void]$L.Add((NA-LineOf @((NA-Seg '  Perfil          ' 'DarkCyan'), (NA-Seg ([string]$c['perfil']) 'Gray')))) }
+        if ($null -ne $c['bssid_mismo_ssid']) {
+            [void]$L.Add('')
+            $n = [int]$c['bssid_mismo_ssid']; $m = [int]$c['aps_mismo_ssid']
+            $txt = "Este SSID emite en $n BSSID (~$m AP fisico(s)): la lista de abajo marca cual es el tuyo."
+            if ($n -le 1) { $txt = 'Este SSID solo se ve en 1 BSSID.' }
+            [void]$L.Add((NA-LineOf @((NA-Seg $txt 'Gray'))))
+            if ([int]$c['aps_cocanal'] -gt 0) { [void]$L.Add((NA-LineOf @((NA-Seg ("Atencion: {0} AP(s) de otras redes comparten tu banda y canal (posible interferencia co-canal)." -f $c['aps_cocanal']) 'Yellow')))) }
+        }
+    }
+    if ($c -and $aps.Count -gt 0) {
+        $mine = @($aps | Where-Object { $_['ssid'] -eq $c['ssid'] })
+        $other = @($aps | Where-Object { $_['ssid'] -ne $c['ssid'] })
+        $cpct = $c['senal_pct']
+        [void]$L.Add('')
+        [void]$L.Add((NA-LineOf @((NA-Seg ("MISMO SSID '{0}': todos los BSSID visibles ({1})" -f $c['ssid'], $mine.Count) 'Yellow'))))
+        [void]$L.Add((NA-LineOf @((NA-Seg '    BSSID (MAC emision) AP   Banda   Can Senal                  Est.   vs tu AP' 'DarkGray'))))
+        foreach ($a in ($mine | Sort-Object { -[int]$(if ($null -ne $_['senal_pct']) { $_['senal_pct'] } else { 0 }) })) {
+            $isMe = ($a['conectado'] -eq '*')
+            $d = ''
+            if (-not $isMe -and $null -ne $a['senal_pct'] -and $null -ne $cpct) { $dd = [int]$a['senal_pct'] - [int]$cpct; if ($dd -ge 0) { $d = "+$dd%" } else { $d = "$dd%" } }
+            $mk = '    '; if ($isMe) { $mk = '>>  ' }
+            $rowc = 'Gray'; if ($isMe) { $rowc = 'Cyan' }
+            $line = ("{0}{1,-17} {2,-4} {3,-7} {4,3} " -f $mk, ([string]$a['bssid']), [string]$a['ap'], [string]$a['banda'], [string]$a['canal'])
+            $est = NA-WifiShortGen ([string]$a['estandar']) ([string]$a['banda'])
+            $tail = '  {0,-6} {1}' -f $est, $d
+            $tc = 'DarkGray'; if ($isMe) { $tail = '  {0,-6} <- CONECTADO' -f $est; $tc = 'Cyan' }
+            $db = ''; if ($null -ne $a['senal_dbm_aprox']) { $db = "$($a['senal_dbm_aprox'])dB" }
+            [void]$L.Add((NA-LineOf @((NA-Seg $line $rowc), (NA-Seg (NA-SigBar $a['senal_pct'] 8) (NA-SigColor $a['senal_pct'])), (NA-Seg (' {0,5}' -f $db) 'DarkGray'), (NA-Seg $tail $tc))))
+        }
+        $better = @($mine | Where-Object { $_['conectado'] -ne '*' -and $null -ne $_['senal_pct'] -and $null -ne $cpct -and ([int]$_['senal_pct'] - [int]$cpct) -ge 15 -and $_['banda'] -eq $c['banda'] })
+        if ($better.Count -gt 0) {
+            $b = $better | Sort-Object { -[int]$_['senal_pct'] } | Select-Object -First 1
+            [void]$L.Add((NA-LineOf @((NA-Seg ("Hay un BSSID de tu mismo SSID y banda con bastante mas senal: {0} ({1}, canal {2}). Posible cliente pegado a un AP lejano." -f ([string]$b['bssid']).ToUpper(), $b['ap'], $b['canal']) 'Yellow'))))
+        }
+        if ($other.Count -gt 0) {
+            [void]$L.Add('')
+            [void]$L.Add((NA-LineOf @((NA-Seg ("OTRAS REDES VISIBLES ({0} BSSID)" -f $other.Count) 'Yellow'))))
+            [void]$L.Add((NA-LineOf @((NA-Seg '    SSID                 BSSID (MAC emision) Banda   Can Senal' 'DarkGray'))))
+            foreach ($a in ($other | Select-Object -First 40)) {
+                $ss = [string]$a['ssid']; if ($ss.Length -gt 20) { $ss = $ss.Substring(0, 20) }
+                [void]$L.Add((NA-LineOf @((NA-Seg ("    {0,-20} {1,-17} {2,-7} {3,3} " -f $ss, [string]$a['bssid'], [string]$a['banda'], [string]$a['canal']) 'Gray'), (NA-Seg (NA-SigBar $a['senal_pct'] 8) (NA-SigColor $a['senal_pct'])), (NA-Seg (' {0}%' -f $a['senal_pct']) 'DarkGray'))))
+            }
+            if ($other.Count -gt 40) { [void]$L.Add((NA-LineOf @((NA-Seg ("... ({0} mas)" -f ($other.Count - 40)) 'DarkGray')))) }
+        }
+    } elseif ($aps.Count -gt 0) {
+        [void]$L.Add((NA-LineOf @((NA-Seg ("REDES VISIBLES ({0} BSSID)" -f $aps.Count) 'Yellow'))))
+        foreach ($a in $aps) { [void]$L.Add((NA-LineOf @((NA-Seg ("    {0,-20} {1,-17} {2,-7} {3,3} {4}%" -f ([string]$a['ssid']), [string]$a['bssid'], [string]$a['banda'], [string]$a['canal'], $a['senal_pct']) 'Gray')))) }
+    }
+    $notes = @($Res['notes'] | Where-Object { $_ })
+    if ($notes.Count -gt 0) { [void]$L.Add(''); foreach ($n in $notes) { [void]$L.Add((NA-LineOf @((NA-Seg ('! ' + [string]$n) 'DarkYellow')))) } }
+    return ,$L.ToArray()
+}
+
 function NA-Netsh([string]$Sub) {
     NA-Emit "netsh $Sub"
     $old = [Console]::OutputEncoding
@@ -1159,6 +1285,18 @@ function NA-Fn-WifiInfo {
         if ($aps.Count -gt 0) {
             $nss = @($aps | ForEach-Object { $_['ssid'] } | Sort-Object -Unique).Count
             [void]$notes.Add("$($aps.Count) BSSID visibles de $nss SSID; ~$($groups.Count) APs fisicos probables. AP1 = el de mayor senal; agrupo BSSID por MAC base (MAC virtual: octetos 4-5 + primer digito del 6; resto: 5 primeros octetos). Es una heuristica.")
+        }
+    }
+    if ($connected) {
+        $connected['generacion'] = NA-WifiGen $cur['radio_type'] $connected['banda']
+        $connected['calidad'] = NA-SigQual $connected['senal_pct']
+        $connected['nivel_seguridad'] = (NA-SecLevel $cur['auth'] $cur['cipher']).Text
+        $me = $aps | Where-Object { $_['conectado'] -eq '*' } | Select-Object -First 1
+        if ($me) {
+            $connected['ap'] = $me['ap']
+            $connected['bssid_mismo_ssid'] = @($aps | Where-Object { $_['ssid'] -eq $me['ssid'] }).Count
+            $connected['aps_mismo_ssid'] = @($aps | Where-Object { $_['ssid'] -eq $me['ssid'] -and $_['ap'] } | ForEach-Object { $_['ap'] } | Sort-Object -Unique).Count
+            $connected['aps_cocanal'] = @($aps | Where-Object { $_['banda'] -eq $me['banda'] -and $_['canal'] -eq $me['canal'] -and $_['ap'] -and $_['ap'] -ne $me['ap'] } | ForEach-Object { $_['ap'] } | Sort-Object -Unique).Count
         }
     }
     return [ordered]@{ connected = $connected; access_points = $aps; notes = $notes.ToArray() }
@@ -2663,6 +2801,7 @@ $script:NA_Help = @(
     'Escribe lo que quieras hacer en lenguaje natural. Ejemplos:',
     '  "haz un ping a toda la red" | "que IPs publicas tengo" | "descubre mi red" | "a que AP wifi estoy conectado"',
     '  "a que AP de mi listado estoy conectado" (con un archivo cargado) | "busca 10.1.2.3 en mi archivo"',
+    '  wifi   (atajo sin IA: AP conectado, MAC de emision, seguridad, velocidad y todos los BSSID del mismo SSID)',
     '  "cambia de modelo a qwen" | "que modelos hay" | "cambia el servidor a 192.168.1.50:11434"',
     '',
     'Comandos:',
@@ -2813,6 +2952,7 @@ function NA-Shortcut([string]$Line) {
         return $true
     }
     if ($Line.Length -gt 90) { return $false }
+    if ($Line -match '^\s*(?:wifi|wi-fi|wlan|ap|mi ap|info(?:rmacion)? (?:del |de )?(?:ap|wifi|wi-fi))\s*$') { try { [void](NA-Dispatch 'wifi_info' @{}) } catch { NA-Info $_.Exception.Message 'Red' }; return $true }
     if ($Line -match $script:NA_ReIfaceAll) { [void](NA-SelectIface 'todas'); return $true }
     if ($Line -match $script:NA_ReIface) { $q = $Matches[1]; if (-not $q.Trim()) { NA-IfaceMenu } else { [void](NA-SelectIface $q) }; return $true }
     if ($Line -match $script:NA_ReIfaceList) { NA-IfaceMenu $true; return $true }

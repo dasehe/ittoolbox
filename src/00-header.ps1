@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.27.0
+    ITToolBox v4.28.0
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -62,6 +62,14 @@
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
 
+    CHANGELOG v4.28.0:
+      NEW   NetAgent Wi-Fi panel (wifi_info): readable layout with the CONNECTED AP first (SSID,
+            emitting MAC/BSSID, vendor, band/channel/MHz, Wi-Fi generation, signal bar + dBm,
+            link speed rx/tx, security with a color-coded level), then every BSSID of the same
+            SSID (>> marks yours, delta of signal vs your AP, hint when a stronger BSSID of the
+            same band exists, co-channel warning) and the other visible networks. Type "wifi" in
+            NetAgent for it without the LLM. Extra fields also reach the AI (generation,
+            quality, security level, APs of the same SSID).
     CHANGELOG v4.27.0:
       FIX   Closing the console window with the X button left background processes running. A
             console-close handler now stops what ITToolBox started in the background: the HTTP

@@ -344,6 +344,17 @@ Check 'agent start screen: [O] turns agent mode off and does not switch it on ag
     $r -eq 'menu' -and $script:en -eq 1 -and $script:on -eq $false -and ($script:dis -join ',') -eq 'rm=True'
 }
 
+Check 'netagent wifi panel: connected AP, same-SSID BSSIDs, security level' {
+    $mk = { param($b, $ap, $band, $ch, $pct, $conn, $ssid) [ordered]@{ conectado = $conn; ssid = $ssid; bssid = $b; ap = $ap; banda = $band; canal = $ch; frecuencia_mhz = 5180; senal_pct = $pct; senal_dbm_aprox = [int]($pct / 2 - 100); estandar = '802.11ax'; seguridad = 'WPA3-Personal'; fabricante = $null; mac_virtual = $null; util_canal = $null; clientes = $null } }
+    $aps = @((& $mk 'AA:BB:CC:00:00:01' 'AP1' '5 GHz' 36 80 '*' 'Corp'), (& $mk 'AA:BB:CC:00:00:02' 'AP2' '5 GHz' 44 40 '' 'Corp'), (& $mk 'DD:EE:FF:00:00:09' 'AP3' '2.4 GHz' 6 70 '' 'Vecino'))
+    $c = [ordered]@{ ssid = 'Corp'; bssid_ap = 'aa:bb:cc:00:00:01'; banda = '5 GHz'; canal = 36; frecuencia_mhz = 5180; senal_pct = 80; senal_dbm_aprox = -60; estandar = '802.11ax'; autenticacion = 'WPA3-Personal'; cifrado = 'CCMP'; velocidad_rx_mbps = 866; velocidad_tx_mbps = 780; perfil = 'Corp'; interfaz = 'Wi-Fi'; mac_adaptador = '11:22:33:44:55:66'; fabricante_ap = 'Acme'; mac_virtual = $null
+        generacion = (NA-WifiGen '802.11ax' '5 GHz'); calidad = (NA-SigQual 80); ap = 'AP1'; bssid_mismo_ssid = 2; aps_mismo_ssid = 2; aps_cocanal = 0 }
+    $lines = @(NA-Render ([ordered]@{ connected = $c; access_points = $aps; notes = @() }))
+    $txt = ($lines | ForEach-Object { if ($_ -is [string]) { $_ } else { ($_.Segs | ForEach-Object { $_.T }) -join '' } }) -join "`n"
+    $open = (NA-SecLevel 'Open' 'None').Color; $w3 = (NA-SecLevel 'WPA3-Personal' 'CCMP').Color; $tk = (NA-SecLevel 'WPA2-Personal' 'TKIP').Color
+    $txt -match 'AA:BB:CC:00:00:01' -and $txt -match 'CONECTADO' -and $txt -match 'Wi-Fi 6 \(802.11ax\)' -and $txt -match "MISMO SSID 'Corp'" -and $txt -match 'OTRAS REDES' -and $txt -match '-40%' -and $txt -match 'Muy buena \(WPA3\)' -and $open -eq 'Red' -and $w3 -eq 'Green' -and $tk -eq 'Yellow' -and (NA-WifiGen '802.11ax' '6 GHz') -match '6E' -and $text.Contains("NA-Dispatch 'wifi_info' @{}")
+}
+
 Check 'agent start screen: [S] stops the service without restarting it, [T] starts it' {
     $script:on = $true; $script:stp = 0; $script:sta = 0; $script:en = 0; $script:dis = 0; $script:ans = New-Object System.Collections.Queue; foreach ($q in 'S', 'R', 'T', 'Q') { $script:ans.Enqueue($q) }
     function Show-Header { }; function Show-PageTitle { param($t) }; function Show-Message { param($m, $k) }; function Wait-KeyPress { }; function Start-Sleep { param($Seconds) }
