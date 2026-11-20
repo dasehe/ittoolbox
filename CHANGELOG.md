@@ -3,6 +3,10 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.31.2:
+  CHG   Web: selection action bars (Install / Uninstall, Updates, Catalog, Scripts, Wake on LAN,
+        Remote Box) now appear ONCE, at the top under the page header (sticky), instead of at the
+        bottom; same behavior in every menu. Replaces the duplicate of 4.31.1.
 CHANGELOG v4.31.1:
   NEW   Web Install / Uninstall: the selection actions (Install / Uninstall selected, On other PCs,
         Add to pack, Clear) also appear at the top, next to "from a script" and "Check installed".

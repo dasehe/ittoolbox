@@ -2645,7 +2645,8 @@ textarea.code{font:12.5px/1.5 var(--mono);min-height:260px;white-space:pre;tab-s
 .led{width:9px;height:9px;border-radius:50%;background:var(--fg3);flex:none}
 .led.ok{background:var(--ok);box-shadow:0 0 0 3px rgba(34,197,94,.15)}
 .led.err{background:var(--err)}.led.warn{background:var(--warn)}
-.bulk{position:sticky;bottom:14px;z-index:15;margin-top:14px;display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--acc);border-radius:12px;padding:10px 12px;box-shadow:var(--shadow);flex-wrap:wrap}
+.bulk{display:none}
+#bulkTop .bulk{position:sticky;top:8px;z-index:15;margin:0 0 14px;display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--acc);border-radius:12px;padding:10px 12px;box-shadow:var(--shadow);flex-wrap:wrap}
 .bulk b{font-size:13px}
 .rb-roles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap)}
 .rb-role{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:var(--pad);transition:border-color .15s,box-shadow .15s}
@@ -3651,10 +3652,20 @@ function render(keepScroll) {
   document.title = navLabel(S.page) + ' - ITToolBox';
   $('#content').innerHTML = P.render();
   if (P.mount) { P.mount(); }
+  syncBulk();
   if (keepScroll) { window.scrollTo(0, y); }
   if (fid) { var ne = document.getElementById(fid); if (ne && ne !== document.activeElement && (ne.tagName === 'INPUT' || ne.tagName === 'TEXTAREA')) { ne.focus(); try { if (sel !== null && sel !== undefined) { ne.setSelectionRange(sel, sel); } } catch (e) { } } }
 }
-function rerenderPart(id, html) { var el = document.getElementById(id); if (el) { el.innerHTML = html; } }
+function rerenderPart(id, html) { var el = document.getElementById(id); if (el) { el.innerHTML = html; syncBulk(); } }
+/* selection action bars: one standard place for every page, at the top right under the page header (the page code still emits them in place; they are mirrored here) */
+function syncBulk() {
+  var c = document.getElementById('content'); if (!c) { return; }
+  var top = document.getElementById('bulkTop');
+  var b = $$('.bulk', c).filter(function (x) { return !x.closest('#bulkTop'); })[0];
+  if (!b) { if (top) { top.remove(); } return; }
+  if (!top) { top = document.createElement('div'); top.id = 'bulkTop'; var h = c.querySelector('.hdr'); if (h) { h.insertAdjacentElement('afterend', top); } else { c.insertBefore(top, c.firstChild); } }
+  top.innerHTML = b.outerHTML;
+}
 
 /* ------------------------------------------------------------- helpers --- */
 function st() { return S.state || {}; }
@@ -3901,13 +3912,6 @@ function installList() {
       groups[g].map(function (a) { return appTile(a, !!sel[low(a.ID)]); }).join('') + '</div></div>';
   }).join('');
 }
-function topBulk() {
-  var k = MK(), n = selKeys(k).length;
-  if (!n) { return ''; }
-  var acts = k === 'uninst' ? btn(t('Uninstall selected'), 'uninstSel', { kind: 'danger', ic: 'trash' }) + btn(t('On other PCs'), 'remoteSel', { ic: 'globe', data: 'data-v="Uninstall"' })
-    : btn(t('Install selected'), 'instSel', { kind: 'pri', ic: 'download' }) + btn(t('On other PCs'), 'remoteSel', { ic: 'globe', data: 'data-v="Install"' }) + btn(t('Add to pack'), 'addToPack', { ic: 'layers' });
-  return '<b class="small">' + n + ' ' + esc(t('selected')) + '</b>' + acts + btn(t('Clear'), 'clearSel', { kind: 'ghost', data: 'data-k="' + k + '"' });
-}
 function installBulk() {
   var k = MK(), n = selKeys(k).length;
   if (!n) { return ''; }
@@ -3943,7 +3947,7 @@ PAGES.install = {
   render: function () {
     var tab = S.f.tab;
     var tabs = tabBar('tab', [['apps', 'Apps', apps().length], ['packs', 'Packs', packs().length], ['cats', 'Categories', cats().length]]);
-    var head = hdr(t('Install applications'), 'winget' + ' \u00b7 ' + apps().length + ' ' + esc(t('apps')), btn(t('Check installed'), 'checkInst', { ic: 'check' }) + btn(t('Inventory report'), 'invGo', { ic: 'layers' }) + btn(t('Install from a script'), 'srcRun', { ic: 'code', data: 'data-m="Install"' }) + '<span id="itop" style="display:contents">' + topBulk() + '</span>');
+    var head = hdr(t('Install applications'), 'winget' + ' \u00b7 ' + apps().length + ' ' + esc(t('apps')), btn(t('Check installed'), 'checkInst', { ic: 'check' }) + btn(t('Inventory report'), 'invGo', { ic: 'layers' }) + btn(t('Install from a script'), 'srcRun', { ic: 'code', data: 'data-m="Install"' }));
     if (tab === 'packs') { return head + tabs + packCards(false); }
     if (tab === 'cats') {
       return head + tabs + (cats().length ? '<div class="grid g3">' + cats().map(function (c) {
@@ -3958,16 +3962,16 @@ PAGES.uninstall = {
   render: function () {
     var tab = S.f.utab;
     var tabs = tabBar('utab', [['apps', 'Apps', apps().length], ['packs', 'Packs', packs().length]]);
-    var head = hdr(t('Uninstall applications'), 'winget', btn(t('Check installed'), 'checkInst', { ic: 'check', kind: S.installed ? '' : 'pri' }) + btn(t('Uninstall with a script'), 'srcRun', { ic: 'code', data: 'data-m="Uninstall"' }) + '<span id="itop" style="display:contents">' + topBulk() + '</span>');
+    var head = hdr(t('Uninstall applications'), 'winget', btn(t('Check installed'), 'checkInst', { ic: 'check', kind: S.installed ? '' : 'pri' }) + btn(t('Uninstall with a script'), 'srcRun', { ic: 'code', data: 'data-m="Uninstall"' }));
     if (tab === 'packs') { return head + tabs + packCards(true); }
     var note = S.installed ? '' : '<div class="note mb">' + esc(t('Press "Check installed" to list only the apps installed on this PC.')) + '</div>';
     return head + tabs + note + filtersBar() + '<div id="ilist">' + installList() + '</div><div id="ibulk">' + installBulk() + '</div>';
   },
   mount: mountFilters
 };
-function refreshInstallBits() { rerenderPart('ilist', installList()); rerenderPart('ibulk', installBulk()); rerenderPart('itop', topBulk()); }
+function refreshInstallBits() { rerenderPart('ilist', installList()); rerenderPart('ibulk', installBulk()); }
 A.tab = function (el) { S.f[el.getAttribute('data-k')] = el.getAttribute('data-v'); render(); };
-A.selApp = function (el) { var s = S.sel[MK()], id = low(el.getAttribute('data-id')); s[id] = !s[id]; el.classList.toggle('sel', !!s[id]); rerenderPart('ibulk', installBulk()); rerenderPart('itop', topBulk()); };
+A.selApp = function (el) { var s = S.sel[MK()], id = low(el.getAttribute('data-id')); s[id] = !s[id]; el.classList.toggle('sel', !!s[id]); rerenderPart('ibulk', installBulk()); };
 A.selGroup = function (el) { var s = S.sel[MK()], g = el.getAttribute('data-c'); var l = filteredApps().filter(function (a) { return a.Category === g; }); var all = l.every(function (a) { return s[low(a.ID)]; }); l.forEach(function (a) { s[low(a.ID)] = !all; }); refreshInstallBits(); };
 A.selVisible = function () { var s = S.sel[MK()], l = filteredApps(); var all = l.length && l.every(function (a) { return s[low(a.ID)]; }); l.forEach(function (a) { s[low(a.ID)] = !all; }); refreshInstallBits(); };
 A.clearSel = function (el) { S.sel[el.getAttribute('data-k')] = {}; render(true); };

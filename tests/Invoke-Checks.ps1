@@ -427,9 +427,8 @@ Check 'netagent advanced: edit, duplicate, delete, reset, titles, export-ready, 
     $ti -and $ok0 -and $ok1 -and $ok2 -and $ok3 -and $ok4 -and $ok5 -and $ok6 -and $ok7 -and $ok8
 }
 
-Check 'web ui: install/uninstall selection actions also on top' {
-    $needle = '<span id="itop"'
-    $text.Contains('function topBulk()') -and $text.Contains("rerenderPart('itop', topBulk())") -and (($text.Split(@($needle), [StringSplitOptions]::None).Count - 1) -eq 2)
+Check 'web ui: selection bars are shown once at the top in every page' {
+    $text.Contains('function syncBulk()') -and $text.Contains('id = ''bulkTop''') -and $text.Contains('#bulkTop .bulk{position:sticky;top:8px') -and $text.Contains('  syncBulk();') -and -not $text.Contains('topBulk')
 }
 
 Check 'web ui: hide window finds the real window, verifies it and the heartbeat uses an absolute URL' {

@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.31.1
+    ITToolBox v4.31.2
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -62,6 +62,10 @@
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
 
+    CHANGELOG v4.31.2:
+      CHG   Web: selection action bars (Install / Uninstall, Updates, Catalog, Scripts, Wake on LAN,
+            Remote Box) now appear ONCE, at the top under the page header (sticky), instead of at the
+            bottom; same behavior in every menu. Replaces the duplicate of 4.31.1.
     CHANGELOG v4.31.1:
       NEW   Web Install / Uninstall: the selection actions (Install / Uninstall selected, On other PCs,
             Add to pack, Clear) also appear at the top, next to "from a script" and "Check installed".
