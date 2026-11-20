@@ -500,6 +500,54 @@ $script:AI_TrBuiltin = @{ 'es-ES' = @'
 Self-test: {0} failure(s). ||| Autotest: {0} fallo(s).
 real result: exit code 1603 = FAILED ||| resultado real: exit code 1603 = FALLO
 edit_app: nonexistent app = error ||| edit_app: app inexistente = error
+Local network ||| Red local
+Discovery ||| Descubrimiento
+Diagnostics ||| Diagnostico
+Connections and security ||| Conexiones y seguridad
+Other ||| Otras
+Local networks (IP and mask) ||| Redes locales (IP y mascara)
+Public IP ||| IP publica
+Ping sweep of a network ||| Barrido ping de una red
+Discover devices on the network ||| Descubrir equipos de la red
+Detailed network scan (nmap) ||| Escaneo detallado de la red (nmap)
+Scan the ports of a host ||| Escanear los puertos de un equipo
+ARP table ||| Tabla ARP
+Wi-Fi: connected AP, BSSID and signal ||| Wi-Fi: AP conectado, BSSID y senal
+Network interfaces ||| Interfaces de red
+Check network tools (nmap, tshark...) ||| Comprobar herramientas de red (nmap, tshark...)
+Trace the route to a host ||| Trazar la ruta hasta un equipo
+Resolve a name (DNS) ||| Resolver un nombre (DNS)
+Full IP configuration ||| Configuracion IP completa
+Ports listening on this PC ||| Puertos en escucha de este PC
+Test a TCP port ||| Probar un puerto TCP
+Ping a host ||| Hacer ping a un equipo
+Path MTU to a host ||| MTU de la ruta hasta un equipo
+Active connections ||| Conexiones activas
+Routing table ||| Tabla de rutas
+Check the default gateway ||| Comprobar la puerta de enlace
+DNS servers in use ||| Servidores DNS en uso
+Resolve a name using a given DNS server ||| Resolver un nombre con un servidor DNS concreto
+Reverse DNS (IP to name) ||| DNS inverso (IP a nombre)
+Check a web address (HTTP) ||| Comprobar una direccion web (HTTP)
+Is there Internet? ||| Hay Internet?
+Network adapters status ||| Estado de los adaptadores de red
+Adapter traffic ||| Trafico de los adaptadores
+Windows Firewall status ||| Estado del Firewall de Windows
+Saved Wi-Fi profiles ||| Perfiles Wi-Fi guardados
+Shared folders (SMB) ||| Carpetas compartidas (SMB)
+Wake a PC (Wake on LAN) ||| Encender un PC (Wake on LAN)
+Flush the DNS cache ||| Vaciar la cache DNS
+List the files of a folder ||| Listar los archivos de una carpeta
+Read a text file ||| Leer un archivo de texto
+Search text in files ||| Buscar texto en archivos
+Find the connected AP in my list ||| Buscar el AP conectado en mi lista
+Find an AP in Meraki ||| Buscar un AP en Meraki
+NETAGENT - ADVANCED OPTIONS ||| NETAGENT - OPCIONES AVANZADAS
+Create, edit, duplicate or delete actions. They are saved in the app, exported and imported with the NetAgent settings, and the AI can use them. ||| Crea, edita, duplica o borra acciones. Se guardan en la app, se exportan e importan con los ajustes de NetAgent y la IA puede usarlas.
+Advanced options  (create, edit, duplicate and delete actions) ||| Opciones avanzadas  (crear, editar, duplicar y borrar acciones)
+NEW ACTION ||| NUEVA ACCION
+Not valid. ||| No valido.
+Original restored. ||| Original restaurado.
 guided add_app: asks for the missing data ||| add_app guiado: pide los datos que faltan
 type inferred from URL/ID ||| tipo deducido de URL/ID
 help_topic: all topics ||| help_topic: todos los temas
@@ -3530,15 +3578,15 @@ function AI-BuildActions {
     }
 
     # ---------------- NetAgent bridge and generic function call ----------------
-    AI-Def 'netagent_list' 'netagent' 'safe' 'Lists the NetAgent network actions (ping, discovery, Wi-Fi AP, DNS, ports, traceroute, firewall...) with their parameters, and the saved presets. Use it before netagent_run.' ([ordered]@{ filter = (AI-PS 'Optional word to filter by (e.g. wifi, dns, port)') }) @() {
+    AI-Def 'netagent_list' 'netagent' 'safe' 'Lists ALL the NetAgent actions (built-in and the ones the user created or modified: ping, discovery, Wi-Fi AP, DNS, ports, traceroute, firewall, custom commands...) with title, description and parameters, and the saved presets. If an action has no description, the text shows what it runs: infer from it whether it is what the user needs. Use it before netagent_run.' ([ordered]@{ filter = (AI-PS 'Optional word to filter by (e.g. wifi, dns, port)') }) @() {
         param($a, $ctx)
         $c = NA-WebCatalog
         $f = ([string]$a.filter).ToLowerInvariant()
         $rows = @()
         foreach ($x in $c.actions) {
-            if ($f -and -not (([string]$x.name + ' ' + [string]$x.description + ' ' + [string]$x.group).ToLowerInvariant().Contains($f))) { continue }
+            if ($f -and -not (([string]$x.name + ' ' + [string]$x.title + ' ' + [string]$x.description + ' ' + [string]$x.group).ToLowerInvariant().Contains($f))) { continue }
             $ps = @($x.props | ForEach-Object { $_.name + $(if ($_.required) { '*' } else { '' }) }) -join ', '
-            $d = [string]$x.description; if ($d.Length -gt 110) { $d = $d.Substring(0, 110) }
+            $d = [string]$x.title + ' - ' + [string]$x.description; if ($d.Length -gt 200) { $d = $d.Substring(0, 200) }
             $rows += "$($x.name) [$($x.risk)] ($ps): $d"
         }
         $pr = @($c.presets | ForEach-Object { $p = $_; $av = (@($p.args.Keys) | ForEach-Object { "$_=$($p.args[$_])" }) -join ' '; "$($p.name) -> $($p.action) $av" })

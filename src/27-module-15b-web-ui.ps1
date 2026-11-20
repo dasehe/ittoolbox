@@ -255,8 +255,8 @@ function UI-BuildState {
     $o.netagent = UI-Try {
         if ($null -eq $script:NA_State) { NA-LoadState }
         $cat = NA-WebCatalog
-        [ordered]@{ url = [string]$script:NA_State.Config.Url; model = [string]$script:NA_State.Config.Model; actions = $cat.actions; presets = $cat.presets }
-    } @{ url = ''; model = ''; actions = @(); presets = @() }
+        [ordered]@{ url = [string]$script:NA_State.Config.Url; model = [string]$script:NA_State.Config.Model; actions = $cat.actions; presets = $cat.presets; deleted = @($script:NA_State.Deleted).Count }
+    } @{ url = ''; model = ''; actions = @(); presets = @(); deleted = 0 }
     $o.actions = @(UI-Try {
         if ($null -eq $script:AI_Actions) { AI-BuildActions }
         foreach ($k in @($script:AI_Actions.Keys)) {
@@ -1577,6 +1577,21 @@ function UI-BuildOps {
         [void](NA-PresetSave (UI-Str $a.name 40) (UI-Str $a.action 60) $av)
         UI-Result 1
     }
+    UI-Op 'netagent.action' $false $true 'NetAgent action' {
+        param($a)
+        [void](NA-WebCatalog)
+        $m = [string]$a.mode
+        $res = ''
+        switch ($m) {
+            'save' { $sp = [ordered]@{}; if ($a.spec -is [System.Collections.IDictionary]) { foreach ($k in @($a.spec.Keys)) { $sp[[string]$k] = $a.spec[$k] } }; $res = NA-ActionSave $sp ([string]$a.orig) }
+            'delete' { NA-RemoveAction (UI-Str $a.name 60) }
+            'duplicate' { NA-ActionDuplicate (UI-Str $a.name 60) (UI-Str $a.newName 60); $res = (UI-Str $a.newName 60) }
+            'reset' { NA-ActionReset (UI-Str $a.name 60); $res = (UI-Str $a.name 60) }
+            'restore' { NA-RestoreDeleted }
+            default { throw 'Unknown mode.' }
+        }
+        UI-Result @{ ok = $true; name = [string]$res }
+    }
     UI-Op 'netagent.selftest' $true $false 'NetAgent self-test' { param($a) [void](Invoke-NetAgent -SelfTest) }
 
     # ---------------- Web UI itself ----------------
@@ -1606,7 +1621,7 @@ function UI-BuildOps {
         } else { Show-ItbConsole }
         $script:UI_Sync.HideWin = [bool]($on -and $ok)
         UI-PublishState
-        UI-Result @{ ok = $ok; hidden = [bool]$script:UI_Hidden }
+        UI-Result @{ ok = $ok; hidden = [bool]$script:UI_Hidden; note = [string]$script:UI_HideNote }
     }
 }
 
@@ -1774,46 +1789,93 @@ function UI-ReloadData {
 # them finished), and watches dead / cancelled workers.
 # ---- hide / show the PowerShell window while the Web UI is open (v4.29.0) ----------------------
 $script:UI_Hidden = $false; $script:UI_HiddenHwnd = [IntPtr]::Zero
-function Get-ItbWindowHandle {
-    if ([Environment]::OSVersion.Platform -ne 'Win32NT') { return [IntPtr]::Zero }
+function Initialize-ItbWin {
+    if ([Environment]::OSVersion.Platform -ne 'Win32NT') { return $false }
     try {
-        if (-not ('ItbWin' -as [type])) {
+        if (-not ('ItbWin2' -as [type])) {
             Add-Type -TypeDefinition @'
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
-public static class ItbWin {
+public static class ItbWin2 {
+    delegate bool EnumProc(IntPtr h, IntPtr l);
     [DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow();
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint f);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint c);
+    public static IntPtr RootOwner(IntPtr h) { return h == IntPtr.Zero ? IntPtr.Zero : GetAncestor(h, 3); }
+    public static IntPtr[] TopWindows(uint pid) {
+        List<IntPtr> l = new List<IntPtr>();
+        EnumWindows(delegate (IntPtr h, IntPtr x) {
+            uint p; GetWindowThreadProcessId(h, out p);
+            if (p == pid && IsWindowVisible(h) && GetWindow(h, 4) == IntPtr.Zero) l.Add(h);
+            return true;
+        }, IntPtr.Zero);
+        return l.ToArray();
+    }
 }
 '@
         }
-        $h = [ItbWin]::GetConsoleWindow()
-        if ($h -ne [IntPtr]::Zero -and [ItbWin]::IsWindowVisible($h)) { return $h }
-        # Windows Terminal: the console window is a hidden pseudo window; use the first ancestor with a real window
+        return $true
+    } catch { return $false }
+}
+# Candidate windows that show this console, best first: the console window, its root owner (Windows Terminal /
+# ConPTY pseudo console), then the top-level windows of the ancestor processes (terminal host).
+function Get-ItbWindowCandidates {
+    $l = New-Object System.Collections.ArrayList
+    if (-not (Initialize-ItbWin)) { return @() }
+    try {
+        $h = [ItbWin2]::GetConsoleWindow()
+        if ($h -ne [IntPtr]::Zero) {
+            if ([ItbWin2]::IsWindowVisible($h)) { [void]$l.Add($h) }
+            $o = [ItbWin2]::RootOwner($h)
+            if ($o -ne [IntPtr]::Zero -and $o -ne $h -and [ItbWin2]::IsWindowVisible($o) -and -not $l.Contains($o)) { [void]$l.Add($o) }
+        }
         $cur = $PID
         for ($i = 0; $i -lt 8; $i++) {
             $pp = $null; try { $pp = (Get-CimInstance Win32_Process -Filter "ProcessId=$cur" -ErrorAction Stop).ParentProcessId } catch { break }
             if (-not $pp -or $pp -eq $cur) { break }
-            $pr = Get-Process -Id $pp -ErrorAction SilentlyContinue
-            if (-not $pr) { break }
-            if ($pr.MainWindowHandle -ne [IntPtr]::Zero) { return $pr.MainWindowHandle }
+            foreach ($w in @([ItbWin2]::TopWindows([uint32]$pp))) { if (-not $l.Contains($w)) { [void]$l.Add($w) } }
             $cur = $pp
         }
     } catch { }
+    return @($l)
+}
+function Get-ItbWindowHandle {
+    $c = @(Get-ItbWindowCandidates)
+    if ($c.Count) { return $c[0] }
     return [IntPtr]::Zero
 }
+# Hides the window and VERIFIES it: ShowWindow(0) alone can silently do nothing (pseudo consoles, other owner).
 function Hide-ItbConsole {
-    $h = Get-ItbWindowHandle
-    if ($h -eq [IntPtr]::Zero) { return $false }
-    try { [void][ItbWin]::ShowWindow($h, 0); $script:UI_HiddenHwnd = $h; $script:UI_Hidden = $true; return $true } catch { return $false }
+    $script:UI_HideNote = ''
+    foreach ($h in @(Get-ItbWindowCandidates)) {
+        try {
+            [void][ItbWin2]::ShowWindow($h, 0)
+            Start-Sleep -Milliseconds 120
+            if (-not [ItbWin2]::IsWindowVisible($h)) { $script:UI_HiddenHwnd = $h; $script:UI_Hidden = $true; return $true }
+        } catch { }
+    }
+    # last resort: minimize (it stays in the taskbar but out of the way)
+    foreach ($h in @(Get-ItbWindowCandidates)) {
+        try {
+            [void][ItbWin2]::ShowWindow($h, 6)
+            Start-Sleep -Milliseconds 120
+            if ([ItbWin2]::IsIconic($h) -or -not [ItbWin2]::IsWindowVisible($h)) { $script:UI_HiddenHwnd = $h; $script:UI_Hidden = $true; $script:UI_HideNote = 'minimized'; return $true }
+        } catch { }
+    }
+    return $false
 }
 function Show-ItbConsole {
     $h = $script:UI_HiddenHwnd
     $script:UI_Hidden = $false
-    if ($h -eq [IntPtr]::Zero) { return }
-    try { [void][ItbWin]::ShowWindow($h, 9); [void][ItbWin]::SetForegroundWindow($h) } catch { }
+    if ($null -eq $h -or $h -eq [IntPtr]::Zero) { return }
+    try { [void][ItbWin2]::ShowWindow($h, 5); [void][ItbWin2]::ShowWindow($h, 9); [void][ItbWin2]::SetForegroundWindow($h) } catch { }
     $script:UI_HiddenHwnd = [IntPtr]::Zero
 }
 # Called from the main loop: when the browser stopped answering the heartbeat, bring the window back.
@@ -2815,6 +2877,45 @@ function debounce(fn, ms) { var t; return function () { var a = arguments, th = 
 
 /* ---------------------------------------------------------------- i18n --- */
 var ES = {
+  'Local network': 'Red local', 'Discovery': 'Descubrimiento', 'Diagnostics': 'Diagn\u00f3stico', 'Connections and security': 'Conexiones y seguridad', 'Other': 'Otras',
+  'Local networks (IP and mask)': 'Redes locales (IP y m\u00e1scara)',
+  'Public IP': 'IP p\u00fablica',
+  'Ping sweep of a network': 'Barrido ping de una red',
+  'Discover devices on the network': 'Descubrir equipos de la red',
+  'Detailed network scan (nmap)': 'Escaneo detallado de la red (nmap)',
+  'Scan the ports of a host': 'Escanear los puertos de un equipo',
+  'ARP table': 'Tabla ARP',
+  'Wi-Fi: connected AP, BSSID and signal': 'Wi-Fi: AP conectado, BSSID y se\u00f1al',
+  'Network interfaces': 'Interfaces de red',
+  'Check network tools (nmap, tshark...)': 'Comprobar herramientas de red (nmap, tshark...)',
+  'Trace the route to a host': 'Trazar la ruta hasta un equipo',
+  'Resolve a name (DNS)': 'Resolver un nombre (DNS)',
+  'Full IP configuration': 'Configuraci\u00f3n IP completa',
+  'Ports listening on this PC': 'Puertos en escucha de este PC',
+  'Test a TCP port': 'Probar un puerto TCP',
+  'Ping a host': 'Hacer ping a un equipo',
+  'Path MTU to a host': 'MTU de la ruta hasta un equipo',
+  'Active connections': 'Conexiones activas',
+  'Routing table': 'Tabla de rutas',
+  'Check the default gateway': 'Comprobar la puerta de enlace',
+  'DNS servers in use': 'Servidores DNS en uso',
+  'Resolve a name using a given DNS server': 'Resolver un nombre con un servidor DNS concreto',
+  'Reverse DNS (IP to name)': 'DNS inverso (IP a nombre)',
+  'Check a web address (HTTP)': 'Comprobar una direcci\u00f3n web (HTTP)',
+  'Is there Internet?': '\u00bfHay Internet?',
+  'Network adapters status': 'Estado de los adaptadores de red',
+  'Adapter traffic': 'Tr\u00e1fico de los adaptadores',
+  'Windows Firewall status': 'Estado del Firewall de Windows',
+  'Saved Wi-Fi profiles': 'Perfiles Wi-Fi guardados',
+  'Shared folders (SMB)': 'Carpetas compartidas (SMB)',
+  'Wake a PC (Wake on LAN)': 'Encender un PC (Wake on LAN)',
+  'Flush the DNS cache': 'Vaciar la cach\u00e9 DNS',
+  'List the files of a folder': 'Listar los archivos de una carpeta',
+  'Read a text file': 'Leer un archivo de texto',
+  'Search text in files': 'Buscar texto en archivos',
+  'Find the connected AP in my list': 'Buscar el AP conectado en mi lista',
+  'Find an AP in Meraki': 'Buscar un AP en Meraki',
+  'Start NetAgent': 'Iniciar NetAgent', 'Advanced options': 'Opciones avanzadas', 'Actions': 'Acciones', 'New action': 'Nueva acci\u00f3n', 'Title': 'T\u00edtulo', 'Internal name': 'Nombre interno', 'Description': 'Descripci\u00f3n', 'Command': 'Comando', 'Shell': 'Int\u00e9rprete', 'Risk': 'Riesgo', 'Timeout (s)': 'Tiempo m\u00e1ximo (s)', 'Parameters': 'Par\u00e1metros', 'Duplicate': 'Duplicar', 'Restore original': 'Restaurar original', 'Bring back deleted built-ins': 'Recuperar las integradas borradas', 'Back to actions': 'Volver a las acciones', 'Edit': 'Editar', 'Delete action': 'Borrar acci\u00f3n', 'Name of the copy': 'Nombre de la copia', 'Built-in code: duplicate it to change title, description, risk or parameters.': 'C\u00f3digo integrado: dupl\u00edcalo para cambiar t\u00edtulo, descripci\u00f3n, riesgo o par\u00e1metros.', 'Use {name} placeholders in the command: each one becomes a parameter.': 'Usa marcadores {nombre} en el comando: cada uno pasa a ser un par\u00e1metro.', 'One per line: name | type | required or optional | description': 'Una por l\u00ednea: nombre | tipo | required u optional | descripci\u00f3n', 'Create, edit, duplicate or delete actions. They are saved in the app, exported with the NetAgent settings and the AI can use them.': 'Crea, edita, duplica o borra acciones. Se guardan en la app, se exportan con los ajustes de NetAgent y la IA puede usarlas.', 'custom': 'propia', 'modified': 'modificada',
   'Presets': 'Presets', 'Save as preset': 'Guardar como preset', 'Preset name': 'Nombre del preset', 'Delete preset': 'Borrar preset', 'Pick an action or a preset on the left.': 'Elige una acci\u00f3n o un preset a la izquierda.',
   'Network tools without AI: pick an action or a preset, fill the form and run it. The AI chat is optional.': 'Herramientas de red sin IA: elige una acci\u00f3n o un preset, rellena el formulario y ejec\u00fatalo. El chat con IA es opcional.',
   'Use this folder': 'Usar esta carpeta',
@@ -3524,10 +3625,11 @@ function renderHideBox(s) {
 /* heartbeat from a Web Worker so a background tab still answers (the PowerShell window returns when it stops) */
 (function () {
   try {
-    var src = 'setInterval(function(){fetch("/api/ping?hb=1",{cache:"no-store",credentials:"same-origin"}).catch(function(){});},3000);';
+    var src = 'setInterval(function(){fetch(' + JSON.stringify(location.origin + '/api/ping?hb=1') + ',{cache:"no-store",credentials:"same-origin"}).catch(function(){});},3000);';
     var w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
     window.addEventListener('pagehide', function () { try { w.terminate(); } catch (e) { } });
-  } catch (e) { setInterval(function () { fetch('/api/ping?hb=1', { cache: 'no-store', credentials: 'same-origin' }).catch(function () { }); }, 3000); }
+  } catch (e) { }
+  setInterval(function () { fetch('/api/ping?hb=1', { cache: 'no-store', credentials: 'same-origin' }).catch(function () { }); }, 4000);
 })();
 function navLabel(id) { if (id === 'rfiles') { return t('Remote files'); } var n = NAV.filter(function (x) { return x.id === id; })[0]; return n ? t(n.l) : id; }
 function go(p, force) {
@@ -5107,7 +5209,7 @@ PAGES.actions = {
     var left = '<input class="in mb" id="aq" placeholder="' + esc(t('Filter actions...')) + '" value="' + esc(S.f.aq) + '"><div class="act-list">' + Object.keys(groups).sort().map(function (g) {
       return '<div class="muted small" style="padding:8px 10px 2px;text-transform:uppercase;letter-spacing:.7px">' + esc(g) + '</div>' + groups[g].map(function (a) { return '<button data-a="actPick" data-n="' + esc(a.name) + '" class="' + (cur && cur.name === a.name ? 'on' : '') + '"><span class="nm">' + esc(a.name) + '</span><span class="led ' + ({ safe: 'ok', confirm: 'warn', danger: 'err' }[a.risk] || '') + '"></span></button>'; }).join('');
     }).join('') + '</div>';
-    var right = cur ? '<div class="card"><h3 class="mono">' + esc(cur.name) + ' ' + riskBadge(cur.risk) + ' <span class="badge">' + esc(cur.group) + '</span></h3><div class="sub" style="font-size:13.5px;color:var(--fg2)">' + esc(cur.description) + '</div>' + actionForm(cur) +
+    var right = cur ? '<div class="card"><h3 class="mono">' + esc(cur.name) + ' ' + riskBadge(cur.risk) + ' <span class="badge">' + esc(t(cur.group)) + '</span></h3><div class="sub" style="font-size:13.5px;color:var(--fg2)">' + esc(cur.description) + '</div>' + actionForm(cur) +
       '<div id="actPlan" class="mt"></div><div class="btns mt">' + (cur.risk !== 'safe' ? btn(t('Preview plan'), 'actPlan', { ic: 'eye' }) : '') + btn(t('Run'), 'actRun', { kind: cur.risk === 'danger' ? 'danger' : 'pri', ic: 'play' }) + '</div></div>'
       : '<div class="card">' + emptyBox('zap', t('Pick an action on the left.'), '') + '</div>';
     return hdr(t('Actions'), esc(t('Generated automatically from the action registry')) + ' \u00b7 ' + l.length + ' ' + esc(t('actions')) + ' \u00b7 ' + Object.keys(groups).length + ' ' + esc(t('groups')), '') +
@@ -5138,31 +5240,38 @@ A.actRun = function () {
 };
 
 /* ------------------------------------------------------------ NetAgent --- */
-var NA_GROUPS = ['Red local', 'Wi-Fi', 'Descubrimiento', 'Diagnostico', 'DNS', 'Conexiones y seguridad', 'Archivos', 'Otras'];
+var NA_GROUPS = ['Local network', 'Wi-Fi', 'Discovery', 'Diagnostics', 'DNS', 'Connections and security', 'Files', 'Other'];
 function naActs() { return arr((st().netagent || {}).actions); }
 function naPres() { return arr((st().netagent || {}).presets); }
 function naDef(n) { return naActs().filter(function (a) { return a.name === n; })[0]; }
+function naListHtml(act, cur) {
+  var q = norm(S.f.naq), groups = {};
+  naActs().filter(function (a) { return !q || norm(a.title + ' ' + t(a.title) + ' ' + a.name + ' ' + a.group + ' ' + a.description).indexOf(q) >= 0; }).forEach(function (a) { (groups[a.group] = groups[a.group] || []).push(a); });
+  return NA_GROUPS.filter(function (g) { return groups[g]; }).map(function (g) {
+    return '<div class="muted small" style="padding:8px 10px 2px;text-transform:uppercase;letter-spacing:.7px">' + esc(t(g)) + '</div>' + groups[g].map(function (a) {
+      var tag = a.kind === 'default' ? '' : ' <span class="badge">' + esc(t(a.kind)) + '</span>';
+      return '<button data-a="' + act + '" data-n="' + esc(a.name) + '" class="' + (cur && cur === a.name ? 'on' : '') + '"><span class="nm" style="font-family:inherit">' + esc(t(a.title)) + '</span>' + tag + '</button>';
+    }).join('');
+  }).join('');
+}
 PAGES.netagent = {
   render: function () {
-    var acts = naActs(), q = norm(S.f.naq), cur = naDef(S.f.naAct), groups = {}, pres = naPres();
-    acts.filter(function (a) { return !q || norm(a.name + ' ' + a.group + ' ' + a.description).indexOf(q) >= 0; }).forEach(function (a) { (groups[a.group] = groups[a.group] || []).push(a); });
+    var na = st().netagent || {}, cur = naDef(S.f.naAct), pres = naPres();
+    var top = '<div class="grid g2" style="align-items:start"><div class="card"><h3>' + ico('wifi') + 'NetAgent</h3><div class="sub">' + esc(t('Network tools without AI: pick an action or a preset, fill the form and run it. The AI chat is optional.')) + '</div>' +
+      '<div class="btns">' + btn(t('Start NetAgent'), 'menuRun', { kind: 'pri', ic: 'play', data: 'data-id="Invoke-NetAgent"' }) + btn(t('Advanced options'), 'naAdv', { ic: 'gear' }) + btn(t('Self-test'), 'naTest', { ic: 'check' }) + '</div></div>' + naLlmCard() + '</div>';
+    if (S.f.naAdv) { return hdr('NetAgent', '', '') + top + naAdvHtml(); }
     var presH = pres.length ? '<div class="muted small" style="padding:4px 10px 2px;text-transform:uppercase;letter-spacing:.7px">' + esc(t('Presets')) + '</div>' + pres.map(function (p, i) {
       return '<div style="display:flex;gap:4px;align-items:center"><button data-a="naPreset" data-i="' + i + '" style="flex:1;text-align:left"><span class="nm">' + esc(p.name) + '</span></button>' + (p.builtin ? '' : '<button data-a="naPresetDel" data-i="' + i + '" class="ghost" title="' + esc(t('Delete')) + '">' + ico('trash') + '</button>') + '</div>';
     }).join('') : '';
-    var left = '<input class="in mb" id="naq" placeholder="' + esc(t('Filter actions...')) + '" value="' + esc(S.f.naq) + '">' + '<div class="act-list">' + presH + NA_GROUPS.filter(function (g) { return groups[g]; }).map(function (g) {
-      return '<div class="muted small" style="padding:8px 10px 2px;text-transform:uppercase;letter-spacing:.7px">' + esc(g) + '</div>' + groups[g].map(function (a) { return '<button data-a="naPick" data-n="' + esc(a.name) + '" class="' + (cur && cur.name === a.name ? 'on' : '') + '"><span class="nm">' + esc(a.name) + '</span></button>'; }).join('');
-    }).join('') + '</div>';
-    var right = cur ? '<div class="card"><h3 class="mono">' + esc(cur.name) + ' ' + riskBadge(cur.risk) + ' <span class="badge">' + esc(cur.group) + '</span></h3><div class="sub" style="font-size:13.5px;color:var(--fg2)">' + esc(cur.description) + '</div>' + actionForm(cur) +
-      '<div id="naPlan" class="mt"></div><div class="btns mt">' + btn(t('Run'), 'naRun', { kind: cur.risk === 'danger' ? 'danger' : 'pri', ic: 'play' }) + btn(t('Save as preset'), 'naSave', { ic: 'save' }) + '</div></div>'
+    var left = '<input class="in mb" id="naq" placeholder="' + esc(t('Filter actions...')) + '" value="' + esc(S.f.naq) + '"><div class="act-list">' + naListHtml('naPick', cur && cur.name) + presH + '</div>';
+    var right = cur ? '<div class="card"><h3>' + esc(t(cur.title)) + ' ' + riskBadge(cur.risk) + ' <span class="badge">' + esc(t(cur.group)) + '</span></h3><div class="sub" style="font-size:13.5px;color:var(--fg2)">' + esc(cur.description) + '</div>' + actionForm(cur) +
+      '<div id="naPlan" class="mt"></div><div class="btns mt">' + btn(t('Run'), 'naRun', { kind: cur.risk === 'danger' ? 'danger' : 'pri', ic: 'play' }) + btn(t('Save as preset'), 'naPresetSave', { ic: 'save' }) + '</div></div>'
       : '<div class="card">' + emptyBox('zap', t('Pick an action or a preset on the left.'), '') + '</div>';
-    return hdr('NetAgent', esc(t('Network tools without AI: pick an action or a preset, fill the form and run it. The AI chat is optional.')) + ' \u00b7 ' + acts.length + ' ' + esc(t('actions')), '') +
-      '<div class="grid" style="grid-template-columns:minmax(220px,300px) 1fr;align-items:start"><div class="card" style="padding:10px">' + left + '</div>' + right + '</div>' +
-      '<div class="grid g2 mt"><div class="card"><h3>' + ico('wifi') + esc(t('Open NetAgent')) + '</h3><div class="sub">' + esc(t('NetAgent runs in the task panel: type your requests there; /salir closes it.')) + '</div>' +
-      btn(t('Open NetAgent'), 'menuRun', { kind: 'pri', ic: 'play', data: 'data-id="Invoke-NetAgent"' }) + '</div>' +
-      '<div class="card"><h3>' + ico('check') + esc(t('Self-test')) + '</h3><div class="sub">' + esc(t('Offline checks, no Ollama needed.')) + '</div>' + btn(t('Run'), 'naTest', { ic: 'play' }) + '</div>' + naLlmCard() + '</div>';
+    return hdr('NetAgent', esc(t('Actions')) + ' \u00b7 ' + naActs().length, '') + top +
+      '<div class="grid mt" style="grid-template-columns:minmax(230px,320px) 1fr;align-items:start"><div class="card" style="padding:10px">' + left + '</div>' + right + '</div>';
   },
   mount: function () {
-    var qi = $('#naq'); if (qi) { qi.addEventListener('input', debounce(function () { S.f.naq = qi.value; render(true); }, 150)); }
+    var qi = $('#naq'); if (qi) { qi.addEventListener('input', debounce(function () { S.f.naq = qi.value; render(true); var e = $('#naq'); if (e) { e.focus(); e.setSelectionRange(e.value.length, e.value.length); } }, 150)); }
     var v = S.f.naVals || {};
     $$('[data-ap]').forEach(function (e) {
       var n = e.getAttribute('data-ap'); if (v[n] == null) { return; }
@@ -5174,13 +5283,64 @@ PAGES.netagent = {
     sel.addEventListener('change', A.naLoad);
   }
 };
+function naAdvHtml() {
+  var na = st().netagent || {}, ed = S.f.naEdit;
+  var left = '<input class="in mb" id="naq" placeholder="' + esc(t('Filter actions...')) + '" value="' + esc(S.f.naq) + '"><div class="btns mb">' + btn(t('New action'), 'naNew', { kind: 'pri', ic: 'plus' }) + (na.deleted ? btn(t('Bring back deleted built-ins') + ' (' + na.deleted + ')', 'naRestore', { ic: 'refresh' }) : '') + '</div><div class="act-list">' + naListHtml('naEditPick', ed && ed.orig) + '</div>';
+  var right = ed ? naEditorHtml(ed) : '<div class="card">' + emptyBox('gear', t('Create, edit, duplicate or delete actions. They are saved in the app, exported with the NetAgent settings and the AI can use them.'), '') + '</div>';
+  return '<div class="btns mt">' + btn(t('Back to actions'), 'naAdvOff', { ic: 'back' }) + '</div><div class="grid mt" style="grid-template-columns:minmax(230px,320px) 1fr;align-items:start"><div class="card" style="padding:10px">' + left + '</div>' + right + '</div>';
+}
+function naEditorHtml(ed) {
+  var ro = (!ed.isNew && ed.kind !== 'custom') ? ' readonly' : '';
+  var cmd = ed.type === 'command' ?
+    '<label class="f">' + esc(t('Shell')) + '<select class="in" name="shell"><option' + (ed.shell === 'powershell' ? ' selected' : '') + '>powershell</option><option' + (ed.shell === 'cmd' ? ' selected' : '') + '>cmd</option></select></label>' +
+    '<label class="f">' + esc(t('Command')) + '<textarea class="in mono" name="command" rows="5" spellcheck="false">' + esc(ed.command) + '</textarea><span class="small muted">' + esc(t('Use {name} placeholders in the command: each one becomes a parameter.')) + '</span></label>' +
+    '<label class="f">' + esc(t('Timeout (s)')) + '<input class="in" name="timeout" type="number" min="5" max="3600" value="' + esc(ed.timeout || 120) + '"></label>'
+    : '<div class="small muted mb">' + esc(t('Built-in code: duplicate it to change title, description, risk or parameters.')) + ' <span class="mono">' + esc(ed.fn) + '</span></div>';
+  return '<div class="card" id="naEd"><h3>' + esc(ed.isNew ? t('New action') : t(ed.title || ed.orig)) + ' ' + (ed.isNew ? '' : '<span class="badge">' + esc(t(ed.kind)) + '</span>') + '</h3><div class="form">' +
+    '<label class="f">' + esc(t('Title')) + '<input class="in" name="title" value="' + esc(ed.isNew ? ed.title : t(ed.title)) + '"></label>' +
+    '<label class="f">' + esc(t('Internal name')) + '<input class="in mono" name="name" value="' + esc(ed.orig) + '"' + ro + '></label>' +
+    '<label class="f">' + esc(t('Description')) + '<textarea class="in" name="description" rows="3">' + esc(ed.rawDesc) + '</textarea></label>' +
+    '<label class="f">' + esc(t('Risk')) + '<select class="in" name="risk"><option value="safe"' + (ed.risk === 'safe' ? ' selected' : '') + '>safe</option><option value="confirm"' + (ed.risk !== 'safe' ? ' selected' : '') + '>confirm</option></select></label>' + cmd +
+    '<label class="f">' + esc(t('Parameters')) + '<textarea class="in mono" name="params" rows="4" spellcheck="false">' + esc(ed.paramsText) + '</textarea><span class="small muted">' + esc(t('One per line: name | type | required or optional | description')) + '</span></label></div>' +
+    '<div class="btns mt">' + btn(t('Save'), 'naEdSave', { kind: 'pri', ic: 'check' }) + (ed.isNew ? '' : btn(t('Duplicate'), 'naEdDup', { ic: 'copy' }) + (ed.kind === 'modified' ? btn(t('Restore original'), 'naEdReset', { ic: 'refresh' }) : '') + btn(t('Delete action'), 'naEdDel', { kind: 'danger', ic: 'trash' })) + '</div></div>';
+}
+function naReload(sel) {
+  return loadState().then(function () {
+    var d = sel && naDef(sel);
+    S.f.naEdit = d ? { orig: d.name, isNew: false, kind: d.kind, type: d.type, title: d.title, rawDesc: d.rawDesc, risk: d.risk, shell: d.shell || 'powershell', command: d.command, fn: d.fn, timeout: d.timeout, paramsText: d.paramsText } : null;
+    render(true);
+  });
+}
+A.naAdv = function () { S.f.naAdv = true; S.f.naEdit = null; render(true); };
+A.naAdvOff = function () { S.f.naAdv = false; render(true); };
+A.naNew = function () { S.f.naEdit = { orig: '', isNew: true, kind: 'custom', type: 'command', title: '', rawDesc: '', risk: 'confirm', shell: 'powershell', command: '', fn: '', timeout: 120, paramsText: '' }; render(true); };
+A.naEditPick = function (el) { var d = naDef(el.getAttribute('data-n')); if (d) { naReload(d.name); } };
+function naEdVals() { var v = {}; $$('#naEd [name]').forEach(function (i) { v[i.name] = i.value; }); return v; }
+A.naEdSave = function () {
+  var ed = S.f.naEdit; if (!ed) { return; } var v = naEdVals();
+  if (ed.isNew && !v.name) { toast(t('Internal name') + '?', 'warn'); return; }
+  quick('netagent.action', { mode: 'save', orig: ed.orig, spec: v }, t('Saved.')).then(function (r) { naReload((r && r.name) || ed.orig); }).catch(function () { });
+};
+A.naEdDup = function () {
+  var ed = S.f.naEdit; if (!ed) { return; }
+  promptBox(t('Duplicate'), t('Name of the copy'), ed.orig + '_copy', {}).then(function (n) {
+    if (!n) { return; }
+    quick('netagent.action', { mode: 'duplicate', name: ed.orig, newName: n }, t('Saved.')).then(function (r) { naReload((r && r.name) || n); }).catch(function () { });
+  });
+};
+A.naEdDel = function () {
+  var ed = S.f.naEdit; if (!ed) { return; }
+  confirmBox(t('Delete action'), '<p>' + esc(t(ed.title || ed.orig)) + '</p>', { danger: true, ok: t('Delete') }).then(function (ok) { if (ok) { quick('netagent.action', { mode: 'delete', name: ed.orig }, t('Deleted.')).then(function () { naReload(null); }).catch(function () { }); } });
+};
+A.naEdReset = function () { var ed = S.f.naEdit; if (!ed) { return; } quick('netagent.action', { mode: 'reset', name: ed.orig }, t('Saved.')).then(function () { naReload(ed.orig); }).catch(function () { }); };
+A.naRestore = function () { quick('netagent.action', { mode: 'restore' }, t('Saved.')).then(function () { naReload(null); }).catch(function () { }); };
 A.naPick = function (el) { S.f.naAct = el.getAttribute('data-n'); S.f.naVals = {}; render(true); };
 A.naPreset = function (el) { var p = naPres()[+el.getAttribute('data-i')]; if (!p) { return; } S.f.naAct = p.action; S.f.naVals = p.args || {}; S.f.naPname = p.name; render(true); };
 A.naPresetDel = function (el) {
   var p = naPres()[+el.getAttribute('data-i')]; if (!p) { return; }
   confirmBox(t('Delete preset'), '<p>' + esc(p.name) + '</p>', { danger: true, ok: t('Delete') }).then(function (ok) { if (ok) { quick('netagent.preset', { mode: 'delete', name: p.name }, t('Deleted.')).then(function () { loadState().then(function () { render(true); }); }).catch(function () { }); } });
 };
-A.naSave = function () {
+A.naPresetSave = function () {
   var a = naDef(S.f.naAct); if (!a) { return; }
   var args = actionArgs(); S.f.naVals = args;
   promptBox(t('Save as preset'), t('Preset name'), S.f.naPname || a.name, {}).then(function (n) {

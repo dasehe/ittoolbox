@@ -395,6 +395,44 @@ Check 'ai mode: netagent_run / netagent_list / call_function bridge' {
     $have -and ([string]$l -match 'wifi_info') -and $p1.Risk -eq 'safe' -and @($p2.Needs).Count -eq 1 -and $p3.Error -and $p4.Ctx.Args['host'] -eq '8.8.8.8' -and $c1.Ctx.Name -eq 'NA-WifiGen' -and $c1.Ctx.Splat['scan'] -eq $true -and $c2.Error -and $c3.Error -and $d['call_function'].risk -eq 'danger'
 }
 
+Check 'netagent advanced: edit, duplicate, delete, reset, titles, export-ready, AI description' {
+    function NA-SaveState { }
+    $script:NA_State = NA-NewState; NA-LoadActions
+    $ti = (NA-TitleOf $script:NA_Actions['wifi_info']) -eq 'Wi-Fi: connected AP, BSSID and signal'
+    $sorted = @(NA-SortedActions); $ok0 = $sorted.Count -ge 30 -and ((NA-GroupOf $sorted[0]['name']) -eq 'Local network')
+    # new custom action without description: placeholders become parameters; the AI sees what it runs
+    $n = NA-ActionSave ([ordered]@{ name = 'mi_ping'; title = 'Mi ping'; description = ''; risk = 'safe'; shell = 'cmd'; command = 'ping -n 2 {host}'; timeout = '30'; params = '' }) ''
+    $c = $script:NA_Actions['mi_ping']
+    $ok1 = ($n -eq 'mi_ping') -and $c['parameters']['properties'].Contains('host') -and ((NA-DescOf $c) -like 'Runs (cmd): ping -n 2 {host}*') -and ((NA-KindOf 'mi_ping') -eq 'custom')
+    # edit a built-in: stored as modified copy, same name; rename refused
+    [void](NA-ActionSave ([ordered]@{ name = 'ping_host'; title = 'Ping rapido'; description = 'x'; risk = 'safe'; shell = 'cmd'; command = 'ping -n 1 {host}'; timeout = '20'; params = $null }) 'ping_host')
+    $ok2 = ((NA-KindOf 'ping_host') -eq 'modified') -and ((NA-TitleOf $script:NA_Actions['ping_host']) -eq 'Ping rapido') -and ($script:NA_Actions['ping_host']['command'] -eq 'ping -n 1 {host}')
+    $ren = $false; try { [void](NA-ActionSave ([ordered]@{ name = 'otro' }) 'ping_host') } catch { $ren = $true }
+    NA-ActionReset 'ping_host'
+    $ok3 = $ren -and ((NA-KindOf 'ping_host') -eq 'default') -and ($script:NA_Actions['ping_host']['command'] -ne 'ping -n 1 {host}')
+    # duplicate a built-in command action, edit the copy, delete it
+    NA-ActionDuplicate 'traceroute' 'mi_trace'
+    $d = $script:NA_Actions['mi_trace']
+    $ok4 = ($d['title'] -eq 'Trace the route to a host (copy)') -and ($d['command'] -eq $script:NA_Actions['traceroute']['command'])
+    $dup = $false; try { NA-ActionDuplicate 'traceroute' 'mi_trace' } catch { $dup = $true }
+    NA-RemoveAction 'mi_trace'; NA-RemoveAction 'flush_dns'
+    $ok5 = $dup -and -not $script:NA_Actions.Contains('mi_trace') -and -not $script:NA_Actions.Contains('flush_dns') -and (@($script:NA_State.Deleted) -contains 'flush_dns')
+    NA-RestoreDeleted
+    $ok6 = $script:NA_Actions.Contains('flush_dns')
+    # params text round trip + catalog fields for the web editor
+    $pt = NA-ParamsToText $script:NA_Actions['mi_ping']; $pp = NA-ParamsFromText $pt
+    $cat = NA-WebCatalog; $wc = @($cat.actions | Where-Object { $_.name -eq 'mi_ping' })[0]
+    $ok7 = $pp.props.Contains('host') -and $wc.kind -eq 'custom' -and $wc.command -like 'ping -n 2*' -and @($script:NA_State.Custom).Count -ge 1
+    $ok8 = $text.Contains("UI-Op 'netagent.action'") -and $text.Contains('A.naPresetSave') -and $text.Contains("'Start NetAgent'") -and $text.Contains('"4" { NA-LoadState; NA-LoadActions; NA-AdvMenu }')
+    $ti -and $ok0 -and $ok1 -and $ok2 -and $ok3 -and $ok4 -and $ok5 -and $ok6 -and $ok7 -and $ok8
+}
+
+Check 'web ui: hide window finds the real window, verifies it and the heartbeat uses an absolute URL' {
+    $ok1 = $text.Contains('ItbWin2') -and $text.Contains('GetAncestor') -and $text.Contains('Get-ItbWindowCandidates') -and $text.Contains('IsWindowVisible($h)')
+    $ok2 = $text.Contains('JSON.stringify(location.origin + ') -and $text.Contains("note = [string]`$script:UI_HideNote")
+    $ok1 -and $ok2
+}
+
 Check 'web ui: hidden console returns when the browser heartbeat stops' {
     $script:UI_Hidden = $true; $script:shown = 0; $script:pub = 0
     $script:UI_Sync = [hashtable]::Synchronized(@{ Beat = ([datetime]::UtcNow.AddSeconds(-40)).Ticks; HideWin = $true })

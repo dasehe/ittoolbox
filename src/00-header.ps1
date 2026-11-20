@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.30.0
+    ITToolBox v4.31.0
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -62,6 +62,19 @@
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
 
+    CHANGELOG v4.31.0:
+      FIX   "Hide the PowerShell window" did nothing: the page heartbeat (Web Worker) used a relative
+            URL that fails inside a blob worker, and ShowWindow was never verified. Now the window is
+            found through the console window, its root owner (Windows Terminal / ConPTY) and the
+            terminal host windows; the hide is verified (falls back to minimizing) and reports failure.
+      NEW   NetAgent page: Start NetAgent button and provider/model on top; actions with readable titles,
+            grouped, sorted and searchable (no command names).
+      NEW   NetAgent advanced options (console [4] / web): create, edit, duplicate and delete actions
+            (title, description, risk, shell, command with {placeholders}, parameters); built-in ones can
+            be modified (restore original) or deleted (bring back). Saved in the app and exported /
+            imported with the NetAgent settings. The AI lists and runs them: no description = inferred
+            from what the action runs.
+      FIX   Web: the NetAgent model "Save" button had been shadowed by the preset save handler.
     CHANGELOG v4.30.0:
       NEW   NetAgent WITHOUT AI: console menu [1] "Quick actions and presets" (also /rapido inside the
             AI chat): numbered actions by group (local network, Wi-Fi, discovery, diagnostics, DNS,

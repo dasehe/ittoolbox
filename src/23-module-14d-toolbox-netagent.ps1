@@ -1624,7 +1624,8 @@ function NA-EnsureParams($a) {
 }
 
 function NA-ValidateAction($a) {
-    foreach ($k in 'name', 'description') { if (-not $a[$k]) { throw "Falta '$k'" } }
+    if (-not $a['name']) { throw "Falta 'name'" }
+    if ($null -eq $a['description']) { $a['description'] = '' }
     if (([string]$a['name']) -cnotmatch $script:NA_NameRe -or $script:NA_Reserved -contains $a['name']) { throw 'Nombre invalido (minusculas, numeros y _; 3-41 caracteres)' }
     if ($a['type'] -eq 'builtin') {
         if (-not (Get-Command ([string]$a['function']) -ErrorAction SilentlyContinue)) { throw "Funcion nativa desconocida: $($a['function'])" }
@@ -1714,7 +1715,6 @@ function NA-ExecAction($a, $argsIn) {
     return (NA-RunShell (NA-RenderCommand $a $clean) $a['shell'] $to)
 }
 
-function NA-IsDefaultName([string]$n) { return [bool](@(NA-DefaultActions) | Where-Object { $_.name -eq $n }) }
 
 function NA-AddAction($a) {
     $a = NA-ValidateAction $a
@@ -1744,10 +1744,154 @@ function NA-SetRisk([string]$n, [string]$lvl) {
     NA-SaveState
 }
 
+$script:NA_Titles = @{
+    'local_networks' = 'Local networks (IP and mask)'
+    'public_ip' = 'Public IP'
+    'ping_sweep' = 'Ping sweep of a network'
+    'discover_network' = 'Discover devices on the network'
+    'scan_network_detailed' = 'Detailed network scan (nmap)'
+    'port_scan' = 'Scan the ports of a host'
+    'arp_table' = 'ARP table'
+    'wifi_info' = 'Wi-Fi: connected AP, BSSID and signal'
+    'list_interfaces' = 'Network interfaces'
+    'check_tools' = 'Check network tools (nmap, tshark...)'
+    'traceroute' = 'Trace the route to a host'
+    'dns_lookup' = 'Resolve a name (DNS)'
+    'ipconfig_all' = 'Full IP configuration'
+    'listening_ports' = 'Ports listening on this PC'
+    'test_port' = 'Test a TCP port'
+    'ping_host' = 'Ping a host'
+    'path_mtu' = 'Path MTU to a host'
+    'active_connections' = 'Active connections'
+    'routing_table' = 'Routing table'
+    'gateway_check' = 'Check the default gateway'
+    'dns_servers' = 'DNS servers in use'
+    'dns_lookup_server' = 'Resolve a name using a given DNS server'
+    'reverse_dns' = 'Reverse DNS (IP to name)'
+    'http_check' = 'Check a web address (HTTP)'
+    'internet_check' = 'Is there Internet?'
+    'adapters_status' = 'Network adapters status'
+    'adapter_traffic' = 'Adapter traffic'
+    'firewall_status' = 'Windows Firewall status'
+    'wifi_profiles' = 'Saved Wi-Fi profiles'
+    'smb_shares' = 'Shared folders (SMB)'
+    'wake_on_lan' = 'Wake a PC (Wake on LAN)'
+    'flush_dns' = 'Flush the DNS cache'
+    'list_files' = 'List the files of a folder'
+    'read_file' = 'Read a text file'
+    'search_files' = 'Search text in files'
+    'lookup_connected_ap' = 'Find the connected AP in my list'
+    'meraki_find_ap' = 'Find an AP in Meraki'
+}
+
+$script:NA_DefNames = $null
+function NA-IsDefaultName([string]$n) {
+    if ($null -eq $script:NA_DefNames) { $script:NA_DefNames = @(NA-DefaultActions | ForEach-Object { [string]$_.name }) }
+    return ($script:NA_DefNames -contains $n)
+}
+function NA-TitleOf($a) {
+    if ($a['title']) { return [string]$a['title'] }
+    $n = [string]$a['name']
+    if ($script:NA_Titles.ContainsKey($n)) { return [string]$script:NA_Titles[$n] }
+    $h = $n -replace '_', ' '
+    return ($h.Substring(0, 1).ToUpper() + $h.Substring(1))
+}
+# Description for humans and for the AI; without one it is derived from what the action does.
+function NA-DescOf($a) {
+    if ($a['description']) { return [string]$a['description'] }
+    if ($a['command']) { $c = ([string]$a['command']) -replace '\s+', ' '; if ($c.Length -gt 220) { $c = $c.Substring(0, 220) + '...' }; return "Runs ($($a['shell'])): $c" }
+    if ($a['function']) { return "Runs the built-in function $($a['function'])." }
+    return [string]$a['name']
+}
+function NA-KindOf([string]$n) {
+    $cu = @(@($script:NA_State.Custom) | Where-Object { $_ -and $_['name'] -eq $n }).Count -gt 0
+    $df = NA-IsDefaultName $n
+    if ($cu -and $df) { return 'modified' }
+    if ($cu) { return 'custom' }
+    return 'default'
+}
+function NA-GroupRank([string]$g) { $i = [array]::IndexOf(@($script:NA_Groups.Keys), $g); if ($i -lt 0) { return 99 }; return $i }
+# Actions ordered by group, then title.
+function NA-SortedActions {
+    return @($script:NA_Actions.Values | Sort-Object @{ Expression = { NA-GroupRank (NA-GroupOf $_['name']) } }, @{ Expression = { (NA-TitleOf $_).ToLowerInvariant() } })
+}
+function NA-ParamsToText($a) {
+    $props = $a['parameters']['properties']; $req = @($a['parameters']['required'])
+    $l = @(); if ($props) { foreach ($k in @($props.Keys)) { $p = $props[$k]; $ty = [string]$p['type']; if (-not $ty) { $ty = 'string' }; $rq = $(if ($req -contains $k) { 'required' } else { 'optional' }); $l += ("{0} | {1} | {2} | {3}" -f $k, $ty, $rq, [string]$p['description']) } }
+    return ($l -join "`n")
+}
+function NA-ParamsFromText([string]$Txt, $Existing = $null) {
+    $props = [ordered]@{}; $req = @()
+    foreach ($ln in @(([string]$Txt) -split "`r?`n")) {
+        if (-not $ln.Trim()) { continue }
+        $f = @($ln -split '\|', 4 | ForEach-Object { $_.Trim() })
+        if ($f[0] -cnotmatch '^[a-z][a-z0-9_]{0,30}$') { throw "Parameter name not valid: '$($f[0])' (lowercase, digits and _)." }
+        $ty = $(if ($f.Count -gt 1 -and $f[1] -in @('string', 'integer', 'number', 'boolean')) { $f[1] } else { 'string' })
+        $p = [ordered]@{}
+        if ($Existing -and $Existing.Contains($f[0])) { foreach ($k in @($Existing[$f[0]].Keys)) { $p[$k] = $Existing[$f[0]][$k] } }
+        $p['type'] = $ty
+        $p['description'] = $(if ($f.Count -gt 3) { ConvertTo-SafeText $f[3] 200 } else { '' })
+        $props[$f[0]] = $p
+        if ($f.Count -gt 2 -and $f[2] -match '^(?i:required|req|yes|true|1|\*)$') { $req += $f[0] }
+    }
+    return @{ props = $props; req = $req }
+}
+# Creates or modifies an action. Editing a built-in one stores a modified copy under the same name (Reset restores it).
+function NA-ActionSave($Spec, [string]$Orig = '') {
+    $base = $null; if ($Orig -and $script:NA_Actions.Contains($Orig)) { $base = $script:NA_Actions[$Orig] }
+    $a = [ordered]@{}
+    if ($base) { foreach ($k in @($base.Keys)) { $a[$k] = $base[$k] } } else { $a['type'] = 'command' }
+    $name = ([string]$Spec['name']).Trim()
+    if (-not $name) { $name = $Orig }
+    if ($Orig -and (NA-IsDefaultName $Orig) -and $name -ne $Orig) { throw 'A built-in action keeps its name: duplicate it to use another one.' }
+    if ($name -ne $Orig -and $script:NA_Actions.Contains($name)) { throw "An action called '$name' already exists." }
+    $a['name'] = $name
+    $ti = ConvertTo-SafeText ([string]$Spec['title']) 80
+    if ($ti) { $a['title'] = $ti } else { $a.Remove('title') }
+    $a['description'] = ConvertTo-SafeText ([string]$Spec['description']) 400
+    $rk = [string]$Spec['risk']; if ($rk -in @('safe', 'confirm')) { $a['risk'] = $rk }
+    if ($a['type'] -eq 'command') {
+        $sh = [string]$Spec['shell']; if ($sh -in @('powershell', 'cmd')) { $a['shell'] = $sh } elseif (-not $a['shell']) { $a['shell'] = 'powershell' }
+        $cm = [regex]::Replace([string]$Spec['command'], '[\x00-\x08\x0B\x0C\x0E-\x1F]', '').Trim()
+        if ($cm.Length -gt 4000) { throw 'The command is too long (4000 characters max).' }
+        $a['command'] = $cm
+        $to = 0; if ([int]::TryParse([string]$Spec['timeout'], [ref]$to) -and $to -ge 5 -and $to -le 3600) { $a['timeout'] = $to }
+    }
+    if ($null -ne $Spec['params']) {
+        $ex = $(if ($base -and $base['parameters']) { $base['parameters']['properties'] } else { $null })
+        $pp = NA-ParamsFromText ([string]$Spec['params']) $ex
+        $a['parameters'] = NA-Schema $pp.props $pp.req
+    }
+    if ($a['type'] -eq 'command') { $a = NA-EnsureParams $a }
+    if ($Orig -and $Orig -ne $name) { $script:NA_State.Custom = @(@($script:NA_State.Custom) | Where-Object { $_ -and $_['name'] -ne $Orig }); if ($script:NA_Actions.Contains($Orig)) { $script:NA_Actions.Remove($Orig) } }
+    NA-AddAction $a
+    return $name
+}
+function NA-ActionDuplicate([string]$Name, [string]$NewName) {
+    if (-not $script:NA_Actions.Contains($Name)) { throw "No existe la accion '$Name'" }
+    if ($script:NA_Actions.Contains($NewName)) { throw "An action called '$NewName' already exists." }
+    $c = NA-ClonePlain $script:NA_Actions[$Name]
+    $c['name'] = $NewName
+    $c['title'] = (NA-TitleOf $script:NA_Actions[$Name]) + ' (copy)'
+    if (-not $c['description']) { $c['description'] = NA-DescOf $script:NA_Actions[$Name] }
+    NA-AddAction $c
+}
+# Drops the modified copy of a built-in action (back to the original) / brings back deleted built-ins.
+function NA-ActionReset([string]$Name) {
+    if (-not (NA-IsDefaultName $Name)) { throw "'$Name' is not a built-in action." }
+    $script:NA_State.Custom = @(@($script:NA_State.Custom) | Where-Object { $_ -and $_['name'] -ne $Name })
+    $script:NA_State.Deleted = @(@($script:NA_State.Deleted) | Where-Object { $_ -ne $Name })
+    NA-SaveState; NA-LoadActions
+}
+function NA-RestoreDeleted {
+    $script:NA_State.Deleted = @()
+    NA-SaveState; NA-LoadActions
+}
+
 function NA-ToolsSchema {
     $t = New-Object System.Collections.ArrayList
     foreach ($a in $script:NA_Actions.Values) {
-        [void]$t.Add([ordered]@{ type = 'function'; function = [ordered]@{ name = $a['name']; description = $a['description']; parameters = $a['parameters'] } })
+        [void]$t.Add([ordered]@{ type = 'function'; function = [ordered]@{ name = $a['name']; description = (NA-DescOf $a); parameters = $a['parameters'] } })
     }
     return $t.ToArray()
 }
@@ -3312,18 +3456,18 @@ function NA-SelfTest {
 $script:NA_Web = $false
 $script:NA_AutoYes = $false
 $script:NA_Groups = [ordered]@{
-    'Red local'              = @('local_networks', 'public_ip', 'list_interfaces', 'adapters_status', 'adapter_traffic', 'ipconfig_all', 'routing_table', 'gateway_check', 'arp_table')
+    'Local network'              = @('local_networks', 'public_ip', 'list_interfaces', 'adapters_status', 'adapter_traffic', 'ipconfig_all', 'routing_table', 'gateway_check', 'arp_table')
     'Wi-Fi'                  = @('wifi_info', 'wifi_profiles', 'lookup_connected_ap', 'meraki_find_ap')
-    'Descubrimiento'         = @('ping_sweep', 'discover_network', 'scan_network_detailed', 'port_scan', 'wake_on_lan')
-    'Diagnostico'            = @('ping_host', 'traceroute', 'path_mtu', 'test_port', 'http_check', 'internet_check')
+    'Discovery'         = @('ping_sweep', 'discover_network', 'scan_network_detailed', 'port_scan', 'wake_on_lan')
+    'Diagnostics'            = @('ping_host', 'traceroute', 'path_mtu', 'test_port', 'http_check', 'internet_check')
     'DNS'                    = @('dns_lookup', 'dns_lookup_server', 'reverse_dns', 'dns_servers', 'flush_dns')
-    'Conexiones y seguridad' = @('listening_ports', 'active_connections', 'firewall_status', 'smb_shares')
-    'Archivos'               = @('list_files', 'read_file', 'search_files')
+    'Connections and security' = @('listening_ports', 'active_connections', 'firewall_status', 'smb_shares')
+    'Files'               = @('list_files', 'read_file', 'search_files')
 }
 
 function NA-GroupOf([string]$Name) {
     foreach ($g in $script:NA_Groups.Keys) { if ($script:NA_Groups[$g] -contains $Name) { return $g } }
-    return 'Otras'
+    return 'Other'
 }
 
 function NA-BuiltinPresets {
@@ -3407,8 +3551,8 @@ function NA-QuickMenu {
         Show-Header
         Show-PageTitle 'NETAGENT - ACCIONES RAPIDAS (sin IA)'
         $pre = @(NA-AllPresets)
-        $all = @($script:NA_Actions.Values)
-        if ($filter) { $f = $filter.ToLower(); $all = @($all | Where-Object { ([string]$_['name'] + ' ' + [string]$_['description']).ToLower().Contains($f) }) }
+        $all = @(NA-SortedActions)
+        if ($filter) { $f = $filter.ToLower(); $all = @($all | Where-Object { ((NA-TitleOf $_) + ' ' + [string]$_['name'] + ' ' + (NA-DescOf $_)).ToLower().Contains($f) }) }
         if ($pre.Count -gt 0 -and -not $filter) {
             Write-Host '  PRESETS  (P1, P2... para ejecutar)' -ForegroundColor Cyan
             for ($i = 0; $i -lt $pre.Count; $i++) {
@@ -3416,7 +3560,7 @@ function NA-QuickMenu {
                 if ($p['args'] -and $p['args'].Count) { $ar = '  ' + ((@($p['args'].Keys) | ForEach-Object { "$_=$($p['args'][$_])" }) -join ' ') }
                 $tag = ''; if (-not $p['builtin']) { $tag = ' *' }
                 Write-Host ("   P{0,-3}{1}{2}" -f ($i + 1), $p['name'], $tag) -ForegroundColor Green -NoNewline
-                Write-Host ("  -> {0}{1}" -f $p['action'], $ar) -ForegroundColor DarkGray
+                Write-Host ("  -> {0}{1}" -f (NA-TitleOf $script:NA_Actions[[string]$p['action']]), $ar) -ForegroundColor DarkGray
             }
             Write-Host '   (* = tuyo, D<n> lo borra)' -ForegroundColor DarkGray
             Write-Host ''
@@ -3424,24 +3568,25 @@ function NA-QuickMenu {
         $list = New-Object System.Collections.ArrayList
         $groups = [ordered]@{}
         foreach ($a in $all) { $g = NA-GroupOf $a['name']; if (-not $groups.Contains($g)) { $groups[$g] = New-Object System.Collections.ArrayList }; [void]$groups[$g].Add($a) }
-        foreach ($g in (@($script:NA_Groups.Keys) + 'Otras')) {
+        foreach ($g in (@($script:NA_Groups.Keys) + 'Other')) {
             if (-not $groups.Contains($g)) { continue }
             Write-Host ("  {0}" -f $g.ToUpper()) -ForegroundColor Cyan
             foreach ($a in $groups[$g]) {
                 [void]$list.Add($a)
-                $d = [string]$a['description']; if ($d.Length -gt 62) { $d = $d.Substring(0, 62) + '...' }
                 $rk = ''; if ($a['risk'] -ne 'safe') { $rk = ' [!]' }
-                Write-Host ("   {0,3}  {1,-24}" -f $list.Count, $a['name']) -ForegroundColor Yellow -NoNewline
-                Write-Host ("{0}{1}" -f $d, $rk) -ForegroundColor DarkGray
+                $kd = ''; $kk = NA-KindOf $a['name']; if ($kk -ne 'default') { $kd = " ($kk)" }
+                Write-Host ("   {0,3}  {1}" -f $list.Count, (NA-TitleOf $a)) -ForegroundColor Yellow -NoNewline
+                Write-Host ("{0}{1}" -f $kd, $rk) -ForegroundColor DarkGray
             }
         }
         if ($list.Count -eq 0) { Write-Host '  Nada coincide con el filtro.' -ForegroundColor Yellow }
         Write-Host ''
-        Write-Host '  [n] ejecutar accion  [Pn] preset  [Dn] borrar preset  [texto] filtrar  [L] quitar filtro  [V] volver   ([!] = pide confirmacion)' -ForegroundColor DarkGray
+        Write-Host '  [n] ejecutar accion  [Pn] preset  [Dn] borrar preset  [texto] filtrar  [L] quitar filtro  [A] opciones avanzadas  [V] volver   ([!] = pide confirmacion)' -ForegroundColor DarkGray
         $in = ([string](Read-Host '  >')).Trim()
         if ($in -eq '') { continue }
         if ($in -match '^(?i:v|0|salir|exit)$') { return }
         if ($in -match '^(?i:l)$') { $filter = ''; continue }
+        if ($in -match '^(?i:a)$') { NA-AdvMenu; continue }
         $a = $null; $pv = $null; $fromPreset = $null
         if ($in -match '^(?i:p)(\d+)$') {
             $ix = [int]$Matches[1] - 1
@@ -3458,8 +3603,8 @@ function NA-QuickMenu {
         } else { $filter = $in; continue }
         if (-not $a) { NA-Info 'Opcion no valida.' 'Yellow'; Start-Sleep -Seconds 1; continue }
         Write-Host ''
-        Write-Host ("  {0}" -f $a['name']) -ForegroundColor Cyan
-        Write-Host ("  {0}" -f $a['description']) -ForegroundColor DarkGray
+        Write-Host ("  {0}" -f (NA-TitleOf $a)) -ForegroundColor Cyan
+        Write-Host ("  {0}" -f (NA-DescOf $a)) -ForegroundColor DarkGray
         $ask = $true
         if ($fromPreset) {
             if ($pv -and $pv.Count) { Write-Host ('  Valores del preset: ' + ((@($pv.Keys) | ForEach-Object { "$_=$($pv[$_])" }) -join '  ')) -ForegroundColor Gray }
@@ -3480,6 +3625,97 @@ function NA-QuickMenu {
     }
 }
 
+# ---- Advanced options: create / edit / duplicate / delete actions (console) ----
+function NA-AskField([string]$Label, [string]$Cur, [bool]$Multi = $false) {
+    $sfx = ''; if ($Cur) { $sfx = " [$Cur]" }
+    $v = ([string](Read-Host ("  $Label$sfx (ENTER = keep)"))).Trim()
+    if ($v -eq '') { return $Cur }
+    if ($v -eq '-') { return '' }
+    return $v
+}
+function NA-EditActionConsole([string]$Orig) {
+    $base = $null; if ($Orig) { $base = $script:NA_Actions[$Orig] }
+    $isNew = -not $base
+    $type = 'command'; if ($base) { $type = [string]$base['type'] }
+    Write-Host ''
+    Write-Host ($(if ($isNew) { '  NEW ACTION' } else { "  EDIT: $(NA-TitleOf $base)" })) -ForegroundColor Cyan
+    Write-Host '  (ENTER keeps the value, - empties it, ! cancels at the name)' -ForegroundColor DarkGray
+    $spec = [ordered]@{}
+    $nm = $Orig
+    if ($isNew -or -not (NA-IsDefaultName $Orig)) { $nm = NA-AskField 'Internal name (lowercase, digits, _)' $Orig; if ($nm -eq '!') { return } }
+    $spec['name'] = $nm
+    $spec['title'] = NA-AskField 'Title (what the user sees)' $(if ($base) { NA-TitleOf $base } else { '' })
+    $spec['description'] = NA-AskField 'Description (what it does; the AI uses it)' $(if ($base) { [string]$base['description'] } else { '' })
+    $spec['risk'] = NA-AskField 'Risk (safe | confirm)' $(if ($base) { [string]$base['risk'] } else { 'confirm' })
+    if ($type -eq 'command') {
+        $spec['shell'] = NA-AskField 'Shell (powershell | cmd)' $(if ($base) { [string]$base['shell'] } else { 'powershell' })
+        Write-Host '  Use {name} placeholders in the command: each one becomes a parameter.' -ForegroundColor DarkGray
+        $spec['command'] = NA-AskField 'Command' $(if ($base) { [string]$base['command'] } else { '' })
+        $spec['timeout'] = NA-AskField 'Timeout in seconds' $(if ($base -and $base['timeout']) { [string]$base['timeout'] } else { '120' })
+    } else { Write-Host "  Built-in code ($($base['function'])): it cannot be edited; duplicate it to change title, description, risk or parameters." -ForegroundColor DarkGray }
+    # parameters: keep the existing ones, add the new placeholders, then offer to describe them
+    $tmp = [ordered]@{ type = $type; command = [string]$spec['command']; parameters = $(if ($base) { NA-ClonePlain $base['parameters'] } else { $null }) }
+    $tmp = NA-EnsureParams $tmp
+    $ptxt = NA-ParamsToText $tmp
+    if ($ptxt) {
+        Write-Host '  Parameters (name | type | required | description):' -ForegroundColor Gray
+        foreach ($l in ($ptxt -split "`n")) { Write-Host "    $l" -ForegroundColor DarkGray }
+        if (NA-Confirm 'Edit the parameters?') {
+            $out = @()
+            foreach ($l in ($ptxt -split "`n")) {
+                $f = @($l -split '\|', 4 | ForEach-Object { $_.Trim() })
+                $d = NA-AskField "  $($f[0]) - description" $f[3]
+                $rq = $(if (NA-Confirm "  Is $($f[0]) required?" ($f[2] -eq 'required')) { 'required' } else { 'optional' })
+                $out += "$($f[0]) | $($f[1]) | $rq | $d"
+            }
+            $ptxt = $out -join "`n"
+        }
+    }
+    $spec['params'] = $ptxt
+    try { $n2 = NA-ActionSave $spec $Orig; NA-Info "Saved: $n2" 'Green' } catch { NA-Info "Not saved: $($_.Exception.Message)" 'Red' }
+    Start-Sleep -Milliseconds 800
+}
+function NA-AdvMenu {
+    while ($true) {
+        Show-Header
+        Show-PageTitle 'NETAGENT - ADVANCED OPTIONS'
+        Write-Host '  Create, edit, duplicate or delete actions. They are saved in the app, exported and imported with the NetAgent settings, and the AI can use them.' -ForegroundColor DarkGray
+        Write-Host ''
+        $list = @(NA-SortedActions)
+        for ($i = 0; $i -lt $list.Count; $i++) {
+            $kk = NA-KindOf $list[$i]['name']; $kd = ''; if ($kk -ne 'default') { $kd = " ($kk)" }
+            Write-Host ("   {0,3}  {1}" -f ($i + 1), (NA-TitleOf $list[$i])) -ForegroundColor Yellow -NoNewline
+            Write-Host ("{0}  [{1}]" -f $kd, $list[$i]['name']) -ForegroundColor DarkGray
+        }
+        $dl = @($script:NA_State.Deleted).Count
+        Write-Host ''
+        Write-Host ("  [N] new  [E n] edit  [C n] duplicate  [D n] delete  [R n] restore the original  [A] bring back deleted built-ins ($dl)  [V] back") -ForegroundColor DarkGray
+        $in = ([string](Read-Host '  >')).Trim()
+        if ($in -eq '' ) { continue }
+        if ($in -match '^(?i:v|0)$') { return }
+        if ($in -match '^(?i:n)$') { NA-EditActionConsole ''; continue }
+        if ($in -match '^(?i:a)$') { NA-RestoreDeleted; continue }
+        if ($in -match '^(?i:([ecdr])\s*(\d+))$') {
+            $cmd = $Matches[1].ToLower(); $ix = [int]$Matches[2] - 1
+            if ($ix -lt 0 -or $ix -ge $list.Count) { NA-Info 'Not valid.' 'Yellow'; Start-Sleep -Seconds 1; continue }
+            $nm = [string]$list[$ix]['name']
+            try {
+                switch ($cmd) {
+                    'e' { NA-EditActionConsole $nm }
+                    'c' {
+                        $new = ([string](Read-Host "  Internal name of the copy [${nm}_copy]")).Trim(); if (-not $new) { $new = "${nm}_copy" }
+                        NA-ActionDuplicate $nm $new; NA-Info "Copy created: $new (edit it to change what it does)." 'Green'; Start-Sleep -Seconds 1
+                    }
+                    'd' { if (NA-Confirm "Delete '$(NA-TitleOf $list[$ix])'?") { NA-RemoveAction $nm } }
+                    'r' { NA-ActionReset $nm; NA-Info 'Original restored.' 'Green'; Start-Sleep -Seconds 1 }
+                }
+            } catch { NA-Info $_.Exception.Message 'Red'; Start-Sleep -Seconds 2 }
+            continue
+        }
+        NA-Info 'Not valid.' 'Yellow'; Start-Sleep -Seconds 1
+    }
+}
+
 # Catalog for the web interface (actions with their parameters + presets).
 function NA-WebCatalog {
     if ($null -eq $script:NA_State) { NA-LoadState }
@@ -3487,11 +3723,13 @@ function NA-WebCatalog {
     $acts = @(foreach ($a in @($script:NA_Actions.Values)) {
         $props = $a['parameters']['properties']; $req = @($a['parameters']['required'])
         [ordered]@{
-            name = [string]$a['name']; group = (NA-GroupOf $a['name']); risk = [string]$a['risk']; description = [string]$a['description']
+            name = [string]$a['name']; title = (NA-TitleOf $a); group = (NA-GroupOf $a['name']); risk = [string]$a['risk']; description = (NA-DescOf $a)
+            kind = (NA-KindOf $a['name']); type = [string]$a['type']; shell = [string]$a['shell']; command = [string]$a['command']; fn = [string]$a['function']; timeout = $(if ($a['timeout']) { [int]$a['timeout'] } else { 120 }); rawDesc = [string]$a['description']; paramsText = (NA-ParamsToText $a)
             props = @(foreach ($k in @($props.Keys)) { $p = $props[$k]; [ordered]@{ name = [string]$k; type = [string]$p['type']; description = [string]$p['description']; enum = @(@($p['enum']) | Where-Object { $_ } | ForEach-Object { [string]$_ }); required = ($req -contains $k) } })
         }
     })
     $pres = @(foreach ($p in @(NA-AllPresets)) { [ordered]@{ name = [string]$p['name']; action = [string]$p['action']; args = $p['args']; builtin = [bool]$p['builtin'] } })
+    $acts = @($acts | Sort-Object @{ Expression = { NA-GroupRank $_.group } }, @{ Expression = { ([string]$_.title).ToLowerInvariant() } })
     return [ordered]@{ actions = $acts; presets = $pres }
 }
 

@@ -1167,11 +1167,13 @@ function Show-NetAgentMenu {
         Write-Host "  [1] Quick actions and presets  (no AI needed: pick, answer the prompts, done)" -ForegroundColor Green
         Write-Host "  [2] Open NetAgent with AI  (natural language via Ollama; /rapido returns to the quick menu)" -ForegroundColor Yellow
         Write-Host "  [3] NetAgent self-test  (offline checks, no Ollama needed)" -ForegroundColor DarkGray
-        Show-PageFooter "[1-3] Choose`n[V] Back to main menu"
+        Write-Host "  [4] Advanced options  (create, edit, duplicate and delete actions)" -ForegroundColor DarkGray
+        Show-PageFooter "[1-4] Choose`n[V] Back to main menu"
         switch ((Read-Host).Trim().ToUpper()) {
             "1" { Invoke-NetAgent -NoAI }
             "2" { Invoke-NetAgent }
             "3" { [void](Invoke-NetAgent -SelfTest); [void](Read-Host "  Press Enter to continue") }
+            "4" { NA-LoadState; NA-LoadActions; NA-AdvMenu }
             "V" { return }
         }
     } while ($true)
