@@ -215,14 +215,16 @@ $script:ItbTaskKinds = [ordered]@{
 function Get-ItbTasks {
     try { return @(Get-ScheduledTask -TaskPath $script:ItbTaskPath -ErrorAction Stop | ForEach-Object {
         $i = $null; try { $i = $_ | Get-ScheduledTaskInfo -ErrorAction Stop } catch { }
-        [pscustomobject]@{ Name = $_.TaskName; State = "$($_.State)"; Next = $(if ($i -and $i.NextRunTime) { $i.NextRunTime.ToString('yyyy-MM-dd HH:mm') } else { '' }); Last = $(if ($i -and $i.LastRunTime -and $i.LastRunTime.Year -gt 2000) { $i.LastRunTime.ToString('yyyy-MM-dd HH:mm') } else { '' }); Result = $(if ($i) { "$($i.LastTaskResult)" } else { '' }); Args = "$(@($_.Actions)[0].Arguments)" }
+        [pscustomobject]@{ Name = $_.TaskName; State = "$($_.State)"; Next = $(if ($i -and $i.NextRunTime) { $i.NextRunTime.ToString('yyyy-MM-dd HH:mm') } else { '' }); Last = $(if ($i -and $i.LastRunTime -and $i.LastRunTime.Year -gt 2000) { $i.LastRunTime.ToString('yyyy-MM-dd HH:mm') } else { '' }); Result = $(if ($i) { "$($i.LastTaskResult)" } else { '' }); Args = "$(@($_.Actions)[0].Arguments)"; Who = "$($_.Principal.UserId)" }
     }) } catch { return @() }
 }
 
-# Creates / replaces a task. Runs as the current user, elevated, only while logged on (no
+# Creates / replaces a task. -RunAs User (default): the current user, elevated, only while logged on (no
+# password stored). -RunAs System: the SYSTEM account, whether or not anybody is logged on (data/logs then live in
+# the SYSTEM profile). (old text:) as the current user, elevated, only while logged on (no
 # password is stored). Schedule: Daily | Weekly (+ day) at HH:mm.
 function Register-ItbTask {
-    param([ValidateSet('UpgradeAll', 'Sync', 'Inventory')][string]$Kind, [ValidateSet('Daily', 'Weekly')][string]$Every = 'Daily', [string]$At = '03:00', [string]$Day = 'Sunday')
+    param([ValidateSet('UpgradeAll', 'Sync', 'Inventory')][string]$Kind, [ValidateSet('Daily', 'Weekly')][string]$Every = 'Daily', [string]$At = '03:00', [string]$Day = 'Sunday', [ValidateSet('User', 'System')][string]$RunAs = 'User')
     if ([string]::IsNullOrEmpty($ScriptPath)) { throw 'the script must run from a .ps1 file' }
     if ($At -notmatch '^([01]?\d|2[0-3]):[0-5]\d$') { throw "invalid time '$At' (HH:mm)" }
     $exe = (Get-Process -Id $PID).Path
@@ -230,7 +232,8 @@ function Register-ItbTask {
     $act = New-ScheduledTaskAction -Execute $exe -Argument $arg
     $t = [datetime]::ParseExact($At, 'H:mm', [Globalization.CultureInfo]::InvariantCulture)
     $trg = if ($Every -eq 'Weekly') { New-ScheduledTaskTrigger -Weekly -DaysOfWeek $Day -At $t } else { New-ScheduledTaskTrigger -Daily -At $t }
-    $pr = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Highest
+    if ($RunAs -eq 'System') { $pr = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest }
+    else { $pr = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Highest }
     $set = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 4) -MultipleInstances IgnoreNew
     $name = "ITToolBox - $Kind"
     Register-ScheduledTask -TaskName $name -TaskPath $script:ItbTaskPath -Action $act -Trigger $trg -Principal $pr -Settings $set -Description "ITToolBox v${SCRIPT_VERSION}: $($script:ItbTaskKinds[$Kind])" -Force | Out-Null
@@ -255,7 +258,7 @@ function Show-ScheduledTasksMenu {
             Write-Host (" [{0}] {1,-26} {2,-9} next: {3,-16} last: {4} (result {5})" -f ($i + 1), $ts[$i].Name, $ts[$i].State, $ts[$i].Next, $ts[$i].Last, $ts[$i].Result) -ForegroundColor White
         }
         Write-Host ""
-        Write-Host " Tasks run this script hidden with -RunTask, as you, elevated, while you are logged on." -ForegroundColor DarkGray
+        Write-Host " Tasks run this script hidden with -RunTask, elevated: as you (while you are logged on) or as SYSTEM (even with nobody logged on)." -ForegroundColor DarkGray
         Write-Host " Each run writes a log in $(Get-ItbSubDir 'logs') and entries in the history." -ForegroundColor DarkGray
         Show-PageFooter "[N] New / replace a task`n[D] Delete a task`n[R] Run a task now`n[L] Show the last log of a task`n[V] Back"
         $k = (Read-Host).Trim().ToUpper()
@@ -270,7 +273,8 @@ function Show-ScheduledTasksMenu {
             $day = 'Sunday'
             if ($ev -eq 'Weekly') { $dd = (Read-Host " Day (Monday..Sunday, ENTER = Sunday)").Trim(); if ($dd -match '^(?i)(monday|tuesday|wednesday|thursday|friday|saturday|sunday)$') { $day = (Get-Culture).TextInfo.ToTitleCase($dd.ToLower()) } }
             $at = (Read-Host " Time HH:mm (ENTER = 03:00)").Trim(); if (-not $at) { $at = '03:00' }
-            try { $n = Register-ItbTask -Kind $kind -Every $ev -At $at -Day $day; Show-Message "Task '$n' saved ($ev $(if ($ev -eq 'Weekly') { $day }) $at)." "Success" } catch { Show-Message "Could not create the task: $($_.Exception.Message)" "Error" }
+            $ra = 'User'; if ((Read-Host " Run [1] while I am logged on (as me)  [2] even with NOBODY logged on (SYSTEM)").Trim() -eq '2') { $ra = 'System' }
+            try { $n = Register-ItbTask -Kind $kind -Every $ev -At $at -Day $day -RunAs $ra; Show-Message "Task '$n' saved ($ev $(if ($ev -eq 'Weekly') { $day }) $at)." "Success" } catch { Show-Message "Could not create the task: $($_.Exception.Message)" "Error" }
             Wait-KeyPress; continue
         }
         if (@('D', 'R', 'L') -contains $k) {

@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.28.0
+    ITToolBox v4.29.0
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -62,6 +62,23 @@
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
 
+    CHANGELOG v4.29.0:
+      NEW   Web UI: switch at the bottom of the left panel "Hide the PowerShell window" (Windows).
+            The window stays hidden while the page is open; a heartbeat from the page (Web Worker)
+            brings it back by itself when the page is closed or lost, showing the [O] open again /
+            [Q] stop menu as before. It is also restored when the Web UI stops. Windows Terminal
+            is handled (its window is the one hidden).
+      NEW   Remote Box: PCs that answer nothing (ping, WinRM, file sharing) show a red "Offline"
+            badge (web) / OFFLINE row (console), checked in the background; "WoL only" remains for
+            PCs that are up but have no agent.
+      NEW   Remote Box: default credential per PC (lock button in the web, [C] > [P] in the
+            console). "Run with" defaults to it (else the credential assigned to the PC, else the
+            current account); you can still pick another one each time.
+      NEW   Export / Import: new section Remote Box (PCs, default logins, login definitions,
+            check interval) with the rest or on its own (web, console, AI export_data). Passwords
+            are never exported: imported logins wait for their password.
+      NEW   Scheduled tasks can run as SYSTEM "even with nobody logged on" (console, web, AI
+            run_as). The agent already starts with Windows and needs no session.
     CHANGELOG v4.28.0:
       NEW   NetAgent Wi-Fi panel (wifi_info): readable layout with the CONNECTED AP first (SSID,
             emitting MAC/BSSID, vendor, band/channel/MHz, Wi-Fi generation, signal bar + dBm,
@@ -655,7 +672,7 @@ try {
 try { $Host.UI.RawUI.BackgroundColor = "Black" } catch {}
 Clear-Host
 
-$SCRIPT_VERSION    = "4.28.0"
+$SCRIPT_VERSION    = "4.29.0"
 $script:CliArgs    = @($args)                # command line (-UI -Port N -Lan -NoBrowser -UISelfTest), read by Module 16
 $ScriptPath        = $PSCommandPath          # Path to this script (for self-modification)
 $script:AppsConfig = @()                     # App database (in memory)
@@ -3270,14 +3287,16 @@ $script:ItbTaskKinds = [ordered]@{
 function Get-ItbTasks {
     try { return @(Get-ScheduledTask -TaskPath $script:ItbTaskPath -ErrorAction Stop | ForEach-Object {
         $i = $null; try { $i = $_ | Get-ScheduledTaskInfo -ErrorAction Stop } catch { }
-        [pscustomobject]@{ Name = $_.TaskName; State = "$($_.State)"; Next = $(if ($i -and $i.NextRunTime) { $i.NextRunTime.ToString('yyyy-MM-dd HH:mm') } else { '' }); Last = $(if ($i -and $i.LastRunTime -and $i.LastRunTime.Year -gt 2000) { $i.LastRunTime.ToString('yyyy-MM-dd HH:mm') } else { '' }); Result = $(if ($i) { "$($i.LastTaskResult)" } else { '' }); Args = "$(@($_.Actions)[0].Arguments)" }
+        [pscustomobject]@{ Name = $_.TaskName; State = "$($_.State)"; Next = $(if ($i -and $i.NextRunTime) { $i.NextRunTime.ToString('yyyy-MM-dd HH:mm') } else { '' }); Last = $(if ($i -and $i.LastRunTime -and $i.LastRunTime.Year -gt 2000) { $i.LastRunTime.ToString('yyyy-MM-dd HH:mm') } else { '' }); Result = $(if ($i) { "$($i.LastTaskResult)" } else { '' }); Args = "$(@($_.Actions)[0].Arguments)"; Who = "$($_.Principal.UserId)" }
     }) } catch { return @() }
 }
 
-# Creates / replaces a task. Runs as the current user, elevated, only while logged on (no
+# Creates / replaces a task. -RunAs User (default): the current user, elevated, only while logged on (no
+# password stored). -RunAs System: the SYSTEM account, whether or not anybody is logged on (data/logs then live in
+# the SYSTEM profile). (old text:) as the current user, elevated, only while logged on (no
 # password is stored). Schedule: Daily | Weekly (+ day) at HH:mm.
 function Register-ItbTask {
-    param([ValidateSet('UpgradeAll', 'Sync', 'Inventory')][string]$Kind, [ValidateSet('Daily', 'Weekly')][string]$Every = 'Daily', [string]$At = '03:00', [string]$Day = 'Sunday')
+    param([ValidateSet('UpgradeAll', 'Sync', 'Inventory')][string]$Kind, [ValidateSet('Daily', 'Weekly')][string]$Every = 'Daily', [string]$At = '03:00', [string]$Day = 'Sunday', [ValidateSet('User', 'System')][string]$RunAs = 'User')
     if ([string]::IsNullOrEmpty($ScriptPath)) { throw 'the script must run from a .ps1 file' }
     if ($At -notmatch '^([01]?\d|2[0-3]):[0-5]\d$') { throw "invalid time '$At' (HH:mm)" }
     $exe = (Get-Process -Id $PID).Path
@@ -3285,7 +3304,8 @@ function Register-ItbTask {
     $act = New-ScheduledTaskAction -Execute $exe -Argument $arg
     $t = [datetime]::ParseExact($At, 'H:mm', [Globalization.CultureInfo]::InvariantCulture)
     $trg = if ($Every -eq 'Weekly') { New-ScheduledTaskTrigger -Weekly -DaysOfWeek $Day -At $t } else { New-ScheduledTaskTrigger -Daily -At $t }
-    $pr = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Highest
+    if ($RunAs -eq 'System') { $pr = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest }
+    else { $pr = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Highest }
     $set = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 4) -MultipleInstances IgnoreNew
     $name = "ITToolBox - $Kind"
     Register-ScheduledTask -TaskName $name -TaskPath $script:ItbTaskPath -Action $act -Trigger $trg -Principal $pr -Settings $set -Description "ITToolBox v${SCRIPT_VERSION}: $($script:ItbTaskKinds[$Kind])" -Force | Out-Null
@@ -3310,7 +3330,7 @@ function Show-ScheduledTasksMenu {
             Write-Host (" [{0}] {1,-26} {2,-9} next: {3,-16} last: {4} (result {5})" -f ($i + 1), $ts[$i].Name, $ts[$i].State, $ts[$i].Next, $ts[$i].Last, $ts[$i].Result) -ForegroundColor White
         }
         Write-Host ""
-        Write-Host " Tasks run this script hidden with -RunTask, as you, elevated, while you are logged on." -ForegroundColor DarkGray
+        Write-Host " Tasks run this script hidden with -RunTask, elevated: as you (while you are logged on) or as SYSTEM (even with nobody logged on)." -ForegroundColor DarkGray
         Write-Host " Each run writes a log in $(Get-ItbSubDir 'logs') and entries in the history." -ForegroundColor DarkGray
         Show-PageFooter "[N] New / replace a task`n[D] Delete a task`n[R] Run a task now`n[L] Show the last log of a task`n[V] Back"
         $k = (Read-Host).Trim().ToUpper()
@@ -3325,7 +3345,8 @@ function Show-ScheduledTasksMenu {
             $day = 'Sunday'
             if ($ev -eq 'Weekly') { $dd = (Read-Host " Day (Monday..Sunday, ENTER = Sunday)").Trim(); if ($dd -match '^(?i)(monday|tuesday|wednesday|thursday|friday|saturday|sunday)$') { $day = (Get-Culture).TextInfo.ToTitleCase($dd.ToLower()) } }
             $at = (Read-Host " Time HH:mm (ENTER = 03:00)").Trim(); if (-not $at) { $at = '03:00' }
-            try { $n = Register-ItbTask -Kind $kind -Every $ev -At $at -Day $day; Show-Message "Task '$n' saved ($ev $(if ($ev -eq 'Weekly') { $day }) $at)." "Success" } catch { Show-Message "Could not create the task: $($_.Exception.Message)" "Error" }
+            $ra = 'User'; if ((Read-Host " Run [1] while I am logged on (as me)  [2] even with NOBODY logged on (SYSTEM)").Trim() -eq '2') { $ra = 'System' }
+            try { $n = Register-ItbTask -Kind $kind -Every $ev -At $at -Day $day -RunAs $ra; Show-Message "Task '$n' saved ($ev $(if ($ev -eq 'Weekly') { $day }) $at)." "Success" } catch { Show-Message "Could not create the task: $($_.Exception.Message)" "Error" }
             Wait-KeyPress; continue
         }
         if (@('D', 'R', 'L') -contains $k) {
@@ -3836,7 +3857,7 @@ function Get-FleetPcs {
 }
 function Save-FleetPcs {
     param([object[]]$Pcs)
-    $rows = @($Pcs | Where-Object { $_ } | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; Target = "$($_.Target)"; Ip = "$($_.Ip)"; Version = "$($_.Version)"; OS = "$($_.OS)"; WinRM = [bool]$_.WinRM; Group = "$($_.Group)"; LastSeen = "$($_.LastSeen)"; Manual = [bool]$_.Manual; Mac = "$(ConvertTo-WolMac "$($_.Mac)")"; Bcast = "$($_.Bcast)" } })
+    $rows = @($Pcs | Where-Object { $_ } | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; Target = "$($_.Target)"; Ip = "$($_.Ip)"; Version = "$($_.Version)"; OS = "$($_.OS)"; WinRM = [bool]$_.WinRM; Group = "$($_.Group)"; LastSeen = "$($_.LastSeen)"; Manual = [bool]$_.Manual; Mac = "$(ConvertTo-WolMac "$($_.Mac)")"; Bcast = "$($_.Bcast)"; Cred = "$($_.Cred)" } })
     [IO.File]::WriteAllText((Get-FleetFile), (ConvertTo-Json -InputObject @($rows) -Depth 4), (New-Object Text.UTF8Encoding($false)))
     Sync-FleetWol
 }
@@ -4292,6 +4313,59 @@ function Test-FleetAgents {
     return @($f | ForEach-Object { "$($_.Name)" })
 }
 
+# Which known PCs are reachable AT ALL (ping, or TCP 5985 / 445 / 135 open)? Returns their names. A PC that answers here but
+# not as an agent is "WoL only"; one that answers nothing is shown as OFFLINE.
+function Test-FleetReach {
+    param([string[]]$Names = @(), [int]$TimeoutMs = 1200)
+    $pcs = @(Get-FleetPcs | Where-Object { -not $Names.Count -or $Names -icontains $_.Name })
+    if ($pcs.Count -eq 0) { return @() }
+    $ent = New-Object System.Collections.ArrayList
+    foreach ($p in $pcs) {
+        $h = "$($p.Name)"; if ($p.Ip) { $h = "$($p.Ip)" } elseif ($p.Target) { $h = "$($p.Target)" }
+        $e = @{ Name = "$($p.Name)"; Ping = $null; Tcp = @() }
+        try { $e.Ping = (New-Object System.Net.NetworkInformation.Ping).SendPingAsync($h, $TimeoutMs) } catch { }
+        foreach ($port in 5985, 445, 135) { try { $c = New-Object System.Net.Sockets.TcpClient; $e.Tcp += @{ C = $c; T = $c.ConnectAsync($h, $port) } } catch { } }
+        [void]$ent.Add($e)
+    }
+    $t0 = Get-Date
+    do {
+        $pending = 0
+        foreach ($e in $ent) {
+            if ($e.Ping -and -not $e.Ping.IsCompleted) { $pending++ }
+            foreach ($x in $e.Tcp) { if (-not $x.T.IsCompleted) { $pending++ } }
+        }
+        if ($pending -gt 0) { Start-Sleep -Milliseconds 40 }
+    } while ($pending -gt 0 -and ((Get-Date) - $t0).TotalMilliseconds -lt ($TimeoutMs + 400))
+    $up = @()
+    foreach ($e in $ent) {
+        $ok = $false
+        try { if ($e.Ping -and $e.Ping.IsCompleted -and -not $e.Ping.IsFaulted -and "$($e.Ping.Result.Status)" -eq 'Success') { $ok = $true } } catch { }
+        foreach ($x in $e.Tcp) { try { if ($x.C.Connected) { $ok = $true } } catch { }; try { $x.C.Close() } catch { } }
+        if ($ok) { $up += $e.Name }
+    }
+    return @($up)
+}
+
+# Default saved credential of ONE PC (known.json, field Cred). '' = none. Returns $null or the error.
+function Set-FleetPcCred {
+    param([string]$Name, [string]$Cred)
+    $Cred = "$Cred".Trim()
+    if ($Cred -and -not (Get-FleetCreds | Where-Object { $_.Name -ieq $Cred })) { return "Saved credential '$Cred' not found." }
+    $all = @(Get-FleetPcs); $hit = $false
+    foreach ($p in $all) { if ($p.Name -ieq "$Name".Trim()) { $p | Add-Member -NotePropertyName Cred -NotePropertyValue $Cred -Force; $hit = $true } }
+    if (-not $hit) { return "PC '$Name' is not in the list." }
+    Save-FleetPcs $all
+    Write-ItbHistory -Action 'PC default credential' -Result 'OK' -Target $Name -Detail $(if ($Cred) { $Cred } else { '(none)' })
+    return $null
+}
+function Get-FleetPcCred {
+    param([string]$Computer)
+    $c = "$Computer".Trim()
+    $p = @(Get-FleetPcs) | Where-Object { $_.Name -ieq $c -or $_.Target -ieq $c -or ($_.Ip -and $_.Ip -eq $c) } | Select-Object -First 1
+    if ($p -and "$($p.Cred)") { return "$($p.Cred)" }
+    return ''
+}
+
 # WinRM reachable? Returns @{ Ok; Detail; Hint }. -Credential optional.
 function Get-WinrmHint {
     param([string]$Msg)
@@ -4344,6 +4418,7 @@ function Get-FleetGuideLines {
         '   Run ITToolBox as Administrator > Remote Box > "This PC: agent mode" > Prepare.',
         '   It enables WinRM, opens the firewall only for your subnet (or the scope you choose), keeps a copy of',
         '   the script in ProgramData and runs a hidden SYSTEM task at boot that answers discovery (UDP 47820).',
+        '   It needs NO logged-on user: the task starts with Windows and WinRM works without a session (SYSTEM).',
         '   Shortcut: choose "Agent Mode" on the start screen (or Settings > Start mode) and it does it for you.',
         '   Many PCs at once: run the same on each with a GPO / script, or use: ITToolBox.ps1 -EnableAgent',
         '',
@@ -4393,12 +4468,18 @@ function Select-FleetPcs {
 }
 
 function Show-FleetPcTable {
-    param([object[]]$Pcs, [string[]]$OnlineNames = @(), [switch]$Probed)
+    param([object[]]$Pcs, [string[]]$OnlineNames = @(), [switch]$Probed, [string[]]$UpNames = @())
     if (@($Pcs).Count -eq 0) { Write-Host "   (no known PCs - use [1] Discover)" -ForegroundColor DarkGray; return }
     Write-Host ("   {0,-18} {1,-16} {2,-8} {3,-6} {4}" -f 'PC', 'IP', 'Version', 'WinRM', 'Last seen') -ForegroundColor DarkGray
     foreach ($p in $Pcs) {
         $on = $OnlineNames -contains $p.Name
-        Write-Host ("   {0,-18} {1,-16} {2,-8} {3,-6} {4}{5}" -f $p.Name, $p.Ip, $p.Version, $(if ($p.WinRM) { 'yes' } else { 'no' }), $p.LastSeen, $(if ($on) { '  <- answers now' } elseif ($Probed -and -not $p.Version) { '  <- WoL only (no agent)' } else { '' })) -ForegroundColor $(if ($on) { 'Green' } elseif ($Probed -and -not $p.Version) { 'Red' } else { 'Gray' })
+        $off = ($Probed -and -not $on -and ($UpNames -notcontains $p.Name))
+        $cr = ''; if ($p.Cred) { $cr = "  [login: $($p.Cred)]" }
+        $tail = ''; $col = 'Gray'
+        if ($on) { $tail = '  <- answers now'; $col = 'Green' }
+        elseif ($off) { $tail = '  <- OFFLINE (no connection)'; $col = 'Red' }
+        elseif ($Probed -and -not $p.Version) { $tail = '  <- WoL only (no agent)'; $col = 'Red' }
+        Write-Host ("   {0,-18} {1,-16} {2,-8} {3,-6} {4}{5}{6}" -f $p.Name, $p.Ip, $p.Version, $(if ($p.WinRM) { 'yes' } else { 'no' }), $p.LastSeen, $tail, $cr) -ForegroundColor $col
     }
 }
 
@@ -4736,7 +4817,7 @@ function Set-FleetCred {
     $all = @(Get-FleetCreds); $old = $all | Where-Object { $_.Name -ieq $Name } | Select-Object -First 1
     $sec = $null
     if ($Password -and $Password.Length -gt 0) { try { $sec = Protect-FleetSecret $Password } catch { return "$($_.Exception.Message)" } }
-    elseif ($old) { $sec = $old.Secret } else { return 'Password required for a new credential.' }
+    elseif ($old -and $old.Secret) { $sec = $old.Secret } else { return 'Password required for this credential.' }
     $pl = @($Pcs | ForEach-Object { "$_".Trim() } | Where-Object { $_ -and ($_ -eq '*' -or $_ -match '^[A-Za-z0-9][A-Za-z0-9\.\-]{0,252}$') } | Select-Object -Unique)
     $rec = [pscustomobject]@{ Name = $Name; User = $User; Secret = $sec; Pcs = $pl; Note = "$Note".Trim() }
     Save-FleetCreds (@($all | Where-Object { $_.Name -ine $Name }) + $rec)
@@ -4762,13 +4843,15 @@ function Resolve-FleetAuthFor {
     if ($a -ieq 'ask') { return $AskedCred }
     if ($a -ieq 'auto') {
         $cs = @(Get-FleetCreds)
-        $c = $cs | Where-Object { @($_.Pcs) -icontains $Computer } | Select-Object -First 1
+        $dn = Get-FleetPcCred -Computer $Computer   # the default credential set on that PC wins
+        $c = $null; if ($dn) { $c = $cs | Where-Object { $_.Name -ieq $dn } | Select-Object -First 1 }
+        if (-not $c) { $c = $cs | Where-Object { @($_.Pcs) -icontains $Computer } | Select-Object -First 1 }
         if (-not $c) { $c = $cs | Where-Object { @($_.Pcs) -contains '*' } | Select-Object -First 1 }
         if ($c) { return (Get-FleetCredential $c.Name) }
         return $null
     }
     $cr = Get-FleetCredential $a
-    if (-not $cr) { throw "Saved credential '$a' not found (or it cannot be read by this user)." }
+    if (-not $cr) { throw "Saved credential '$a' not found, has no password yet (imported: open Credentials and enter it) or cannot be read by this user." }
     return $cr
 }
 # Groups computers by the credential they use: @{ Cred; Pcs }.
@@ -4941,8 +5024,15 @@ function Show-FleetCredMenu {
         if ($cs.Count -eq 0) { Write-Host "  (no saved credentials)" -ForegroundColor DarkGray }
         $i = 0; foreach ($c in $cs) { $i++; Write-Host ("  {0,2}. {1,-22} {2,-30} PCs: {3}" -f $i, $c.Name, $c.User, $(if (@($c.Pcs).Count) { @($c.Pcs) -join ', ' } else { '(none)' })) -ForegroundColor White }
         Write-Host "`n  Passwords are protected with Windows DPAPI (only this user on this PC can use them)." -ForegroundColor DarkGray
-        Write-Host "  [A] Add / update   [D] Delete   [B] Back" -ForegroundColor Green
+        $kp = @(Get-FleetPcs)
+        if ($kp.Count) { Write-Host ("  Default per PC: " + (($kp | ForEach-Object { "$($_.Name)=$(if ($_.Cred) { $_.Cred } else { '-' })" }) -join '  ')) -ForegroundColor DarkGray }
+        Write-Host "  [A] Add / update   [D] Delete   [P] Default credential of a PC   [B] Back" -ForegroundColor Green
         switch ((Read-Host " Option").Trim().ToUpper()) {
+            'P' {
+                $pn = (Read-Host " PC name (as in the list)").Trim(); if (-not $pn) { break }
+                $cn = (Read-Host " Credential name (ENTER = none)").Trim()
+                $e = Set-FleetPcCred -Name $pn -Cred $cn; Show-Message $(if ($e) { $e } else { 'Saved.' }) $(if ($e) { 'Error' } else { 'Success' }); Wait-KeyPress
+            }
             'A' {
                 $n = (Read-Host " Name").Trim(); if (-not $n) { break }
                 $u = (Read-Host " User (DOMAIN\user)").Trim(); $pw = Read-Host " Password (ENTER = keep the saved one)" -AsSecureString
@@ -4958,10 +5048,11 @@ function Show-FleetCredMenu {
 
 function Read-FleetAuthChoice {
     $cs = @(Get-FleetCreds)
-    Write-Host "  Run with: [ENTER] current account (this script's permissions)  [A] ask user/password  [U] saved, automatic per PC" -ForegroundColor DarkGray
+    Write-Host "  Run with: [ENTER] each PC's default credential (else saved for it, else this account)  [C] this account only  [A] ask user/password" -ForegroundColor DarkGray
     if ($cs.Count) { Write-Host ("  Saved credentials: " + (($cs | ForEach-Object { $_.Name }) -join ', ') + "  (type a name)") -ForegroundColor DarkGray }
     $x = (Read-Host " Credential").Trim()
-    if (-not $x) { return 'current' }
+    if (-not $x) { return 'auto' }
+    if ($x.ToUpper() -eq 'C') { return 'current' }
     if ($x.ToUpper() -eq 'A') { return 'ask' }
     if ($x.ToUpper() -eq 'U') { return 'auto' }
     if (-not (Get-FleetCreds | Where-Object { $_.Name -ieq $x })) { Show-Message "Credential '$x' not found: using the current account." 'Warning'; return 'current' }
@@ -5039,10 +5130,10 @@ function Show-FleetMenu {
             continue
         }
         $ivs = Get-FleetCheckSec
-        if (-not $script:FleetProbeAt -or ((Get-Date) - $script:FleetProbeAt).TotalSeconds -ge $ivs) { $script:FleetProbeAt = Get-Date; if (@(Get-FleetPcs).Count -gt 0) { Write-Host " Checking which PCs run the agent..." -ForegroundColor DarkGray; $up = @(Test-FleetAgents -Seconds 1); $online = @($online | Where-Object { $up -notcontains $_.Name }) + @($up | ForEach-Object { [pscustomobject]@{ Name = $_ } }) } }
+        if (-not $script:FleetProbeAt -or ((Get-Date) - $script:FleetProbeAt).TotalSeconds -ge $ivs) { $script:FleetProbeAt = Get-Date; if (@(Get-FleetPcs).Count -gt 0) { Write-Host " Checking which PCs run the agent..." -ForegroundColor DarkGray; $up = @(Test-FleetAgents -Seconds 1); $script:FleetUp = @(Test-FleetReach) + $up; $online = @($online | Where-Object { $up -notcontains $_.Name }) + @($up | ForEach-Object { [pscustomobject]@{ Name = $_ } }) } }
         $known = @(Get-FleetPcs)
         Write-Host (" Known PCs: {0}   |   answering now: {1}" -f $known.Count, @($online).Count) -ForegroundColor DarkGray
-        Show-FleetPcTable -Pcs $known -OnlineNames @($online | ForEach-Object { $_.Name }) -Probed
+        Show-FleetPcTable -Pcs $known -OnlineNames @($online | ForEach-Object { $_.Name }) -Probed -UpNames @($script:FleetUp)
         Write-Host ""
         Write-Host "   [1] Discover PCs running ITToolBox  (broadcast + optional other subnets)" -ForegroundColor Cyan
         Write-Host "   [2] Install on PCs  (apps, packs, scripts)" -ForegroundColor Green
@@ -15327,7 +15418,7 @@ Reading available updates ||| Leyendo actualizaciones disponibles
 Reading installed apps (winget export) ||| Leyendo apps instaladas (winget export)
 SCHEDULED TASKS (Windows Task Scheduler) ||| TAREAS PROGRAMADAS (Programador de tareas de Windows)
 No ITToolBox tasks yet. ||| Aun no hay tareas de ITToolBox.
-Tasks run this script hidden with -RunTask, as you, elevated, while you are logged on. ||| Las tareas ejecutan este script oculto con -RunTask, como tu, elevado, mientras tengas la sesion iniciada.
+Tasks run this script hidden with -RunTask, elevated: as you (while you are logged on) or as SYSTEM (even with nobody logged on). ||| Las tareas ejecutan este script oculto con -RunTask, elevado: como tu (con sesion iniciada) o como SYSTEM (incluso sin nadie con sesion).
 Each run writes a log in {0} and entries in the history. ||| Cada ejecucion escribe un log en {0} y entradas en el historial.
 [N] New / replace a task ||| [N] Nueva tarea / reemplazar
 [D] Delete a task ||| [D] Borrar una tarea
@@ -16855,7 +16946,7 @@ function AI-BuildActions {
 
     # ---------------- import / export / sync (own review flows) ----------------
     # ---------------- unified export / import (Apps, Packs, Scripts, Wake on LAN) ----------------
-    AI-Def 'export_data' 'data' 'confirm' 'Exports to ONE JSON (ITToolBoxDB). Choose sections: apps, packs, scripts, wol, config (app settings: Web UI look, AI providers, NetAgent, sync, HTTP server) (any combination); nothing = apps+packs+scripts+wol; "all" = everything including config. If the user names only some, export ONLY those. Without a path it opens the save dialog.' ([ordered]@{ sections = (AI-PA 'Sections: apps, packs, scripts, wol, config, all'); path = (AI-PS 'Destination .json path (optional)') }) @() {
+    AI-Def 'export_data' 'data' 'confirm' 'Exports to ONE JSON (ITToolBoxDB). Choose sections: apps, packs, scripts, wol, remote (Remote Box: PCs + login definitions, no passwords), config (app settings: Web UI look, AI providers, NetAgent, sync, HTTP server) (any combination); nothing = apps+packs+scripts+wol; "all" = everything including config. If the user names only some, export ONLY those. Without a path it opens the save dialog.' ([ordered]@{ sections = (AI-PA 'Sections: apps, packs, scripts, wol, remote, config, all'); path = (AI-PS 'Destination .json path (optional)') }) @() {
         param($a, $ctx)
         $path = $ctx.Path
         if (-not $path) { $path = Show-SaveFileDialog -Title "Export $($ctx.Sections -join ' + ')" -Default (Get-DataExportDefaultName $ctx.Sections) }
@@ -17209,9 +17300,10 @@ function AI-BuildActionsExtra {
     AI-Def 'schedule_task' 'services' 'confirm' 'Creates or replaces an ITToolBox scheduled task: UpgradeAll (winget upgrade --all), Sync (catalog sync, safe changes, https source) or Inventory (CSV + HTML report). Daily or weekly at a time.' ([ordered]@{
         kind = (AI-PE 'Task' @('UpgradeAll', 'Sync', 'Inventory')); every = (AI-PE 'Frequency' @('Daily', 'Weekly'))
         at = (AI-PS 'Time HH:mm (default 03:00)'); day = (AI-PE 'Day for weekly' @('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'))
+        run_as = (AI-PE 'Account: User = only while I am logged on (default); System = even with nobody logged on' @('User', 'System'))
     }) @('kind') {
         param($a, $ctx)
-        $n = Register-ItbTask -Kind $ctx.Kind -Every $ctx.Every -At $ctx.At -Day $ctx.Day
+        $n = Register-ItbTask -Kind $ctx.Kind -Every $ctx.Every -At $ctx.At -Day $ctx.Day -RunAs $ctx.RunAs
         return "Scheduled task saved: $n ($($ctx.Every)$(if ($ctx.Every -eq 'Weekly') { ' ' + $ctx.Day }) $($ctx.At))."
     } {
         param($a)
@@ -17219,7 +17311,7 @@ function AI-BuildActionsExtra {
         if ($at -notmatch '^([01]?\d|2[0-3]):[0-5]\d$') { return @{ Error = "invalid time '$at' (HH:mm)" } }
         $ev = if ($a.every) { [string]$a.every } else { 'Daily' }
         $dy = if ($a.day) { [string]$a.day } else { 'Sunday' }
-        return @{ Ctx = @{ Kind = [string]$a.kind; Every = $ev; At = $at; Day = $dy }; Lines = @("SCHEDULE '$($a.kind)': $($script:ItbTaskKinds[[string]$a.kind])", "   $ev$(if ($ev -eq 'Weekly') { ' ' + $dy }) at $at, as $env:USERNAME, elevated, while logged on") }
+        return @{ Ctx = @{ Kind = [string]$a.kind; Every = $ev; At = $at; Day = $dy; RunAs = $(if ([string]$a.run_as -eq 'System') { 'System' } else { 'User' }) }; Lines = @("SCHEDULE '$($a.kind)': $($script:ItbTaskKinds[[string]$a.kind])", "   $ev$(if ($ev -eq 'Weekly') { ' ' + $dy }) at $at, as $env:USERNAME, elevated, while logged on") }
     }
     AI-Def 'delete_scheduled_task' 'services' 'confirm' 'Deletes an ITToolBox scheduled task.' ([ordered]@{ kind = (AI-PE 'Task' @('UpgradeAll', 'Sync', 'Inventory')) }) @('kind') {
         param($a, $ctx)
@@ -19647,7 +19739,7 @@ function Show-ServicesMenu {
 }
 
 # ---- Data transfer: ONE export / import for Apps, Packs, Scripts, Wake on LAN ----
-$script:DataSectionOrder = @('Apps', 'Packs', 'Scripts', 'WoL', 'Config')
+$script:DataSectionOrder = @('Apps', 'Packs', 'Scripts', 'WoL', 'Remote', 'Config')
 $script:DataDefaultSections = @('Apps', 'Packs', 'Scripts', 'WoL')   # no section given = the catalog data (what AppsDB.json holds)
 $script:SettingsGroups = @('WebUI', 'AI', 'NetAgent', 'Sync', 'HttpServer', 'Categories')
 
@@ -19827,6 +19919,7 @@ function ConvertTo-DataSections {
                 '^packs?$|^lists?$|^paquetes?$'  { $r += 'Packs' }
                 '^scripts?$'                     { $r += 'Scripts' }
                 '^wol$|^wake|^dispositivos?$'    { $r += 'WoL' }
+                '^remote(box)?$|^fleet$|^equipos$|^pcs?$' { $r += 'Remote' }
                 '^catalog$|^catalogo$'           { $r += 'Apps'; $r += 'Packs' }
             }
         }
@@ -19835,7 +19928,7 @@ function ConvertTo-DataSections {
 }
 
 function Get-DataCounts {
-    return @{ Apps = @($script:AppsConfig).Count; Packs = @($script:AppLists).Count; Scripts = @($script:Scripts).Count; WoL = (@($script:WolDevices).Count + @($script:WolPacks).Count); Config = $script:SettingsGroups.Count }
+    return @{ Apps = @($script:AppsConfig).Count; Packs = @($script:AppLists).Count; Scripts = @($script:Scripts).Count; WoL = (@($script:WolDevices).Count + @($script:WolPacks).Count); Remote = (@(Get-FleetPcs).Count + @(Get-FleetCreds).Count); Config = $script:SettingsGroups.Count }
 }
 
 # Builds the export object for the chosen sections (default: all four).
@@ -19861,6 +19954,13 @@ function New-DataExportObject {
         $o["TotalWolPacks"] = @($script:WolPacks).Count
         $o["WolPacks"] = @(@($script:WolPacks | Sort-Object Name) | ForEach-Object { ConvertTo-ExportWolPack $_ })
     }
+    if ($Sections -contains 'Remote') {
+        # Remote Box: the PCs (name, address, MAC, group, default login) and the login DEFINITIONS. Passwords are never
+        # exported (they are encrypted for this Windows user and would be useless elsewhere): enter them again after importing.
+        $o["RemotePcs"] = @(@(Get-FleetPcs) | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; Target = "$($_.Target)"; Ip = "$($_.Ip)"; Mac = "$($_.Mac)"; Bcast = "$($_.Bcast)"; Group = "$($_.Group)"; Cred = "$($_.Cred)" } })
+        $o["RemoteCreds"] = @(@(Get-FleetCreds) | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; User = "$($_.User)"; Pcs = @($_.Pcs); Note = "$($_.Note)" } })
+        $o["RemoteSettings"] = [ordered]@{ CheckSec = (Get-FleetCheckSec) }
+    }
     if ($Sections -contains 'Config') { $o["Settings"] = New-SettingsExport -IncludeKeys:$IncludeKeys }
     return $o
 }
@@ -19869,7 +19969,7 @@ function Get-DataExportDefaultName {
     param([string[]]$Sections)
     $s = @($Sections)
     if ($s.Count -eq 4 -and $s -notcontains 'Config') { return 'AppsDB.json' }
-    if ($s.Count -eq 5) { return ('ITToolBox_Backup_' + (Get-Date -Format 'yyyyMMdd') + '.json') }
+    if ($s.Count -ge 5) { return ('ITToolBox_Backup_' + (Get-Date -Format 'yyyyMMdd') + '.json') }
     if ($s.Count -eq 1 -and $s[0] -eq 'Config') { return 'ITToolBox_Settings.json' }
     return ('ITToolBox_' + ($s -join '_') + '.json')
 }
@@ -19896,8 +19996,8 @@ function Export-DataToFile {
 # Export: Apps / Packs / Scripts / WoL.  Import: Catalog (Apps + Packs) / Scripts / WoL.
 function Select-DataSections {
     param([string]$Title, [hashtable]$Counts, [switch]$ForImport)
-    $keys = if ($ForImport) { @('Catalog', 'Scripts', 'WoL', 'Config') } else { $script:DataSectionOrder }
-    $label = @{ Apps = 'Apps'; Packs = 'Packs'; Scripts = 'Scripts'; WoL = 'Wake on LAN (devices + packs)'; Catalog = 'Apps and Packs'; Config = 'App settings (Web UI look, AI providers, NetAgent, sync, HTTP server, categories)' }
+    $keys = if ($ForImport) { @('Catalog', 'Scripts', 'WoL', 'Remote', 'Config') } else { $script:DataSectionOrder }
+    $label = @{ Apps = 'Apps'; Packs = 'Packs'; Scripts = 'Scripts'; WoL = 'Wake on LAN (devices + packs)'; Remote = 'Remote Box (PCs + login definitions; no passwords)'; Catalog = 'Apps and Packs'; Config = 'App settings (Web UI look, AI providers, NetAgent, sync, HTTP server, categories)' }
     $on = @{}; foreach ($k in $keys) { $on[$k] = ($Counts[$k] -gt 0) -and ($ForImport -or $k -ne 'Config') }
     while ($true) {
         Show-Header
@@ -19941,7 +20041,7 @@ function Show-DataExportMenu {
         Show-Message "Exported ($($r.Text)) to: $($r.Path)" "Success"
         Write-Host "   SHA-256: $($r.Hash)" -ForegroundColor DarkGray
         if ($keys) { Write-Host "   The file contains API keys in clear text: keep it private." -ForegroundColor Yellow }
-        if (@($sel).Count -eq 4 -and $sel -notcontains 'Config') {
+        if (@($sel).Count -eq 4 -and $sel -notcontains 'Config' -and $sel -notcontains 'Remote') {
             Write-Host "   To share it: upload the file as AppsDB.json to your web server." -ForegroundColor DarkGray
             Write-Host "   Publish the SHA-256 too, so people can verify the download." -ForegroundColor DarkGray
         }
@@ -19952,7 +20052,7 @@ function Show-DataExportMenu {
 # Which sections does a catalog / data file contain?
 function Get-DataFileSections {
     param([hashtable]$Source)
-    $r = @{ Ok = $false; Apps = 0; Packs = 0; Scripts = 0; WoL = 0; Catalog = 0; Config = 0; Error = '' }
+    $r = @{ Ok = $false; Apps = 0; Packs = 0; Scripts = 0; WoL = 0; Remote = 0; Catalog = 0; Config = 0; Error = '' }
     $b = Get-CatalogBytes -Source $Source -Quiet
     if ($null -eq $b -or $b.Length -eq 0) { $r.Error = "could not read the source ($($script:LastCatalogError))"; return $r }
     $json = $null
@@ -19963,21 +20063,80 @@ function Get-DataFileSections {
     if ($w.Ok -and $w.HasWol) { $r.WoL = @($w.Devices).Count + @($w.Packs).Count }
     $sc = ConvertFrom-ScriptsObject -Json $json
     if ($sc.Ok -and $sc.HasScripts) { $r.Scripts = @($sc.Scripts).Count }
+    $r.Remote = @($json.RemotePcs).Count + @($json.RemoteCreds).Count
     $r.Catalog = $r.Apps + $r.Packs
     if ($null -ne $json.Settings) { $r.Config = @($script:SettingsGroups | Where-Object { $null -ne $json.Settings.$_ }).Count }
-    $r.Ok = (($r.Catalog + $r.Scripts + $r.WoL + $r.Config) -gt 0)
-    if (-not $r.Ok) { $r.Error = 'the file has no apps, packs, scripts, Wake on LAN data or app settings.' }
+    $r.Ok = (($r.Catalog + $r.Scripts + $r.WoL + $r.Remote + $r.Config) -gt 0)
+    if (-not $r.Ok) { $r.Error = 'the file has no apps, packs, scripts, Wake on LAN data, Remote Box data or app settings.' }
     return $r
 }
 
 # Imports the chosen sections of a source (each one keeps its own preview / merge modes / script review).
 # Sections: Catalog (Apps + Packs), Scripts, WoL. Empty = ask. Returns $true when something was applied.
+# Remote Box import: merges PCs (by name) and login definitions (by name). Existing data is never overwritten
+# with empty values; new logins come WITHOUT password (they are marked and ask for it in the Credentials manager).
+function Invoke-RemoteImport {
+    param([hashtable]$Source)
+    Show-Header
+    Show-PageTitle "IMPORT REMOTE BOX"
+    Write-Host " Source: $($Source.Value)" -ForegroundColor Cyan
+    $b = Get-CatalogBytes -Source $Source -Quiet
+    if ($null -eq $b -or $b.Length -eq 0) { Show-Message "Cannot read the source ($($script:LastCatalogError))." "Error"; Wait-KeyPress; return $false }
+    try { $j = (Convert-BytesToText $b) | ConvertFrom-Json } catch { Show-Message "Invalid JSON: $($_.Exception.Message)" "Error"; Wait-KeyPress; return $false }
+    $res = Merge-FleetImport -Pcs @($j.RemotePcs) -Creds @($j.RemoteCreds) -CheckSec $j.RemoteSettings.CheckSec -WhatIfOnly
+    if (-not $res.Ok) { Show-Message $res.Error "Warning"; Wait-KeyPress; return $false }
+    Write-Host (" PCs: {0} new, {1} updated.   Logins: {2} new, {3} already exist." -f $res.NewPcs, $res.UpdPcs, $res.NewCreds, $res.OldCreds) -ForegroundColor White
+    Write-Host " Passwords are never exported: new logins must be completed in Credentials manager." -ForegroundColor DarkGray
+    if ((Read-Host " Apply? (Y/N)").Trim().ToUpper() -notin @('Y', 'S', 'YES', 'SI')) { return $false }
+    $res = Merge-FleetImport -Pcs @($j.RemotePcs) -Creds @($j.RemoteCreds) -CheckSec $j.RemoteSettings.CheckSec
+    Write-ItbHistory -Action 'Import Remote Box' -Result 'OK' -Detail ("{0} PC(s), {1} login(s)" -f ($res.NewPcs + $res.UpdPcs), $res.NewCreds)
+    Show-Message ("Remote Box imported: {0} new PC(s), {1} updated, {2} new login(s) (password pending)." -f $res.NewPcs, $res.UpdPcs, $res.NewCreds) "Success"
+    Wait-KeyPress
+    return $true
+}
+function Merge-FleetImport {
+    param([object[]]$Pcs = @(), [object[]]$Creds = @(), $CheckSec = $null, [switch]$WhatIfOnly)
+    $r = @{ Ok = $false; Error = ''; NewPcs = 0; UpdPcs = 0; NewCreds = 0; OldCreds = 0 }
+    $Pcs = @($Pcs | Where-Object { $_ -and $_.Name -and "$($_.Name)" -match '^[A-Za-z0-9][A-Za-z0-9\.\-]{0,252}$' })
+    $Creds = @($Creds | Where-Object { $_ -and $_.Name -and (Test-FleetCredName "$($_.Name)") -and "$($_.User)" })
+    if ($Pcs.Count -eq 0 -and $Creds.Count -eq 0) { $r.Error = 'The file has no valid Remote Box data.'; return $r }
+    $have = @(Get-FleetPcs); $out = New-Object System.Collections.ArrayList
+    foreach ($h in $have) { [void]$out.Add($h) }
+    foreach ($n in $Pcs) {
+        $e = $out | Where-Object { $_.Name -ieq "$($n.Name)" } | Select-Object -First 1
+        $mac = ''; try { $mac = ConvertTo-WolMac "$($n.Mac)" } catch { }
+        if (-not $e) {
+            $r.NewPcs++
+            [void]$out.Add([pscustomobject]@{ Name = "$($n.Name)"; Target = $(if ("$($n.Target)") { "$($n.Target)" } else { "$($n.Name)" }); Ip = "$($n.Ip)"; Version = ''; OS = ''; WinRM = $false; Group = "$($n.Group)"; LastSeen = ''; Manual = $true; Mac = $mac; Bcast = "$($n.Bcast)"; Cred = "$($n.Cred)" })
+        } else {
+            $ch = $false
+            foreach ($f in 'Mac', 'Bcast', 'Group', 'Cred', 'Ip') {
+                $v = $(if ($f -eq 'Mac') { $mac } else { "$($n.$f)" })
+                if ($v -and -not "$($e.$f)") { $e | Add-Member -NotePropertyName $f -NotePropertyValue $v -Force; $ch = $true }
+            }
+            if ($ch) { $r.UpdPcs++ }
+        }
+    }
+    $have2 = @(Get-FleetCreds); $newc = @()
+    foreach ($c in $Creds) {
+        if ($have2 | Where-Object { $_.Name -ieq "$($c.Name)" }) { $r.OldCreds++; continue }
+        $r.NewCreds++
+        $newc += [pscustomobject]@{ Name = "$($c.Name)"; User = "$($c.User)"; Secret = ''; Pcs = @(@($c.Pcs) | ForEach-Object { "$_" } | Where-Object { $_ }); Note = $(if ("$($c.Note)") { "$($c.Note)" } else { '(password pending)' }) }
+    }
+    $r.Ok = $true
+    if ($WhatIfOnly) { return $r }
+    if ($Pcs.Count -gt 0) { Save-FleetPcs @($out) }
+    if ($newc.Count -gt 0) { Save-FleetCreds (@($have2) + $newc) }
+    if ($null -ne $CheckSec -and "$CheckSec" -match '^\d+$') { [void](Set-FleetCheckSec $CheckSec) }
+    return $r
+}
+
 function Invoke-DataImport {
     param([hashtable]$Source, [string[]]$Sections = @())
     $info = Get-DataFileSections -Source $Source
     if (-not $info.Ok) { Show-Message "Cannot import: $($info.Error)" "Error"; Wait-KeyPress; return $false }
     $sel = @()
-    foreach ($t in @($Sections)) { switch -regex ("$t".ToLowerInvariant()) { '^(apps?|packs?|catalog|catalogo)$' { $sel += 'Catalog' } '^scripts?$' { $sel += 'Scripts' } '^wol$|^wake' { $sel += 'WoL' } '^(config|settings|ajustes)$' { $sel += 'Config' } '^(all|todo)$' { $sel += 'Catalog'; $sel += 'Scripts'; $sel += 'WoL'; $sel += 'Config' } } }
+    foreach ($t in @($Sections)) { switch -regex ("$t".ToLowerInvariant()) { '^(apps?|packs?|catalog|catalogo)$' { $sel += 'Catalog' } '^scripts?$' { $sel += 'Scripts' } '^wol$|^wake' { $sel += 'WoL' } '^remote(box)?$|^fleet$' { $sel += 'Remote' } '^(config|settings|ajustes)$' { $sel += 'Config' } '^(all|todo)$' { $sel += 'Catalog'; $sel += 'Scripts'; $sel += 'WoL'; $sel += 'Remote'; $sel += 'Config' } } }
     $sel = @($sel | Select-Object -Unique | Where-Object { $info[$_] -gt 0 })
     if (@($Sections).Count -eq 0) {
         $sel = Select-DataSections -Title "IMPORT - SECTIONS FOUND IN THE FILE" -Counts $info -ForImport
@@ -19988,6 +20147,7 @@ function Invoke-DataImport {
     if ($sel -contains 'Catalog') { if (Invoke-CatalogSync -Source $Source) { $changed = $true } }
     if ($sel -contains 'Scripts') { if (Invoke-ScriptsImport -Source $Source) { $changed = $true } }
     if ($sel -contains 'WoL')     { if (Invoke-WolImport -Source $Source) { $changed = $true } }
+    if ($sel -contains 'Remote')  { if (Invoke-RemoteImport -Source $Source) { $changed = $true } }
     if ($sel -contains 'Config')  { if (Invoke-SettingsImport -Source $Source) { $changed = $true } }
     return $changed
 }
@@ -20609,9 +20769,10 @@ function UI-BuildState {
         $c = UI-GetServerCfg
         $urls = @()
         if ($script:UI_Lan) { $urls = @(@(Get-LocalIPv4) | Where-Object { $_ -and $_ -notlike '127.*' } | ForEach-Object { if ($script:UI_HttpsPort -gt 0) { "https://$($_):$($script:UI_HttpsPort)/" } else { "http://$($_):$($script:UI_Port)/" } }) }
-        [ordered]@{ Port = [int]$c.Port; Lan = [bool]$c.Lan; OpenBrowser = [bool]$c.OpenBrowser; Running = [int]$script:UI_Port; lanUrls = $urls }
+        [ordered]@{ Port = [int]$c.Port; Lan = [bool]$c.Lan; OpenBrowser = [bool]$c.OpenBrowser; Running = [int]$script:UI_Port; lanUrls = $urls; hideWin = [bool]$script:UI_Hidden; canHide = ([Environment]::OSVersion.Platform -eq 'Win32NT') }
     } @{}
     $o.ui = UI-GetPrefs
+    $o.remoteCount = UI-Try { @(Get-FleetPcs).Count + @(Get-FleetCreds).Count } 0
     return $o
 }
 
@@ -21066,10 +21227,10 @@ function UI-BuildOps {
         if (-not $f.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) -or -not (Test-Path -LiteralPath $f)) { throw 'Only ITToolBox reports and logs can be opened.' }
         Start-Process -FilePath $f | Out-Null; UI-Result 'ok'
     }
-    UI-Op 'tasks.list' $false $false 'Scheduled tasks' { param($a) UI-Result @{ tasks = @(Get-ItbTasks | ForEach-Object { [ordered]@{ Name = $_.Name; State = $_.State; Next = $_.Next; Last = $_.Last; Result = $_.Result } }); kinds = $script:ItbTaskKinds } }
+    UI-Op 'tasks.list' $false $false 'Scheduled tasks' { param($a) UI-Result @{ tasks = @(Get-ItbTasks | ForEach-Object { [ordered]@{ Name = $_.Name; State = $_.State; Next = $_.Next; Last = $_.Last; Result = $_.Result; Who = $_.Who } }); kinds = $script:ItbTaskKinds } }
     UI-Op 'tasks.save' $false $true 'Save scheduled task' {
         param($a)
-        $n = Register-ItbTask -Kind (UI-Str $a.kind 20) -Every $(if ((UI-Str $a.every 10) -eq 'Weekly') { 'Weekly' } else { 'Daily' }) -At (UI-Str $a.at 5) -Day $(if ($a.day) { UI-Str $a.day 10 } else { 'Sunday' })
+        $n = Register-ItbTask -Kind (UI-Str $a.kind 20) -Every $(if ((UI-Str $a.every 10) -eq 'Weekly') { 'Weekly' } else { 'Daily' }) -At (UI-Str $a.at 5) -Day $(if ($a.day) { UI-Str $a.day 10 } else { 'Sunday' }) -RunAs $(if ((UI-Str $a.runas 10) -eq 'System') { 'System' } else { 'User' })
         Show-Message "Task '$n' saved." 'Success'; UI-Result $n
     }
     UI-Op 'tasks.delete' $false $true 'Delete scheduled task' { param($a) Unregister-ItbTask (UI-Str $a.name 80); Show-Message 'Deleted.' 'Success'; UI-Result 'ok' }
@@ -21077,7 +21238,7 @@ function UI-BuildOps {
     UI-Op 'fleet.list' $false $false 'Remote Box' {
         param($a)
         Sync-FleetWol
-        $o = @{ pcs = @(Get-FleetPcs | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; Target = "$($_.Target)"; Ip = "$($_.Ip)"; Version = "$($_.Version)"; OS = "$($_.OS)"; WinRM = [bool]$_.WinRM; Group = "$($_.Group)"; LastSeen = "$($_.LastSeen)"; Manual = [bool]$_.Manual; Mac = "$($_.Mac)"; InWol = [bool]($_.Mac -and (Get-WolDeviceByMac (ConvertTo-WolMac "$($_.Mac)"))) } }); guide = @(Get-FleetGuideLines); role = (Get-ItbRole); creds = @(Get-FleetCreds | ForEach-Object { [ordered]@{ Name = $_.Name; User = $_.User; Pcs = @($_.Pcs); Note = $_.Note } }) }
+        $o = @{ pcs = @(Get-FleetPcs | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; Target = "$($_.Target)"; Ip = "$($_.Ip)"; Version = "$($_.Version)"; OS = "$($_.OS)"; WinRM = [bool]$_.WinRM; Group = "$($_.Group)"; LastSeen = "$($_.LastSeen)"; Manual = [bool]$_.Manual; Mac = "$($_.Mac)"; Cred = "$($_.Cred)"; InWol = [bool]($_.Mac -and (Get-WolDeviceByMac (ConvertTo-WolMac "$($_.Mac)"))) } }); guide = @(Get-FleetGuideLines); role = (Get-ItbRole); creds = @(Get-FleetCreds | ForEach-Object { [ordered]@{ Name = $_.Name; User = $_.User; Pcs = @($_.Pcs); Note = $_.Note } }) }
         $o.interval = Get-FleetCheckSec
         if ($a.agent -ne $false) { $o.agent = Get-ItbAgentStatus }
         UI-Result $o
@@ -21102,8 +21263,16 @@ function UI-BuildOps {
     UI-Op 'fleet.agents' $false $false 'Agent check' {
         param($a)
         Assert-ItbOrchestrator
-        $up = @(Test-FleetAgents -Names @(UI-Arr $a.names | ForEach-Object { "$_" }) -Seconds 1)
-        UI-Result @{ live = @($up) }
+        $nm = @(UI-Arr $a.names | ForEach-Object { "$_" })
+        $up = @(Test-FleetAgents -Names $nm -Seconds 1)
+        $reach = @(Test-FleetReach -Names $nm) + $up | Select-Object -Unique
+        UI-Result @{ live = @($up); up = @($reach) }
+    }
+    UI-Op 'fleet.pccred' $false $true 'Default credential of a PC' {
+        param($a)
+        Assert-ItbOrchestrator
+        $e = Set-FleetPcCred -Name (UI-Str $a.name 253) -Cred (UI-Str $a.cred 40); if ($e) { throw $e }
+        UI-Result 'ok'
     }
     UI-Op 'fleet.add' $false $true 'Add PCs' {
         param($a)
@@ -21890,6 +22059,18 @@ function UI-BuildOps {
         UI-Result $(if ($d) { [string]$d } else { '' })
     }
     UI-Op 'ui.stop' $false $false 'Stop' { param($a) $script:UI_StopAfter = $true; UI-Result 1 }
+    UI-Op 'ui.hidewin' $false $false 'Hide the PowerShell window' {
+        param($a)
+        $on = [bool]$a.on
+        $ok = $true
+        if ($on) {
+            $script:UI_Sync.Beat = [datetime]::UtcNow.Ticks
+            $ok = Hide-ItbConsole
+        } else { Show-ItbConsole }
+        $script:UI_Sync.HideWin = [bool]($on -and $ok)
+        UI-PublishState
+        UI-Result @{ ok = $ok; hidden = [bool]$script:UI_Hidden }
+    }
 }
 
 # ---- request from the queue (main thread) ------------------------------------------------------
@@ -22054,6 +22235,66 @@ function UI-ReloadData {
 
 # Main thread: finishes the worker tasks that reported their end (reload + publish BEFORE the browser sees
 # them finished), and watches dead / cancelled workers.
+# ---- hide / show the PowerShell window while the Web UI is open (v4.29.0) ----------------------
+$script:UI_Hidden = $false; $script:UI_HiddenHwnd = [IntPtr]::Zero
+function Get-ItbWindowHandle {
+    if ([Environment]::OSVersion.Platform -ne 'Win32NT') { return [IntPtr]::Zero }
+    try {
+        if (-not ('ItbWin' -as [type])) {
+            Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class ItbWin {
+    [DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow();
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+}
+'@
+        }
+        $h = [ItbWin]::GetConsoleWindow()
+        if ($h -ne [IntPtr]::Zero -and [ItbWin]::IsWindowVisible($h)) { return $h }
+        # Windows Terminal: the console window is a hidden pseudo window; use the first ancestor with a real window
+        $cur = $PID
+        for ($i = 0; $i -lt 8; $i++) {
+            $pp = $null; try { $pp = (Get-CimInstance Win32_Process -Filter "ProcessId=$cur" -ErrorAction Stop).ParentProcessId } catch { break }
+            if (-not $pp -or $pp -eq $cur) { break }
+            $pr = Get-Process -Id $pp -ErrorAction SilentlyContinue
+            if (-not $pr) { break }
+            if ($pr.MainWindowHandle -ne [IntPtr]::Zero) { return $pr.MainWindowHandle }
+            $cur = $pp
+        }
+    } catch { }
+    return [IntPtr]::Zero
+}
+function Hide-ItbConsole {
+    $h = Get-ItbWindowHandle
+    if ($h -eq [IntPtr]::Zero) { return $false }
+    try { [void][ItbWin]::ShowWindow($h, 0); $script:UI_HiddenHwnd = $h; $script:UI_Hidden = $true; return $true } catch { return $false }
+}
+function Show-ItbConsole {
+    $h = $script:UI_HiddenHwnd
+    $script:UI_Hidden = $false
+    if ($h -eq [IntPtr]::Zero) { return }
+    try { [void][ItbWin]::ShowWindow($h, 9); [void][ItbWin]::SetForegroundWindow($h) } catch { }
+    $script:UI_HiddenHwnd = [IntPtr]::Zero
+}
+# Called from the main loop: when the browser stopped answering the heartbeat, bring the window back.
+function UI-CheckBeat {
+    if (-not $script:UI_Hidden -or -not $script:UI_Sync) { return }
+    $b = [int64]0; try { $b = [int64]$script:UI_Sync.Beat } catch { }
+    if ($b -le 0) { return }
+    $age = ([datetime]::UtcNow - (New-Object DateTime ($b, [DateTimeKind]::Utc))).TotalSeconds
+    if ($age -gt 15) {
+        Show-ItbConsole
+        try { $script:UI_Sync.HideWin = $false } catch { }
+        UI-PublishState
+        UI-Banner -Url $script:UI_Url -Lan $script:UI_Lan
+        Write-Host ""
+        Write-Host " The browser was closed or lost: the PowerShell window is visible again." -ForegroundColor Yellow
+    }
+}
+
 function UI-Housekeep {
     $sync = $script:UI_Sync
     if (-not $sync -or $sync.Running.Count -eq 0) { return }
@@ -22196,7 +22437,7 @@ function W($ctx, [int]$code, [string]$body, [string]$ct, $extra) {
         $r.AddHeader('X-Content-Type-Options', 'nosniff')
         $r.AddHeader('X-Frame-Options', 'DENY')
         $r.AddHeader('Referrer-Policy', 'no-referrer')
-        $r.AddHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        $r.AddHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; worker-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
         if ($extra) { foreach ($k in @($extra.Keys)) { $r.AddHeader([string]$k, [string]$extra[$k]) } }
         $b = [System.Text.Encoding]::UTF8.GetBytes($body)
         $r.ContentLength64 = $b.Length
@@ -22266,7 +22507,7 @@ function Handle($ctx) {
     if (-not (Authed $req)) { W $ctx 401 '{"ok":false,"error":"unauthorized"}' $null $null; return }
     if ($m -eq 'GET') {
         if ($path -eq '/api/state') { W $ctx 200 ([string]$sync.State) $null $null; return }
-        if ($path -eq '/api/ping') { $rk = @($sync.Running.Keys); W $ctx 200 (J @{ ok = $true; busy = [bool]($rk.Count -gt 0); job = [string]($rk | Select-Object -First 1); jobs = @($rk); seq = [int]$sync.Seq; stop = [bool]$sync.Stopping }) $null $null; return }
+        if ($path -eq '/api/ping') { $sync.Beat = [datetime]::UtcNow.Ticks; $rk = @($sync.Running.Keys); W $ctx 200 (J @{ ok = $true; busy = [bool]($rk.Count -gt 0); job = [string]($rk | Select-Object -First 1); jobs = @($rk); seq = [int]$sync.Seq; stop = [bool]$sync.Stopping }) $null $null; return }
         if ($path -eq '/api/job') {
             $j = $sync.Jobs[[string]$req.QueryString['id']]
             if (-not $j) { W $ctx 200 '{"ok":false,"error":"task not found"}' $null $null; return }
@@ -22342,6 +22583,7 @@ function UI-MainLoop {
     $item = $null
     while (-not $sync.Stop) {
         UI-Housekeep
+        UI-CheckBeat
         if ($sync.Queue.TryDequeue([ref]$item)) {
             UI-HandleItem $item
             $item = $null
@@ -22459,6 +22701,7 @@ function Start-WebUI {
             if ($sync.Queue.TryDequeue([ref]$it)) { UI-Reply $it.Ctx 503 @{ ok = $false; error = 'stopped' } } else { Start-Sleep -Milliseconds 60 }
         }
         UI-KillWorkers
+        if ($script:UI_Hidden) { Show-ItbConsole }
         $sync.Stop = $true
         UI-SetHooks $false
         $script:UI_JobActive = $false; $script:UI_QuickOp = $false; $script:UI_Job = $null
@@ -22678,6 +22921,8 @@ button,input,select,textarea{font:inherit;color:inherit}
 .app.collapsed .brand b,.app.collapsed .brand small,.app.collapsed .nav .sec,.app.collapsed .nav a span,.app.collapsed .nav a .cnt,.app.collapsed .sidefoot span{display:none}
 .app.collapsed .nav a{justify-content:center}
 .sidefoot{border-top:1px solid var(--line);padding:10px;display:flex;gap:6px;align-items:center}
+.hidebox{padding:8px 10px 0}.hidebox:empty{display:none}.hidebox .sw span{font-size:12px;white-space:normal;line-height:1.25}
+.app.collapsed .hidebox .sw span{display:none}
 .sidefoot .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);flex:none;box-shadow:0 0 0 3px rgba(34,197,94,.15)}
 .sidefoot .dot.busy{background:var(--warn);box-shadow:0 0 0 3px rgba(245,158,11,.18);animation:pulse 1.2s infinite}
 .sidefoot .dot.off{background:var(--err)}
@@ -22987,6 +23232,7 @@ html[data-theme=light] .term{background:#0b1016}
       <div><b>ITToolBox</b><small id="brandSub">Web UI</small></div>
     </div>
     <nav class="nav" id="nav"></nav>
+    <div class="hidebox" id="hideBox"></div>
     <div class="sidefoot"><div class="dot" id="srvDot"></div><span id="srvTxt">...</span></div>
   </aside>
   <div class="scrim" data-a="closeSide"></div>
@@ -23121,6 +23367,10 @@ var ES = {
   'Open NetAgent': 'Abrir NetAgent', 'Self-test': 'Autotest', 'Offline checks, no Ollama needed.': 'Comprobaciones sin conexi\u00f3n; no necesita Ollama.',
   'NetAgent runs in the task panel: type your requests there; /salir closes it.': 'NetAgent se ejecuta en el panel de tareas: escribe all\u00ed tus peticiones; /salir lo cierra.', 'Classic console': 'Consola cl\u00e1sica',
   'Data and sync': 'Datos y sync', 'Services': 'Servicios', 'Settings': 'Ajustes',
+  'PCs, default logins and login definitions (no passwords)': 'PCs, logins por defecto y definiciones de login (sin contrase\u00f1as)', 'Remote Box': 'Remote Box',
+  'Runs': 'Se ejecuta', 'Runs as': 'Cuenta', 'While I am logged on (as me)': 'Mientras tenga la sesi\u00f3n iniciada (como yo)', 'Even with nobody logged on (SYSTEM account)': 'Incluso sin nadie con sesi\u00f3n (cuenta SYSTEM)', 'SYSTEM (no session needed)': 'SYSTEM (sin sesi\u00f3n)',
+  'Offline': 'Sin conexi\u00f3n', 'No answer to ping or to the WinRM / file sharing ports. It is checked again in the background.': 'No responde a ping ni a los puertos WinRM / archivos. Se vuelve a comprobar en segundo plano.', 'Default credential for this PC': 'Credencial predeterminada de este PC', '(none: current account or the credential assigned in the list)': '(ninguna: cuenta actual o la credencial asignada en la lista)', 'Credential': 'Credencial', 'It is used when you leave "Run with" on its default. You can still choose another one each time.': 'Se usa cuando dejas "Ejecutar con" por defecto. Siempre puedes elegir otra.', "Each PC's default (else saved for it, else current account)": 'La predeterminada de cada PC (si no, la guardada para \u00e9l, si no, la cuenta actual)',
+  'Hide the PowerShell window': 'Ocultar la ventana de PowerShell', 'It comes back by itself if this page is closed.': 'Reaparece sola si se cierra esta pagina.', 'The window could not be hidden.': 'No se pudo ocultar la ventana.',
   'Connected': 'Conectado', 'Working...': 'Trabajando...', 'Disconnected': 'Desconectado',
   'Apps': 'Apps', 'Categories': 'Categor\u00edas', 'Packs': 'Packs', 'Devices': 'Dispositivos', 'apps': 'apps',
   'System information': 'Informaci\u00f3n del sistema', 'Platform': 'Plataforma', 'PowerShell': 'PowerShell', 'Administrator': 'Administrador',
@@ -23146,7 +23396,7 @@ var ES = {
   'Nothing pending.': 'Nada pendiente.', 'Name': 'Nombre', 'A task is already running': 'Ya hay una tarea en marcha', 'This action uses the same thing as that task (e.g. two installs or updates), so it cannot run at the same time. It was not started and nothing was sent to the running task.': 'Esta acci\u00f3n usa lo mismo que esa tarea (p. ej. dos instalaciones o actualizaciones), as\u00ed que no pueden ir a la vez. No se ha iniciado y no se ha enviado nada a la tarea en marcha.', 'Tasks': 'Tareas', 'Only one task can run at a time. The action you chose was not started and nothing was sent to the running task.': 'Solo puede ejecutarse una tarea a la vez. La acci\u00f3n elegida no se ha iniciado y no se ha enviado nada a la tarea en marcha.', 'Show the task': 'Ver la tarea', 'Stop it and continue': 'Detenerla y continuar', 'Stopping': 'Deteniendo', 'The task did not stop. Try again or use Cancel task.': 'La tarea no se detuvo. Int\u00e9ntalo de nuevo o usa Cancelar tarea.', 'App settings': 'Ajustes de la app', 'Web UI look, AI providers, NetAgent, sync, HTTP server, categories': 'Aspecto de la interfaz, proveedores IA, NetAgent, sync, servidor HTTP, categor\u00edas', 'Include the AI API keys in clear text (keep the file private)': 'Incluir las claves API de IA en texto claro (guarda el archivo en privado)', 'AI providers and models': 'Proveedores y modelos de IA', 'Active provider': 'Proveedor activo', 'Model': 'Modelo', 'not selected': 'sin elegir', 'No provider configured.': 'No hay ning\u00fan proveedor configurado.', 'Ollama, LM Studio or any OpenAI-compatible server, local or on the LAN.': 'Ollama, LM Studio o cualquier servidor compatible con OpenAI, local o en la LAN.', 'Manage providers': 'Gestionar proveedores', 'Type': 'Tipo', 'active': 'activo', 'Activate': 'Activar', 'Edit': 'Editar', 'Add provider': 'A\u00f1adir proveedor', 'Remove provider': 'Quitar proveedor', 'Edit provider': 'Editar proveedor', 'Ollama on the LAN': 'Ollama en la LAN', 'automatic': 'autom\u00e1tico', 'API key (optional)': 'Clave API (opcional)', 'saved - leave empty to keep it': 'guardada - d\u00e9jalo vac\u00edo para conservarla', '(load the list)': '(carga la lista)', 'Load models': 'Cargar modelos', 'Use as the active provider': 'Usar como proveedor activo', 'Connecting...': 'Conectando...', 'No connection': 'Sin conexi\u00f3n', 'Connected, but the server has no models (e.g. ollama pull gemma3).': 'Conectado, pero el servidor no tiene modelos (p. ej. ollama pull gemma3).', 'Connected': 'Conectado', 'models': 'modelos', 'Invalid URL: it must start with http:// or https://': 'URL no v\u00e1lida: debe empezar por http:// o https://', 'NetAgent model': 'Modelo de NetAgent', 'NetAgent needs an Ollama server (Ollama API). If its URL does not answer it uses the active AI provider.': 'NetAgent necesita un servidor Ollama (API de Ollama). Si su URL no responde usa el proveedor de IA activo.', 'Use the server of': 'Usar el servidor de', 'This server does not answer the Ollama API': 'Este servidor no responde a la API de Ollama', 'Choose a provider and a model first.': 'Elige primero un proveedor y un modelo.', 'Number or option': 'N\u00famero u opci\u00f3n', 'Type your answer': 'Escribe tu respuesta', 'Confirm': 'Confirmar', 'Yes': 'S\u00ed', 'No': 'No', 'Skip / back': 'Omitir / volver', 'Show the console output of tasks (classic view)': 'Mostrar la salida de consola de las tareas (vista cl\u00e1sica)', 'New category': 'Nueva categor\u00eda', 'The category is empty.': 'La categor\u00eda est\u00e1 vac\u00eda.', 'Always ask (UI / Verbose / AI)': 'Preguntar siempre (UI / Verbose / IA)', 'UI Mode (web interface)': 'Modo UI (interfaz web)', 'Verbose Mode (console menus)': 'Modo Verbose (men\u00fas de consola)', 'ID': 'ID', 'Category': 'Categor\u00eda', 'Type': 'Tipo', 'Parameters': 'Par\u00e1metros', 'Prerequisite': 'Prerrequisito', 'none': 'ninguno',
   'Add app': 'A\u00f1adir app', 'Search winget': 'Buscar en winget', 'Manual (URL / script)': 'Manual (URL / script)', 'Edit app': 'Editar app', 'New app': 'Nueva app',
   'Move to category': 'Mover a categor\u00eda', 'Delete selected': 'Eliminar seleccionadas', 'ID / URL': 'ID / URL', 'Installer template': 'Plantilla del instalador', 'Verify ID': 'Verificar ID',
-  'Prerequisite type': 'Tipo de prerrequisito', 'Prerequisite ID / URL': 'ID / URL del prerrequisito', 'Prerequisite parameters': 'Par\u00e1metros del prerrequisito', 'What the app does or what it is for': 'Qu\u00e9 hace la app o para qu\u00e9 sirve', 'Prerequisite SHA-256': 'SHA-256 del prerrequisito', 'optional - Download prerequisite only': 'opcional - solo prerrequisito Download', 'Installer SHA-256': 'SHA-256 del instalador', 'optional - the installer only runs if it matches': 'opcional - el instalador solo se ejecuta si coincide', 'Compute': 'Calcular', 'Uninstall match': 'Coincidencia para desinstalar', 'exact name in Apps and Features (* ? allowed) or MSI {ProductCode}': 'nombre exacto en Aplicaciones (* ? permitidos) o {ProductCode} MSI', 'On other PCs': 'En otros PCs', 'Inventory report': 'Informe de inventario', 'History': 'Historial', 'Inventory': 'Inventario', 'Filter (app, action, result, PC, date)': 'Filtrar (app, accion, resultado, PC, fecha)', 'Export CSV': 'Exportar CSV', 'Date': 'Fecha', 'Action': 'Acci\u00f3n', 'Result': 'Resultado', 'Source': 'Origen', 'Detail': 'Detalle', 'No entries yet.': 'A\u00fan no hay entradas.', 'Installs, uninstalls and updates are recorded here.': 'Aqu\u00ed se registran instalaciones, desinstalaciones y actualizaciones.', 'Exported': 'Exportado', 'Delete the whole history?': '\u00bfBorrar todo el historial?', 'Run inventory': 'Hacer inventario', 'Open HTML': 'Abrir HTML', 'Open CSV': 'Abrir CSV', 'Installed and available version of every catalog app.': 'Versi\u00f3n instalada y disponible de cada app del cat\u00e1logo.', 'The report is saved as CSV and HTML in the reports folder.': 'El informe se guarda en CSV y HTML en la carpeta reports.', 'with updates': 'con actualizaciones', 'Installed': 'Instalada', 'Version': 'Versi\u00f3n', 'update available': 'actualizaci\u00f3n disponible', 'Scheduled tasks': 'Tareas programadas', 'Windows Task Scheduler: runs ITToolBox hidden with -RunTask, as you, elevated, while you are logged on.': 'Programador de tareas de Windows: ejecuta ITToolBox oculto con -RunTask, como t\u00fa, elevado, mientras tengas la sesi\u00f3n iniciada.', 'Next run': 'Pr\u00f3xima', 'Last run': '\u00daltima', 'Run now': 'Ejecutar ahora', 'No ITToolBox tasks yet.': 'A\u00fan no hay tareas de ITToolBox.', 'New task': 'Nueva tarea', 'Task': 'Tarea', 'Frequency': 'Frecuencia', 'Daily': 'Diaria', 'Weekly': 'Semanal', 'Day (weekly)': 'D\u00eda (semanal)', 'Time': 'Hora', 'Monday': 'Lunes', 'Tuesday': 'Martes', 'Wednesday': 'Mi\u00e9rcoles', 'Thursday': 'Jueves', 'Friday': 'Viernes', 'Saturday': 'S\u00e1bado', 'Sunday': 'Domingo', 'Started in the background.': 'Iniciada en segundo plano.', 'Install on other PCs (WinRM):': 'Instalar en otros PCs (WinRM):', 'Uninstall on other PCs (WinRM):': 'Desinstalar en otros PCs (WinRM):', 'Computers': 'Equipos', 'Use other credentials (asked in the next step)': 'Usar otras credenciales (se piden en el siguiente paso)', 'Needs PowerShell remoting on the targets, an admin account there and winget for Winget / Store apps. Downloads run on each PC with the SHA-256 check.': 'Requiere PowerShell remoting en los destinos, una cuenta de administrador all\u00ed y winget para apps Winget / Store. Las descargas se ejecutan en cada PC con la comprobaci\u00f3n SHA-256.', 'Install on other PCs': 'Instalar en otros PCs', 'Uninstall on other PCs': 'Desinstalar en otros PCs', 'Update all apps (winget upgrade --all)': 'Actualizar todas las apps (winget upgrade --all)', 'Catalog sync from the default source (safe changes only, https)': 'Sincronizar el cat\u00e1logo desde el origen por defecto (solo cambios seguros, https)', 'Inventory report (CSV + HTML)': 'Informe de inventario (CSV + HTML)', 'latest release': '\u00faltima versi\u00f3n publicada', 'Check it against the vendor published hash if there is one.': 'Comprueba que coincide con el hash publicado por el fabricante, si lo hay.',
+  'Prerequisite type': 'Tipo de prerrequisito', 'Prerequisite ID / URL': 'ID / URL del prerrequisito', 'Prerequisite parameters': 'Par\u00e1metros del prerrequisito', 'What the app does or what it is for': 'Qu\u00e9 hace la app o para qu\u00e9 sirve', 'Prerequisite SHA-256': 'SHA-256 del prerrequisito', 'optional - Download prerequisite only': 'opcional - solo prerrequisito Download', 'Installer SHA-256': 'SHA-256 del instalador', 'optional - the installer only runs if it matches': 'opcional - el instalador solo se ejecuta si coincide', 'Compute': 'Calcular', 'Uninstall match': 'Coincidencia para desinstalar', 'exact name in Apps and Features (* ? allowed) or MSI {ProductCode}': 'nombre exacto en Aplicaciones (* ? permitidos) o {ProductCode} MSI', 'On other PCs': 'En otros PCs', 'Inventory report': 'Informe de inventario', 'History': 'Historial', 'Inventory': 'Inventario', 'Filter (app, action, result, PC, date)': 'Filtrar (app, accion, resultado, PC, fecha)', 'Export CSV': 'Exportar CSV', 'Date': 'Fecha', 'Action': 'Acci\u00f3n', 'Result': 'Resultado', 'Source': 'Origen', 'Detail': 'Detalle', 'No entries yet.': 'A\u00fan no hay entradas.', 'Installs, uninstalls and updates are recorded here.': 'Aqu\u00ed se registran instalaciones, desinstalaciones y actualizaciones.', 'Exported': 'Exportado', 'Delete the whole history?': '\u00bfBorrar todo el historial?', 'Run inventory': 'Hacer inventario', 'Open HTML': 'Abrir HTML', 'Open CSV': 'Abrir CSV', 'Installed and available version of every catalog app.': 'Versi\u00f3n instalada y disponible de cada app del cat\u00e1logo.', 'The report is saved as CSV and HTML in the reports folder.': 'El informe se guarda en CSV y HTML en la carpeta reports.', 'with updates': 'con actualizaciones', 'Installed': 'Instalada', 'Version': 'Versi\u00f3n', 'update available': 'actualizaci\u00f3n disponible', 'Scheduled tasks': 'Tareas programadas', 'Windows Task Scheduler: runs ITToolBox hidden with -RunTask, elevated: as you (while logged on) or as SYSTEM (even with nobody logged on).': 'Programador de tareas de Windows: ejecuta ITToolBox oculto con -RunTask, elevado, como t\u00fa (con sesi\u00f3n) o como SYSTEM (incluso sin sesi\u00f3n).', 'Next run': 'Pr\u00f3xima', 'Last run': '\u00daltima', 'Run now': 'Ejecutar ahora', 'No ITToolBox tasks yet.': 'A\u00fan no hay tareas de ITToolBox.', 'New task': 'Nueva tarea', 'Task': 'Tarea', 'Frequency': 'Frecuencia', 'Daily': 'Diaria', 'Weekly': 'Semanal', 'Day (weekly)': 'D\u00eda (semanal)', 'Time': 'Hora', 'Monday': 'Lunes', 'Tuesday': 'Martes', 'Wednesday': 'Mi\u00e9rcoles', 'Thursday': 'Jueves', 'Friday': 'Viernes', 'Saturday': 'S\u00e1bado', 'Sunday': 'Domingo', 'Started in the background.': 'Iniciada en segundo plano.', 'Install on other PCs (WinRM):': 'Instalar en otros PCs (WinRM):', 'Uninstall on other PCs (WinRM):': 'Desinstalar en otros PCs (WinRM):', 'Computers': 'Equipos', 'Use other credentials (asked in the next step)': 'Usar otras credenciales (se piden en el siguiente paso)', 'Needs PowerShell remoting on the targets, an admin account there and winget for Winget / Store apps. Downloads run on each PC with the SHA-256 check.': 'Requiere PowerShell remoting en los destinos, una cuenta de administrador all\u00ed y winget para apps Winget / Store. Las descargas se ejecutan en cada PC con la comprobaci\u00f3n SHA-256.', 'Install on other PCs': 'Instalar en otros PCs', 'Uninstall on other PCs': 'Desinstalar en otros PCs', 'Update all apps (winget upgrade --all)': 'Actualizar todas las apps (winget upgrade --all)', 'Catalog sync from the default source (safe changes only, https)': 'Sincronizar el cat\u00e1logo desde el origen por defecto (solo cambios seguros, https)', 'Inventory report (CSV + HTML)': 'Informe de inventario (CSV + HTML)', 'latest release': '\u00faltima versi\u00f3n publicada', 'Check it against the vendor published hash if there is one.': 'Comprueba que coincide con el hash publicado por el fabricante, si lo hay.',
   'Always ask (UI / Verbose / AI / Agent)': 'Preguntar siempre (UI / Verbose / IA / Agente)', 'Agent Mode (receive orders)': 'Modo Agente (recibir \u00f3rdenes)',
    'Find the PCs that run ITToolBox and send them orders (WinRM).': 'Encuentra los PCs que ejecutan ITToolBox y env\u00eda-les \u00f3rdenes (WinRM).', 'Add PC': 'A\u00f1adir PC', 'Discover': 'Descubrir', 'answers': 'responde', 'manual': 'manual', 'not seen': 'no visto',
   'WinRM off': 'WinRM apagado', 'Check every': 'Comprobar cada', 'Browse remote...': 'Examinar remoto...', 'Browse PC': 'Examinar PC', 'Choose a remote folder': 'Elegir una carpeta remota', 'Choose remote files / folders': 'Elegir archivos / carpetas remotos', 'New folder name': 'Nombre de la carpeta nueva', 'Create folder': 'Crear carpeta', 'Refreshes every': 'Se actualiza cada', 'Get files': 'Obtener archivos', 'Get': 'Obtener', 'Files / folders on the remote PCs (one path per line)': 'Archivos / carpetas en los PCs remotos (una ruta por l\u00ednea)', 'Copies over WinRM in 1 MB chunks, with overall and per-file progress. With several PCs, each one goes into its own sub folder. Existing files with the same name are overwritten.': 'Copia por WinRM en bloques de 1 MB, con progreso general y por archivo. Con varios PCs, cada uno va a su propia subcarpeta. Los archivos con el mismo nombre se sobrescriben.', 'How often the PCs are checked for the agent': 'Cada cu\u00e1nto se comprueba si los PCs tienen el agente', 'WoL only - no agent': 'Solo WoL - sin agente', 'No agent answered: only usable for Wake on LAN. It is checked again in the background.': 'Ning\u00fan agente respondi\u00f3: solo sirve para Wake on LAN. Se vuelve a comprobar en segundo plano.', 'Check apps': 'Comprobar apps', 'Check installed apps': 'Comprobar apps instaladas', 'Check': 'Comprobar', 'Apps to check (optional: IDs separated by spaces; empty = the whole catalog)': 'Apps a comprobar (opcional: IDs separados por espacios; vac\u00edo = todo el cat\u00e1logo)', 'Last seen': '\u00daltima vez', 'Install apps': 'Instalar apps', 'Uninstall apps': 'Desinstalar apps', 'Update all apps': 'Actualizar todas las apps', 'Test connection': 'Probar conexi\u00f3n', 'Remove from list': 'Quitar de la lista',
@@ -23724,7 +23974,22 @@ function buildNav() {
   var m = s.meta || {};
   $('#brandSub').innerHTML = [('v' + (m.version || '?') + ' \u00b7 ' + (m.platform || '')), (m.machine || ''), (m.ps ? 'PowerShell ' + m.ps : '')].filter(Boolean).map(function (x) { return '<span title="' + esc(x) + '">' + esc(x) + '</span>'; }).join('');
   $('#searchTxt').textContent = t('Search');
+  renderHideBox(s);
 }
+function renderHideBox(s) {
+  var w = (s && s.webui) || {}, b = $('#hideBox'); if (!b) { return; }
+  if (!w.canHide) { b.innerHTML = ''; return; }
+  b.innerHTML = sw('hideWinChk', !!w.hideWin, t('Hide the PowerShell window'), 'title="' + esc(t('It comes back by itself if this page is closed.')) + '"');
+  var c = $('#hideWinChk'); if (c) { c.addEventListener('change', function () { var on = c.checked; quick('ui.hidewin', { on: on }).then(function (r) { if (r && r.ok === false) { c.checked = false; toast(t('The window could not be hidden.'), 'warn'); } }).catch(function () { c.checked = !on; }); }); }
+}
+/* heartbeat from a Web Worker so a background tab still answers (the PowerShell window returns when it stops) */
+(function () {
+  try {
+    var src = 'setInterval(function(){fetch("/api/ping?hb=1",{cache:"no-store",credentials:"same-origin"}).catch(function(){});},3000);';
+    var w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    window.addEventListener('pagehide', function () { try { w.terminate(); } catch (e) { } });
+  } catch (e) { setInterval(function () { fetch('/api/ping?hb=1', { cache: 'no-store', credentials: 'same-origin' }).catch(function () { }); }, 3000); }
+})();
 function navLabel(id) { if (id === 'rfiles') { return t('Remote files'); } var n = NAV.filter(function (x) { return x.id === id; })[0]; return n ? t(n.l) : id; }
 function go(p, force) {
   if (!PAGES[p]) { p = 'dashboard'; }
@@ -24509,8 +24774,10 @@ PAGES.data = {
     if (tab === 'xfer') {
       var m = st().counts || {};
       var secs = [['Apps', t('Apps'), apps().length], ['Packs', t('Packs'), packs().length], ['Scripts', t('Scripts'), arr(st().scripts).length], ['WoL', t('Wake on LAN'), wolDevs().length + wolPacks().length]];
+      var remSec = '<label class="row" style="cursor:pointer"><input type="checkbox" class="chk" data-ex="Remote" id="exRem"><span style="flex:1">' + esc(t('Remote Box')) + '<br><small class="muted">' + esc(t('PCs, default logins and login definitions (no passwords)')) + '</small></span><span class="badge">' + (st().remoteCount || 0) + '</span></label>';
       return head + tabs + '<div class="grid g2"><div class="card"><h3>' + ico('download') + esc(t('Export data')) + '</h3><div class="sub">JSON (ITToolBoxDB)</div><div class="form">' +
         secs.map(function (x) { return '<label class="row" style="cursor:pointer"><input type="checkbox" class="chk" data-ex="' + x[0] + '" checked><span style="flex:1">' + esc(x[1]) + '</span><span class="badge">' + x[2] + '</span></label>'; }).join('') +
+        remSec +
         '<label class="row" style="cursor:pointer"><input type="checkbox" class="chk" data-ex="Config" id="exCfg"><span style="flex:1">' + esc(t('App settings')) + '<br><small class="muted">' + esc(t('Web UI look, AI providers, NetAgent, sync, HTTP server, categories')) + '</small></span><span class="badge">' + esc(t('all')) + '</span></label>' +
         (aiProvs().some(function (p) { return p.HasKey; }) ? '' : '<!--') + '<label class="row" id="exKeyRow" style="cursor:pointer;margin-left:28px"><input type="checkbox" class="chk" id="exKeys"><span style="flex:1" class="small">' + esc(t('Include the AI API keys in clear text (keep the file private)')) + '</span></label>' + (aiProvs().some(function (p) { return p.HasKey; }) ? '' : '-->') +
         '</div><div class="btns mt">' + btn(t('Download JSON'), 'dataExport', { kind: 'pri', ic: 'download' }) + '</div></div>' +
@@ -24597,9 +24864,9 @@ function schedCard() {
   var ts = S.tasks;
   if (!ts) { setTimeout(A.tasksLoad, 0); }
   var list = ts ? arr(ts.tasks) : [];
-  return '<div class="card mt"><h3>' + ico('clock') + esc(t('Scheduled tasks')) + '</h3><div class="sub">' + esc(t('Windows Task Scheduler: runs ITToolBox hidden with -RunTask, as you, elevated, while you are logged on.')) + '</div>' +
-    (list.length ? '<div class="wrap"><table class="tbl"><thead><tr><th>' + esc(t('Name')) + '</th><th>' + esc(t('Status')) + '</th><th>' + esc(t('Next run')) + '</th><th>' + esc(t('Last run')) + '</th><th></th></tr></thead><tbody>' +
-      list.map(function (x) { return '<tr><td><b>' + esc(x.Name) + '</b></td><td>' + esc(x.State) + '</td><td class="mono small">' + esc(x.Next) + '</td><td class="mono small">' + esc(x.Last) + (x.Last ? ' <span class="muted">(' + esc(x.Result) + ')</span>' : '') + '</td><td class="act">' + btn('', 'taskRun', { kind: 'ghost', sm: 1, ic: 'play', title: t('Run now'), data: 'data-n="' + esc(x.Name) + '"' }) + btn('', 'taskDel', { kind: 'ghost', sm: 1, ic: 'trash', title: t('Delete'), data: 'data-n="' + esc(x.Name) + '"' }) + '</td></tr>'; }).join('') +
+  return '<div class="card mt"><h3>' + ico('clock') + esc(t('Scheduled tasks')) + '</h3><div class="sub">' + esc(t('Windows Task Scheduler: runs ITToolBox hidden with -RunTask, elevated: as you (while logged on) or as SYSTEM (even with nobody logged on).')) + '</div>' +
+    (list.length ? '<div class="wrap"><table class="tbl"><thead><tr><th>' + esc(t('Name')) + '</th><th>' + esc(t('Status')) + '</th><th>' + esc(t('Runs as')) + '</th><th>' + esc(t('Next run')) + '</th><th>' + esc(t('Last run')) + '</th><th></th></tr></thead><tbody>' +
+      list.map(function (x) { return '<tr><td><b>' + esc(x.Name) + '</b></td><td>' + esc(x.State) + '</td><td class="small">' + esc(/system/i.test(x.Who || '') ? t('SYSTEM (no session needed)') : (x.Who || '')) + '</td><td class="mono small">' + esc(x.Next) + '</td><td class="mono small">' + esc(x.Last) + (x.Last ? ' <span class="muted">(' + esc(x.Result) + ')</span>' : '') + '</td><td class="act">' + btn('', 'taskRun', { kind: 'ghost', sm: 1, ic: 'play', title: t('Run now'), data: 'data-n="' + esc(x.Name) + '"' }) + btn('', 'taskDel', { kind: 'ghost', sm: 1, ic: 'trash', title: t('Delete'), data: 'data-n="' + esc(x.Name) + '"' }) + '</td></tr>'; }).join('') +
       '</tbody></table></div>' : '<div class="muted mb">' + esc(ts ? t('No ITToolBox tasks yet.') : t('Working...')) + '</div>') +
     '<div class="btns mt">' + btn(t('New task'), 'taskNew', { kind: 'pri', ic: 'plus' }) + btn(t('Refresh'), 'tasksLoad', { ic: 'refresh' }) + '</div></div>';
 }
@@ -24610,9 +24877,10 @@ A.taskNew = function () {
   var body = '<div class="form c2"><label class="f full">' + esc(t('Task')) + '<select class="in" name="kind">' + o(Object.keys(kinds).map(function (k) { return [k, t(kinds[k])]; }), 'UpgradeAll') + '</select></label>' +
     '<label class="f">' + esc(t('Frequency')) + '<select class="in" name="every">' + o([['Daily', t('Daily')], ['Weekly', t('Weekly')]], 'Daily') + '</select></label>' +
     '<label class="f">' + esc(t('Day (weekly)')) + '<select class="in" name="day">' + o(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map(function (d) { return [d, t(d)]; }), 'Sunday') + '</select></label>' +
-    '<label class="f">' + esc(t('Time')) + '<input class="in mono" name="at" value="03:00" placeholder="HH:mm"></label></div>';
+    '<label class="f">' + esc(t('Time')) + '<input class="in mono" name="at" value="03:00" placeholder="HH:mm"></label>' +
+    '<label class="f full">' + esc(t('Runs')) + '<select class="in" name="runas">' + o([['User', t('While I am logged on (as me)')], ['System', t('Even with nobody logged on (SYSTEM account)')]], 'User') + '</select></label></div>';
   formBox({ title: t('New task'), body: body, check: function (v) { return /^([01]?\d|2[0-3]):[0-5]\d$/.test(v.at.trim()) ? '' : t('Time') + ': HH:mm'; } }).then(function (v) {
-    if (v) { quick('tasks.save', { kind: v.kind, every: v.every, day: v.day, at: v.at.trim() }, t('Saved.')).then(A.tasksLoad); }
+    if (v) { quick('tasks.save', { kind: v.kind, every: v.every, day: v.day, at: v.at.trim(), runas: v.runas }, t('Saved.')).then(A.tasksLoad); }
   });
 };
 A.taskDel = function (el) { var n = el.getAttribute('data-n'); confirmBox(t('Delete') + ': ' + n, '<p>' + esc(t('This cannot be undone.')) + '</p>', { danger: true, ok: t('Delete') }).then(function (ok) { if (ok) { quick('tasks.delete', { name: n }, t('Deleted.')).then(A.tasksLoad); } }); };
@@ -24672,11 +24940,13 @@ PAGES.remote = {
       var cards = pcs.map(function (p) {
         var on = !!S.sel.fleet[p.Name], isLive = !!live[p.Name], nm = esc(p.Name);
         var q = function (act, icn, tt) { return '<button class="btn sm ghost" data-a="fleetPower" data-act="' + act + '" data-n="' + esc(p.Target || p.Name) + '" title="' + esc(tt) + '">' + ico(icn) + '</button>'; };
-        var noAg = !!S.fleetChecked && !p.Version && !isLive;
-        return '<div class="rb-pc' + (on ? ' sel' : '') + (noAg ? ' noag' : '') + '"><div class="hd"><input type="checkbox" class="chk" data-fs="' + esc(p.Name) + '" ' + (on ? 'checked' : '') + '><div class="av" style="background:' + hashCol(p.Name) + '">' + esc(initials(p.Name)) + '</div><div class="tx"><div class="nm"><span class="led ' + (isLive ? 'ok' : (noAg ? 'err' : (p.WinRM ? 'warn' : ''))) + '"></span>' + nm + '</div><div class="ds mono">' + esc(p.Ip || p.Target || '-') + '</div></div></div>' +
+        var isUp = isLive || !!(S.fleetUp || {})[p.Name];
+        var offl = !!S.fleetChecked && !isUp;
+        var noAg = !!S.fleetChecked && !p.Version && !isLive && !offl;
+        return '<div class="rb-pc' + (on ? ' sel' : '') + ((noAg || offl) ? ' noag' : '') + '"><div class="hd"><input type="checkbox" class="chk" data-fs="' + esc(p.Name) + '" ' + (on ? 'checked' : '') + '><div class="av" style="background:' + hashCol(p.Name) + '">' + esc(initials(p.Name)) + '</div><div class="tx"><div class="nm"><span class="led ' + (isLive ? 'ok' : (noAg ? 'err' : (p.WinRM ? 'warn' : ''))) + '"></span>' + nm + '</div><div class="ds mono">' + esc(p.Ip || p.Target || '-') + '</div></div></div>' +
           '<div class="meta"><span class="mono">' + esc(p.Mac || t('MAC unknown')) + '</span></div>' +
-          '<div class="tags">' + (noAg ? '<span class="badge err" title="' + esc(t('No agent answered: only usable for Wake on LAN. It is checked again in the background.')) + '">' + esc(t('WoL only - no agent')) + '</span>' : '') + (p.Version ? '<span class="badge">v' + esc(p.Version) + '</span>' : '') + (p.Manual ? '<span class="badge">' + esc(t('manual')) + '</span>' : (p.WinRM ? '<span class="badge ok">WinRM</span>' : '<span class="badge warn">' + esc(t('WinRM off')) + '</span>')) + (p.InWol ? '<span class="badge info">WoL</span>' : '') + '</div>' +
-          '<div class="qa">' + q('Wake', 'play', t('Wake on LAN')) + q('Restart', 'refresh', t('Restart')) + q('Shutdown', 'power', t('Shut down')) + '<button class="btn sm ghost" data-a="rfOpen" data-n="' + esc(p.Target || p.Name) + '" title="' + esc(t('Files')) + '">' + ico('server') + '</button></div></div>';
+          '<div class="tags">' + (offl ? '<span class="badge err" title="' + esc(t('No answer to ping or to the WinRM / file sharing ports. It is checked again in the background.')) + '">' + esc(t('Offline')) + '</span>' : '') + (p.Cred ? '<span class="badge" title="' + esc(t('Default credential for this PC')) + '">' + ico('lock') + ' ' + esc(p.Cred) + '</span>' : '') + (noAg ? '<span class="badge err" title="' + esc(t('No agent answered: only usable for Wake on LAN. It is checked again in the background.')) + '">' + esc(t('WoL only - no agent')) + '</span>' : '') + (p.Version ? '<span class="badge">v' + esc(p.Version) + '</span>' : '') + (p.Manual ? '<span class="badge">' + esc(t('manual')) + '</span>' : (p.WinRM ? '<span class="badge ok">WinRM</span>' : '<span class="badge warn">' + esc(t('WinRM off')) + '</span>')) + (p.InWol ? '<span class="badge info">WoL</span>' : '') + '</div>' +
+          '<div class="qa">' + q('Wake', 'play', t('Wake on LAN')) + q('Restart', 'refresh', t('Restart')) + q('Shutdown', 'power', t('Shut down')) + '<button class="btn sm ghost" data-a="pcCred" data-n="' + esc(p.Name) + '" title="' + esc(t('Default credential for this PC')) + '">' + ico('lock') + '</button><button class="btn sm ghost" data-a="rfOpen" data-n="' + esc(p.Target || p.Name) + '" title="' + esc(t('Files')) + '">' + ico('server') + '</button></div></div>';
       }).join('');
       var allOn = pcs.length && pcs.every(function (p) { return S.sel.fleet[p.Name]; });
       var bulk = n ? '<div class="bulk"><b>' + n + ' ' + esc(t('selected')) + '</b><div class="sp"></div>' + btn(t('Install'), 'fleetDeploy', { kind: 'pri', ic: 'download', data: 'data-v="Install"' }) + btn(t('Uninstall'), 'fleetDeploy', { ic: 'trash', data: 'data-v="Uninstall"' }) +
@@ -24703,7 +24973,7 @@ A.fleetAgents = function () {
   S.agentBusy = true;
   api('fleet.agents', { names: names }).then(function (j) {
     S.agentBusy = false;
-    if (j && j.ok && j.result) { var lv = {}; arr(j.result.live).forEach(function (n) { lv[n] = true; }); S.fleetLive = lv; S.fleetChecked = true; if (S.page === 'remote') { A.fleetLoadQuiet(); } }
+    if (j && j.ok && j.result) { var lv = {}, uv = {}; arr(j.result.live).forEach(function (n) { lv[n] = true; }); arr(j.result.up).forEach(function (n) { uv[n] = true; }); S.fleetLive = lv; S.fleetUp = uv; S.fleetChecked = true; if (S.page === 'remote') { A.fleetLoadQuiet(); } }
   }, function () { S.agentBusy = false; });
 };
 A.fleetLoadQuiet = function () { api('fleet.list', { agent: false }).then(function (j) { if (j && j.ok && j.result) { var ag = S.fleet && S.fleet.agent; S.fleet = j.result; S.fleet.agent = ag; } if (S.page === 'remote') { render(true); } }); };
@@ -24729,6 +24999,13 @@ A.fleetDiscover = function () {
 A.fleetAdd = function () {
   formBox({ title: t('Add PC'), body: '<label class="f">' + esc(t('Computers')) + '<textarea class="in mono" name="names" rows="3" placeholder="PC01 192.168.1.20 ..." autofocus></textarea></label>', check: function (v) { return v.names.trim() ? '' : t('Computers') + ': ' + t('Required'); } }).then(function (v) {
     if (v) { quick('fleet.add', { names: v.names }, t('Saved.')).then(A.fleetLoad); }
+  });
+};
+A.pcCred = function (el) {
+  var n = el.getAttribute('data-n'), p = fleetPcs().filter(function (x) { return x.Name === n; })[0] || {}, cs = arr(S.fleet && S.fleet.creds);
+  var opts = '<option value="">' + esc(t('(none: current account or the credential assigned in the list)')) + '</option>' + cs.map(function (c) { return '<option value="' + esc(c.Name) + '"' + (c.Name === p.Cred ? ' selected' : '') + '>' + esc(c.Name + ' (' + c.User + ')') + '</option>'; }).join('');
+  formBox({ title: t('Default credential for this PC') + ': ' + n, ok: t('Save'), body: '<label class="f">' + esc(t('Credential')) + '<select class="in" name="cred">' + opts + '</select></label><div class="note mt">' + esc(t('It is used when you leave "Run with" on its default. You can still choose another one each time.')) + '</div>', check: function () { return ''; } }).then(function (v) {
+    if (v) { quick('fleet.pccred', { name: n, cred: v.cred }, t('Saved.')).then(A.fleetLoad); }
   });
 };
 A.fleetForget = function () {
@@ -24828,7 +25105,7 @@ A.agentOff = function () {
 /* ------------------------------------------------- credentials + remote files --- */
 function authSel() {
   var cs = arr(S.fleet && S.fleet.creds);
-  return '<label class="f mt">' + esc(t('Run with')) + '<select class="in" name="auth"><option value="current">' + esc(t("Current account (this script's permissions)")) + '</option><option value="auto">' + esc(t('Saved: automatic per PC')) + '</option>' +
+  return '<label class="f mt">' + esc(t('Run with')) + '<select class="in" name="auth"><option value="auto">' + esc(t("Each PC's default (else saved for it, else current account)")) + '</option><option value="current">' + esc(t("Current account (this script's permissions)")) + '</option>' +
     cs.map(function (c) { return '<option value="' + esc(c.Name) + '">' + esc(t('Saved') + ': ' + c.Name + ' (' + c.User + ')') + '</option>'; }).join('') + '<option value="ask">' + esc(t('Another user (asked in the console)')) + '</option></select></label>';
 }
 function credCard() {
@@ -24944,7 +25221,7 @@ function pickRemote(o) {
       keep(); out = Object.keys(ticked); return out.length ? '' : t('Tick at least one file or folder.');
     } }).then(function (v) { clearInterval(timer); return v ? out : null; });
 }
-function rkAuth() { var a = document.querySelector('[name="auth"]'); return a ? a.value : 'current'; }
+function rkAuth() { var a = document.querySelector('[name="auth"]'); return a ? a.value : 'auto'; }
 function rkPcs(name) { var f = document.querySelector('[name="' + name + '"]'); return f ? f.value.split(/[\s,;]+/).filter(Boolean) : []; }
 A.rkBrowse = function (el) {
   var f = document.querySelector('[name="' + el.getAttribute('data-t') + '"]'), m = el.getAttribute('data-m'), pcs = rkPcs('pcs');
@@ -24974,7 +25251,7 @@ function rfJoin(d, n) { return d.replace(/\\+$/, '') + '\\' + n; }
 function rfParent(p) { p = p.replace(/\\+$/, ''); if (/^[A-Za-z]:$/.test(p)) { return ''; } var i = p.lastIndexOf('\\'); if (i < 0) { return ''; } var r = p.substring(0, i); return /^[A-Za-z]:$/.test(r) ? r + '\\' : r; }
 function rfSize(n) { if (n >= 1073741824) { return (n / 1073741824).toFixed(1) + ' GB'; } if (n >= 1048576) { return (n / 1048576).toFixed(1) + ' MB'; } return Math.max(1, Math.ceil(n / 1024)) + ' KB'; }
 A.rfOpen = function (el) {
-  S.rf = { pc: el.getAttribute('data-n'), path: '', items: [], auth: 'current', err: '', note: '' };
+  S.rf = { pc: el.getAttribute('data-n'), path: '', items: [], auth: 'auto', err: '', note: '' };
   go('rfiles', true); A.rfLoad();
 };
 A.rfLoad = function (path) {

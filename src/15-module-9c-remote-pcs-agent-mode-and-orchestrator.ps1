@@ -280,7 +280,7 @@ function Get-FleetPcs {
 }
 function Save-FleetPcs {
     param([object[]]$Pcs)
-    $rows = @($Pcs | Where-Object { $_ } | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; Target = "$($_.Target)"; Ip = "$($_.Ip)"; Version = "$($_.Version)"; OS = "$($_.OS)"; WinRM = [bool]$_.WinRM; Group = "$($_.Group)"; LastSeen = "$($_.LastSeen)"; Manual = [bool]$_.Manual; Mac = "$(ConvertTo-WolMac "$($_.Mac)")"; Bcast = "$($_.Bcast)" } })
+    $rows = @($Pcs | Where-Object { $_ } | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; Target = "$($_.Target)"; Ip = "$($_.Ip)"; Version = "$($_.Version)"; OS = "$($_.OS)"; WinRM = [bool]$_.WinRM; Group = "$($_.Group)"; LastSeen = "$($_.LastSeen)"; Manual = [bool]$_.Manual; Mac = "$(ConvertTo-WolMac "$($_.Mac)")"; Bcast = "$($_.Bcast)"; Cred = "$($_.Cred)" } })
     [IO.File]::WriteAllText((Get-FleetFile), (ConvertTo-Json -InputObject @($rows) -Depth 4), (New-Object Text.UTF8Encoding($false)))
     Sync-FleetWol
 }
@@ -736,6 +736,59 @@ function Test-FleetAgents {
     return @($f | ForEach-Object { "$($_.Name)" })
 }
 
+# Which known PCs are reachable AT ALL (ping, or TCP 5985 / 445 / 135 open)? Returns their names. A PC that answers here but
+# not as an agent is "WoL only"; one that answers nothing is shown as OFFLINE.
+function Test-FleetReach {
+    param([string[]]$Names = @(), [int]$TimeoutMs = 1200)
+    $pcs = @(Get-FleetPcs | Where-Object { -not $Names.Count -or $Names -icontains $_.Name })
+    if ($pcs.Count -eq 0) { return @() }
+    $ent = New-Object System.Collections.ArrayList
+    foreach ($p in $pcs) {
+        $h = "$($p.Name)"; if ($p.Ip) { $h = "$($p.Ip)" } elseif ($p.Target) { $h = "$($p.Target)" }
+        $e = @{ Name = "$($p.Name)"; Ping = $null; Tcp = @() }
+        try { $e.Ping = (New-Object System.Net.NetworkInformation.Ping).SendPingAsync($h, $TimeoutMs) } catch { }
+        foreach ($port in 5985, 445, 135) { try { $c = New-Object System.Net.Sockets.TcpClient; $e.Tcp += @{ C = $c; T = $c.ConnectAsync($h, $port) } } catch { } }
+        [void]$ent.Add($e)
+    }
+    $t0 = Get-Date
+    do {
+        $pending = 0
+        foreach ($e in $ent) {
+            if ($e.Ping -and -not $e.Ping.IsCompleted) { $pending++ }
+            foreach ($x in $e.Tcp) { if (-not $x.T.IsCompleted) { $pending++ } }
+        }
+        if ($pending -gt 0) { Start-Sleep -Milliseconds 40 }
+    } while ($pending -gt 0 -and ((Get-Date) - $t0).TotalMilliseconds -lt ($TimeoutMs + 400))
+    $up = @()
+    foreach ($e in $ent) {
+        $ok = $false
+        try { if ($e.Ping -and $e.Ping.IsCompleted -and -not $e.Ping.IsFaulted -and "$($e.Ping.Result.Status)" -eq 'Success') { $ok = $true } } catch { }
+        foreach ($x in $e.Tcp) { try { if ($x.C.Connected) { $ok = $true } } catch { }; try { $x.C.Close() } catch { } }
+        if ($ok) { $up += $e.Name }
+    }
+    return @($up)
+}
+
+# Default saved credential of ONE PC (known.json, field Cred). '' = none. Returns $null or the error.
+function Set-FleetPcCred {
+    param([string]$Name, [string]$Cred)
+    $Cred = "$Cred".Trim()
+    if ($Cred -and -not (Get-FleetCreds | Where-Object { $_.Name -ieq $Cred })) { return "Saved credential '$Cred' not found." }
+    $all = @(Get-FleetPcs); $hit = $false
+    foreach ($p in $all) { if ($p.Name -ieq "$Name".Trim()) { $p | Add-Member -NotePropertyName Cred -NotePropertyValue $Cred -Force; $hit = $true } }
+    if (-not $hit) { return "PC '$Name' is not in the list." }
+    Save-FleetPcs $all
+    Write-ItbHistory -Action 'PC default credential' -Result 'OK' -Target $Name -Detail $(if ($Cred) { $Cred } else { '(none)' })
+    return $null
+}
+function Get-FleetPcCred {
+    param([string]$Computer)
+    $c = "$Computer".Trim()
+    $p = @(Get-FleetPcs) | Where-Object { $_.Name -ieq $c -or $_.Target -ieq $c -or ($_.Ip -and $_.Ip -eq $c) } | Select-Object -First 1
+    if ($p -and "$($p.Cred)") { return "$($p.Cred)" }
+    return ''
+}
+
 # WinRM reachable? Returns @{ Ok; Detail; Hint }. -Credential optional.
 function Get-WinrmHint {
     param([string]$Msg)
@@ -788,6 +841,7 @@ function Get-FleetGuideLines {
         '   Run ITToolBox as Administrator > Remote Box > "This PC: agent mode" > Prepare.',
         '   It enables WinRM, opens the firewall only for your subnet (or the scope you choose), keeps a copy of',
         '   the script in ProgramData and runs a hidden SYSTEM task at boot that answers discovery (UDP 47820).',
+        '   It needs NO logged-on user: the task starts with Windows and WinRM works without a session (SYSTEM).',
         '   Shortcut: choose "Agent Mode" on the start screen (or Settings > Start mode) and it does it for you.',
         '   Many PCs at once: run the same on each with a GPO / script, or use: ITToolBox.ps1 -EnableAgent',
         '',
@@ -837,12 +891,18 @@ function Select-FleetPcs {
 }
 
 function Show-FleetPcTable {
-    param([object[]]$Pcs, [string[]]$OnlineNames = @(), [switch]$Probed)
+    param([object[]]$Pcs, [string[]]$OnlineNames = @(), [switch]$Probed, [string[]]$UpNames = @())
     if (@($Pcs).Count -eq 0) { Write-Host "   (no known PCs - use [1] Discover)" -ForegroundColor DarkGray; return }
     Write-Host ("   {0,-18} {1,-16} {2,-8} {3,-6} {4}" -f 'PC', 'IP', 'Version', 'WinRM', 'Last seen') -ForegroundColor DarkGray
     foreach ($p in $Pcs) {
         $on = $OnlineNames -contains $p.Name
-        Write-Host ("   {0,-18} {1,-16} {2,-8} {3,-6} {4}{5}" -f $p.Name, $p.Ip, $p.Version, $(if ($p.WinRM) { 'yes' } else { 'no' }), $p.LastSeen, $(if ($on) { '  <- answers now' } elseif ($Probed -and -not $p.Version) { '  <- WoL only (no agent)' } else { '' })) -ForegroundColor $(if ($on) { 'Green' } elseif ($Probed -and -not $p.Version) { 'Red' } else { 'Gray' })
+        $off = ($Probed -and -not $on -and ($UpNames -notcontains $p.Name))
+        $cr = ''; if ($p.Cred) { $cr = "  [login: $($p.Cred)]" }
+        $tail = ''; $col = 'Gray'
+        if ($on) { $tail = '  <- answers now'; $col = 'Green' }
+        elseif ($off) { $tail = '  <- OFFLINE (no connection)'; $col = 'Red' }
+        elseif ($Probed -and -not $p.Version) { $tail = '  <- WoL only (no agent)'; $col = 'Red' }
+        Write-Host ("   {0,-18} {1,-16} {2,-8} {3,-6} {4}{5}{6}" -f $p.Name, $p.Ip, $p.Version, $(if ($p.WinRM) { 'yes' } else { 'no' }), $p.LastSeen, $tail, $cr) -ForegroundColor $col
     }
 }
 
@@ -1180,7 +1240,7 @@ function Set-FleetCred {
     $all = @(Get-FleetCreds); $old = $all | Where-Object { $_.Name -ieq $Name } | Select-Object -First 1
     $sec = $null
     if ($Password -and $Password.Length -gt 0) { try { $sec = Protect-FleetSecret $Password } catch { return "$($_.Exception.Message)" } }
-    elseif ($old) { $sec = $old.Secret } else { return 'Password required for a new credential.' }
+    elseif ($old -and $old.Secret) { $sec = $old.Secret } else { return 'Password required for this credential.' }
     $pl = @($Pcs | ForEach-Object { "$_".Trim() } | Where-Object { $_ -and ($_ -eq '*' -or $_ -match '^[A-Za-z0-9][A-Za-z0-9\.\-]{0,252}$') } | Select-Object -Unique)
     $rec = [pscustomobject]@{ Name = $Name; User = $User; Secret = $sec; Pcs = $pl; Note = "$Note".Trim() }
     Save-FleetCreds (@($all | Where-Object { $_.Name -ine $Name }) + $rec)
@@ -1206,13 +1266,15 @@ function Resolve-FleetAuthFor {
     if ($a -ieq 'ask') { return $AskedCred }
     if ($a -ieq 'auto') {
         $cs = @(Get-FleetCreds)
-        $c = $cs | Where-Object { @($_.Pcs) -icontains $Computer } | Select-Object -First 1
+        $dn = Get-FleetPcCred -Computer $Computer   # the default credential set on that PC wins
+        $c = $null; if ($dn) { $c = $cs | Where-Object { $_.Name -ieq $dn } | Select-Object -First 1 }
+        if (-not $c) { $c = $cs | Where-Object { @($_.Pcs) -icontains $Computer } | Select-Object -First 1 }
         if (-not $c) { $c = $cs | Where-Object { @($_.Pcs) -contains '*' } | Select-Object -First 1 }
         if ($c) { return (Get-FleetCredential $c.Name) }
         return $null
     }
     $cr = Get-FleetCredential $a
-    if (-not $cr) { throw "Saved credential '$a' not found (or it cannot be read by this user)." }
+    if (-not $cr) { throw "Saved credential '$a' not found, has no password yet (imported: open Credentials and enter it) or cannot be read by this user." }
     return $cr
 }
 # Groups computers by the credential they use: @{ Cred; Pcs }.
@@ -1385,8 +1447,15 @@ function Show-FleetCredMenu {
         if ($cs.Count -eq 0) { Write-Host "  (no saved credentials)" -ForegroundColor DarkGray }
         $i = 0; foreach ($c in $cs) { $i++; Write-Host ("  {0,2}. {1,-22} {2,-30} PCs: {3}" -f $i, $c.Name, $c.User, $(if (@($c.Pcs).Count) { @($c.Pcs) -join ', ' } else { '(none)' })) -ForegroundColor White }
         Write-Host "`n  Passwords are protected with Windows DPAPI (only this user on this PC can use them)." -ForegroundColor DarkGray
-        Write-Host "  [A] Add / update   [D] Delete   [B] Back" -ForegroundColor Green
+        $kp = @(Get-FleetPcs)
+        if ($kp.Count) { Write-Host ("  Default per PC: " + (($kp | ForEach-Object { "$($_.Name)=$(if ($_.Cred) { $_.Cred } else { '-' })" }) -join '  ')) -ForegroundColor DarkGray }
+        Write-Host "  [A] Add / update   [D] Delete   [P] Default credential of a PC   [B] Back" -ForegroundColor Green
         switch ((Read-Host " Option").Trim().ToUpper()) {
+            'P' {
+                $pn = (Read-Host " PC name (as in the list)").Trim(); if (-not $pn) { break }
+                $cn = (Read-Host " Credential name (ENTER = none)").Trim()
+                $e = Set-FleetPcCred -Name $pn -Cred $cn; Show-Message $(if ($e) { $e } else { 'Saved.' }) $(if ($e) { 'Error' } else { 'Success' }); Wait-KeyPress
+            }
             'A' {
                 $n = (Read-Host " Name").Trim(); if (-not $n) { break }
                 $u = (Read-Host " User (DOMAIN\user)").Trim(); $pw = Read-Host " Password (ENTER = keep the saved one)" -AsSecureString
@@ -1402,10 +1471,11 @@ function Show-FleetCredMenu {
 
 function Read-FleetAuthChoice {
     $cs = @(Get-FleetCreds)
-    Write-Host "  Run with: [ENTER] current account (this script's permissions)  [A] ask user/password  [U] saved, automatic per PC" -ForegroundColor DarkGray
+    Write-Host "  Run with: [ENTER] each PC's default credential (else saved for it, else this account)  [C] this account only  [A] ask user/password" -ForegroundColor DarkGray
     if ($cs.Count) { Write-Host ("  Saved credentials: " + (($cs | ForEach-Object { $_.Name }) -join ', ') + "  (type a name)") -ForegroundColor DarkGray }
     $x = (Read-Host " Credential").Trim()
-    if (-not $x) { return 'current' }
+    if (-not $x) { return 'auto' }
+    if ($x.ToUpper() -eq 'C') { return 'current' }
     if ($x.ToUpper() -eq 'A') { return 'ask' }
     if ($x.ToUpper() -eq 'U') { return 'auto' }
     if (-not (Get-FleetCreds | Where-Object { $_.Name -ieq $x })) { Show-Message "Credential '$x' not found: using the current account." 'Warning'; return 'current' }
@@ -1483,10 +1553,10 @@ function Show-FleetMenu {
             continue
         }
         $ivs = Get-FleetCheckSec
-        if (-not $script:FleetProbeAt -or ((Get-Date) - $script:FleetProbeAt).TotalSeconds -ge $ivs) { $script:FleetProbeAt = Get-Date; if (@(Get-FleetPcs).Count -gt 0) { Write-Host " Checking which PCs run the agent..." -ForegroundColor DarkGray; $up = @(Test-FleetAgents -Seconds 1); $online = @($online | Where-Object { $up -notcontains $_.Name }) + @($up | ForEach-Object { [pscustomobject]@{ Name = $_ } }) } }
+        if (-not $script:FleetProbeAt -or ((Get-Date) - $script:FleetProbeAt).TotalSeconds -ge $ivs) { $script:FleetProbeAt = Get-Date; if (@(Get-FleetPcs).Count -gt 0) { Write-Host " Checking which PCs run the agent..." -ForegroundColor DarkGray; $up = @(Test-FleetAgents -Seconds 1); $script:FleetUp = @(Test-FleetReach) + $up; $online = @($online | Where-Object { $up -notcontains $_.Name }) + @($up | ForEach-Object { [pscustomobject]@{ Name = $_ } }) } }
         $known = @(Get-FleetPcs)
         Write-Host (" Known PCs: {0}   |   answering now: {1}" -f $known.Count, @($online).Count) -ForegroundColor DarkGray
-        Show-FleetPcTable -Pcs $known -OnlineNames @($online | ForEach-Object { $_.Name }) -Probed
+        Show-FleetPcTable -Pcs $known -OnlineNames @($online | ForEach-Object { $_.Name }) -Probed -UpNames @($script:FleetUp)
         Write-Host ""
         Write-Host "   [1] Discover PCs running ITToolBox  (broadcast + optional other subnets)" -ForegroundColor Cyan
         Write-Host "   [2] Install on PCs  (apps, packs, scripts)" -ForegroundColor Green

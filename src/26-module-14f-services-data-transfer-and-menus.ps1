@@ -499,7 +499,7 @@ function Show-ServicesMenu {
 }
 
 # ---- Data transfer: ONE export / import for Apps, Packs, Scripts, Wake on LAN ----
-$script:DataSectionOrder = @('Apps', 'Packs', 'Scripts', 'WoL', 'Config')
+$script:DataSectionOrder = @('Apps', 'Packs', 'Scripts', 'WoL', 'Remote', 'Config')
 $script:DataDefaultSections = @('Apps', 'Packs', 'Scripts', 'WoL')   # no section given = the catalog data (what AppsDB.json holds)
 $script:SettingsGroups = @('WebUI', 'AI', 'NetAgent', 'Sync', 'HttpServer', 'Categories')
 
@@ -679,6 +679,7 @@ function ConvertTo-DataSections {
                 '^packs?$|^lists?$|^paquetes?$'  { $r += 'Packs' }
                 '^scripts?$'                     { $r += 'Scripts' }
                 '^wol$|^wake|^dispositivos?$'    { $r += 'WoL' }
+                '^remote(box)?$|^fleet$|^equipos$|^pcs?$' { $r += 'Remote' }
                 '^catalog$|^catalogo$'           { $r += 'Apps'; $r += 'Packs' }
             }
         }
@@ -687,7 +688,7 @@ function ConvertTo-DataSections {
 }
 
 function Get-DataCounts {
-    return @{ Apps = @($script:AppsConfig).Count; Packs = @($script:AppLists).Count; Scripts = @($script:Scripts).Count; WoL = (@($script:WolDevices).Count + @($script:WolPacks).Count); Config = $script:SettingsGroups.Count }
+    return @{ Apps = @($script:AppsConfig).Count; Packs = @($script:AppLists).Count; Scripts = @($script:Scripts).Count; WoL = (@($script:WolDevices).Count + @($script:WolPacks).Count); Remote = (@(Get-FleetPcs).Count + @(Get-FleetCreds).Count); Config = $script:SettingsGroups.Count }
 }
 
 # Builds the export object for the chosen sections (default: all four).
@@ -713,6 +714,13 @@ function New-DataExportObject {
         $o["TotalWolPacks"] = @($script:WolPacks).Count
         $o["WolPacks"] = @(@($script:WolPacks | Sort-Object Name) | ForEach-Object { ConvertTo-ExportWolPack $_ })
     }
+    if ($Sections -contains 'Remote') {
+        # Remote Box: the PCs (name, address, MAC, group, default login) and the login DEFINITIONS. Passwords are never
+        # exported (they are encrypted for this Windows user and would be useless elsewhere): enter them again after importing.
+        $o["RemotePcs"] = @(@(Get-FleetPcs) | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; Target = "$($_.Target)"; Ip = "$($_.Ip)"; Mac = "$($_.Mac)"; Bcast = "$($_.Bcast)"; Group = "$($_.Group)"; Cred = "$($_.Cred)" } })
+        $o["RemoteCreds"] = @(@(Get-FleetCreds) | ForEach-Object { [ordered]@{ Name = "$($_.Name)"; User = "$($_.User)"; Pcs = @($_.Pcs); Note = "$($_.Note)" } })
+        $o["RemoteSettings"] = [ordered]@{ CheckSec = (Get-FleetCheckSec) }
+    }
     if ($Sections -contains 'Config') { $o["Settings"] = New-SettingsExport -IncludeKeys:$IncludeKeys }
     return $o
 }
@@ -721,7 +729,7 @@ function Get-DataExportDefaultName {
     param([string[]]$Sections)
     $s = @($Sections)
     if ($s.Count -eq 4 -and $s -notcontains 'Config') { return 'AppsDB.json' }
-    if ($s.Count -eq 5) { return ('ITToolBox_Backup_' + (Get-Date -Format 'yyyyMMdd') + '.json') }
+    if ($s.Count -ge 5) { return ('ITToolBox_Backup_' + (Get-Date -Format 'yyyyMMdd') + '.json') }
     if ($s.Count -eq 1 -and $s[0] -eq 'Config') { return 'ITToolBox_Settings.json' }
     return ('ITToolBox_' + ($s -join '_') + '.json')
 }
@@ -748,8 +756,8 @@ function Export-DataToFile {
 # Export: Apps / Packs / Scripts / WoL.  Import: Catalog (Apps + Packs) / Scripts / WoL.
 function Select-DataSections {
     param([string]$Title, [hashtable]$Counts, [switch]$ForImport)
-    $keys = if ($ForImport) { @('Catalog', 'Scripts', 'WoL', 'Config') } else { $script:DataSectionOrder }
-    $label = @{ Apps = 'Apps'; Packs = 'Packs'; Scripts = 'Scripts'; WoL = 'Wake on LAN (devices + packs)'; Catalog = 'Apps and Packs'; Config = 'App settings (Web UI look, AI providers, NetAgent, sync, HTTP server, categories)' }
+    $keys = if ($ForImport) { @('Catalog', 'Scripts', 'WoL', 'Remote', 'Config') } else { $script:DataSectionOrder }
+    $label = @{ Apps = 'Apps'; Packs = 'Packs'; Scripts = 'Scripts'; WoL = 'Wake on LAN (devices + packs)'; Remote = 'Remote Box (PCs + login definitions; no passwords)'; Catalog = 'Apps and Packs'; Config = 'App settings (Web UI look, AI providers, NetAgent, sync, HTTP server, categories)' }
     $on = @{}; foreach ($k in $keys) { $on[$k] = ($Counts[$k] -gt 0) -and ($ForImport -or $k -ne 'Config') }
     while ($true) {
         Show-Header
@@ -793,7 +801,7 @@ function Show-DataExportMenu {
         Show-Message "Exported ($($r.Text)) to: $($r.Path)" "Success"
         Write-Host "   SHA-256: $($r.Hash)" -ForegroundColor DarkGray
         if ($keys) { Write-Host "   The file contains API keys in clear text: keep it private." -ForegroundColor Yellow }
-        if (@($sel).Count -eq 4 -and $sel -notcontains 'Config') {
+        if (@($sel).Count -eq 4 -and $sel -notcontains 'Config' -and $sel -notcontains 'Remote') {
             Write-Host "   To share it: upload the file as AppsDB.json to your web server." -ForegroundColor DarkGray
             Write-Host "   Publish the SHA-256 too, so people can verify the download." -ForegroundColor DarkGray
         }
@@ -804,7 +812,7 @@ function Show-DataExportMenu {
 # Which sections does a catalog / data file contain?
 function Get-DataFileSections {
     param([hashtable]$Source)
-    $r = @{ Ok = $false; Apps = 0; Packs = 0; Scripts = 0; WoL = 0; Catalog = 0; Config = 0; Error = '' }
+    $r = @{ Ok = $false; Apps = 0; Packs = 0; Scripts = 0; WoL = 0; Remote = 0; Catalog = 0; Config = 0; Error = '' }
     $b = Get-CatalogBytes -Source $Source -Quiet
     if ($null -eq $b -or $b.Length -eq 0) { $r.Error = "could not read the source ($($script:LastCatalogError))"; return $r }
     $json = $null
@@ -815,21 +823,80 @@ function Get-DataFileSections {
     if ($w.Ok -and $w.HasWol) { $r.WoL = @($w.Devices).Count + @($w.Packs).Count }
     $sc = ConvertFrom-ScriptsObject -Json $json
     if ($sc.Ok -and $sc.HasScripts) { $r.Scripts = @($sc.Scripts).Count }
+    $r.Remote = @($json.RemotePcs).Count + @($json.RemoteCreds).Count
     $r.Catalog = $r.Apps + $r.Packs
     if ($null -ne $json.Settings) { $r.Config = @($script:SettingsGroups | Where-Object { $null -ne $json.Settings.$_ }).Count }
-    $r.Ok = (($r.Catalog + $r.Scripts + $r.WoL + $r.Config) -gt 0)
-    if (-not $r.Ok) { $r.Error = 'the file has no apps, packs, scripts, Wake on LAN data or app settings.' }
+    $r.Ok = (($r.Catalog + $r.Scripts + $r.WoL + $r.Remote + $r.Config) -gt 0)
+    if (-not $r.Ok) { $r.Error = 'the file has no apps, packs, scripts, Wake on LAN data, Remote Box data or app settings.' }
     return $r
 }
 
 # Imports the chosen sections of a source (each one keeps its own preview / merge modes / script review).
 # Sections: Catalog (Apps + Packs), Scripts, WoL. Empty = ask. Returns $true when something was applied.
+# Remote Box import: merges PCs (by name) and login definitions (by name). Existing data is never overwritten
+# with empty values; new logins come WITHOUT password (they are marked and ask for it in the Credentials manager).
+function Invoke-RemoteImport {
+    param([hashtable]$Source)
+    Show-Header
+    Show-PageTitle "IMPORT REMOTE BOX"
+    Write-Host " Source: $($Source.Value)" -ForegroundColor Cyan
+    $b = Get-CatalogBytes -Source $Source -Quiet
+    if ($null -eq $b -or $b.Length -eq 0) { Show-Message "Cannot read the source ($($script:LastCatalogError))." "Error"; Wait-KeyPress; return $false }
+    try { $j = (Convert-BytesToText $b) | ConvertFrom-Json } catch { Show-Message "Invalid JSON: $($_.Exception.Message)" "Error"; Wait-KeyPress; return $false }
+    $res = Merge-FleetImport -Pcs @($j.RemotePcs) -Creds @($j.RemoteCreds) -CheckSec $j.RemoteSettings.CheckSec -WhatIfOnly
+    if (-not $res.Ok) { Show-Message $res.Error "Warning"; Wait-KeyPress; return $false }
+    Write-Host (" PCs: {0} new, {1} updated.   Logins: {2} new, {3} already exist." -f $res.NewPcs, $res.UpdPcs, $res.NewCreds, $res.OldCreds) -ForegroundColor White
+    Write-Host " Passwords are never exported: new logins must be completed in Credentials manager." -ForegroundColor DarkGray
+    if ((Read-Host " Apply? (Y/N)").Trim().ToUpper() -notin @('Y', 'S', 'YES', 'SI')) { return $false }
+    $res = Merge-FleetImport -Pcs @($j.RemotePcs) -Creds @($j.RemoteCreds) -CheckSec $j.RemoteSettings.CheckSec
+    Write-ItbHistory -Action 'Import Remote Box' -Result 'OK' -Detail ("{0} PC(s), {1} login(s)" -f ($res.NewPcs + $res.UpdPcs), $res.NewCreds)
+    Show-Message ("Remote Box imported: {0} new PC(s), {1} updated, {2} new login(s) (password pending)." -f $res.NewPcs, $res.UpdPcs, $res.NewCreds) "Success"
+    Wait-KeyPress
+    return $true
+}
+function Merge-FleetImport {
+    param([object[]]$Pcs = @(), [object[]]$Creds = @(), $CheckSec = $null, [switch]$WhatIfOnly)
+    $r = @{ Ok = $false; Error = ''; NewPcs = 0; UpdPcs = 0; NewCreds = 0; OldCreds = 0 }
+    $Pcs = @($Pcs | Where-Object { $_ -and $_.Name -and "$($_.Name)" -match '^[A-Za-z0-9][A-Za-z0-9\.\-]{0,252}$' })
+    $Creds = @($Creds | Where-Object { $_ -and $_.Name -and (Test-FleetCredName "$($_.Name)") -and "$($_.User)" })
+    if ($Pcs.Count -eq 0 -and $Creds.Count -eq 0) { $r.Error = 'The file has no valid Remote Box data.'; return $r }
+    $have = @(Get-FleetPcs); $out = New-Object System.Collections.ArrayList
+    foreach ($h in $have) { [void]$out.Add($h) }
+    foreach ($n in $Pcs) {
+        $e = $out | Where-Object { $_.Name -ieq "$($n.Name)" } | Select-Object -First 1
+        $mac = ''; try { $mac = ConvertTo-WolMac "$($n.Mac)" } catch { }
+        if (-not $e) {
+            $r.NewPcs++
+            [void]$out.Add([pscustomobject]@{ Name = "$($n.Name)"; Target = $(if ("$($n.Target)") { "$($n.Target)" } else { "$($n.Name)" }); Ip = "$($n.Ip)"; Version = ''; OS = ''; WinRM = $false; Group = "$($n.Group)"; LastSeen = ''; Manual = $true; Mac = $mac; Bcast = "$($n.Bcast)"; Cred = "$($n.Cred)" })
+        } else {
+            $ch = $false
+            foreach ($f in 'Mac', 'Bcast', 'Group', 'Cred', 'Ip') {
+                $v = $(if ($f -eq 'Mac') { $mac } else { "$($n.$f)" })
+                if ($v -and -not "$($e.$f)") { $e | Add-Member -NotePropertyName $f -NotePropertyValue $v -Force; $ch = $true }
+            }
+            if ($ch) { $r.UpdPcs++ }
+        }
+    }
+    $have2 = @(Get-FleetCreds); $newc = @()
+    foreach ($c in $Creds) {
+        if ($have2 | Where-Object { $_.Name -ieq "$($c.Name)" }) { $r.OldCreds++; continue }
+        $r.NewCreds++
+        $newc += [pscustomobject]@{ Name = "$($c.Name)"; User = "$($c.User)"; Secret = ''; Pcs = @(@($c.Pcs) | ForEach-Object { "$_" } | Where-Object { $_ }); Note = $(if ("$($c.Note)") { "$($c.Note)" } else { '(password pending)' }) }
+    }
+    $r.Ok = $true
+    if ($WhatIfOnly) { return $r }
+    if ($Pcs.Count -gt 0) { Save-FleetPcs @($out) }
+    if ($newc.Count -gt 0) { Save-FleetCreds (@($have2) + $newc) }
+    if ($null -ne $CheckSec -and "$CheckSec" -match '^\d+$') { [void](Set-FleetCheckSec $CheckSec) }
+    return $r
+}
+
 function Invoke-DataImport {
     param([hashtable]$Source, [string[]]$Sections = @())
     $info = Get-DataFileSections -Source $Source
     if (-not $info.Ok) { Show-Message "Cannot import: $($info.Error)" "Error"; Wait-KeyPress; return $false }
     $sel = @()
-    foreach ($t in @($Sections)) { switch -regex ("$t".ToLowerInvariant()) { '^(apps?|packs?|catalog|catalogo)$' { $sel += 'Catalog' } '^scripts?$' { $sel += 'Scripts' } '^wol$|^wake' { $sel += 'WoL' } '^(config|settings|ajustes)$' { $sel += 'Config' } '^(all|todo)$' { $sel += 'Catalog'; $sel += 'Scripts'; $sel += 'WoL'; $sel += 'Config' } } }
+    foreach ($t in @($Sections)) { switch -regex ("$t".ToLowerInvariant()) { '^(apps?|packs?|catalog|catalogo)$' { $sel += 'Catalog' } '^scripts?$' { $sel += 'Scripts' } '^wol$|^wake' { $sel += 'WoL' } '^remote(box)?$|^fleet$' { $sel += 'Remote' } '^(config|settings|ajustes)$' { $sel += 'Config' } '^(all|todo)$' { $sel += 'Catalog'; $sel += 'Scripts'; $sel += 'WoL'; $sel += 'Remote'; $sel += 'Config' } } }
     $sel = @($sel | Select-Object -Unique | Where-Object { $info[$_] -gt 0 })
     if (@($Sections).Count -eq 0) {
         $sel = Select-DataSections -Title "IMPORT - SECTIONS FOUND IN THE FILE" -Counts $info -ForImport
@@ -840,6 +907,7 @@ function Invoke-DataImport {
     if ($sel -contains 'Catalog') { if (Invoke-CatalogSync -Source $Source) { $changed = $true } }
     if ($sel -contains 'Scripts') { if (Invoke-ScriptsImport -Source $Source) { $changed = $true } }
     if ($sel -contains 'WoL')     { if (Invoke-WolImport -Source $Source) { $changed = $true } }
+    if ($sel -contains 'Remote')  { if (Invoke-RemoteImport -Source $Source) { $changed = $true } }
     if ($sel -contains 'Config')  { if (Invoke-SettingsImport -Source $Source) { $changed = $true } }
     return $changed
 }

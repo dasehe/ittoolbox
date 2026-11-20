@@ -1,6 +1,6 @@
-# ITToolBox v4.28.0 - Documentacion de producto y manual de usuario
+# ITToolBox v4.29.0 - Documentacion de producto y manual de usuario
 
-> Version documentada: **4.28.0** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
+> Version documentada: **4.29.0** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
 
 ---
 
@@ -336,6 +336,7 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 
 | Version | Cambios principales |
 |---|---|
+| **4.29.0** | Web: interruptor 'Ocultar la ventana de PowerShell' (panel izquierdo, abajo) con latido de la pagina (Web Worker); la ventana vuelve sola si se cierra la web. Remote Box: PCs sin respuesta en rojo 'Sin conexion' (ping / 5985 / 445 / 135), credencial por defecto por PC (`Cred` en known.json; 'Ejecutar con' usa por defecto la del PC), seccion Remote en exportar/importar (PCs + logins sin contrasenas + intervalo; `Merge-FleetImport`). Tareas programadas con opcion SYSTEM (sin sesion). |
 | **4.28.0** | NetAgent: panel Wi-Fi claro (`wifi_info`, atajo `wifi` sin IA): AP conectado (SSID, MAC de emision/BSSID, fabricante, banda/canal/MHz, generacion Wi-Fi, barra de senal + dBm, velocidad rx/tx, seguridad con nivel por colores), todos los BSSID del mismo SSID marcando el tuyo (delta de senal, aviso de BSSID mas fuerte en la misma banda, interferencia co-canal) y resto de redes. |
 | **4.27.0** | Al cerrar la ventana con la X se detienen los procesos en segundo plano (servidor HTTP salvo 'mantener al salir', Ollama lanzado por ITToolBox, workers de la web); un servidor huerfano se para al siguiente arranque. Menu Agente: parar / iniciar el servicio sin desinstalar (consola [4]/[5], [S]/[T]; web: botones) ademas de desinstalar. El agente es persistente por diseno (tarea de inicio). |
 | **4.26.1** | Corrige el modo de inicio Agente: [O] desactivar ya no se reactiva solo y pregunta si apagar tambien WinRM. |

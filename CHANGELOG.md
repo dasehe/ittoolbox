@@ -3,6 +3,23 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.29.0:
+  NEW   Web UI: switch at the bottom of the left panel "Hide the PowerShell window" (Windows).
+        The window stays hidden while the page is open; a heartbeat from the page (Web Worker)
+        brings it back by itself when the page is closed or lost, showing the [O] open again /
+        [Q] stop menu as before. It is also restored when the Web UI stops. Windows Terminal
+        is handled (its window is the one hidden).
+  NEW   Remote Box: PCs that answer nothing (ping, WinRM, file sharing) show a red "Offline"
+        badge (web) / OFFLINE row (console), checked in the background; "WoL only" remains for
+        PCs that are up but have no agent.
+  NEW   Remote Box: default credential per PC (lock button in the web, [C] > [P] in the
+        console). "Run with" defaults to it (else the credential assigned to the PC, else the
+        current account); you can still pick another one each time.
+  NEW   Export / Import: new section Remote Box (PCs, default logins, login definitions,
+        check interval) with the rest or on its own (web, console, AI export_data). Passwords
+        are never exported: imported logins wait for their password.
+  NEW   Scheduled tasks can run as SYSTEM "even with nobody logged on" (console, web, AI
+        run_as). The agent already starts with Windows and needs no session.
 CHANGELOG v4.28.0:
   NEW   NetAgent Wi-Fi panel (wifi_info): readable layout with the CONNECTED AP first (SSID,
         emitting MAC/BSSID, vendor, band/channel/MHz, Wi-Fi generation, signal bar + dBm,

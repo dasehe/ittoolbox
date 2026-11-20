@@ -2301,7 +2301,7 @@ Reading available updates ||| Leyendo actualizaciones disponibles
 Reading installed apps (winget export) ||| Leyendo apps instaladas (winget export)
 SCHEDULED TASKS (Windows Task Scheduler) ||| TAREAS PROGRAMADAS (Programador de tareas de Windows)
 No ITToolBox tasks yet. ||| Aun no hay tareas de ITToolBox.
-Tasks run this script hidden with -RunTask, as you, elevated, while you are logged on. ||| Las tareas ejecutan este script oculto con -RunTask, como tu, elevado, mientras tengas la sesion iniciada.
+Tasks run this script hidden with -RunTask, elevated: as you (while you are logged on) or as SYSTEM (even with nobody logged on). ||| Las tareas ejecutan este script oculto con -RunTask, elevado: como tu (con sesion iniciada) o como SYSTEM (incluso sin nadie con sesion).
 Each run writes a log in {0} and entries in the history. ||| Cada ejecucion escribe un log en {0} y entradas en el historial.
 [N] New / replace a task ||| [N] Nueva tarea / reemplazar
 [D] Delete a task ||| [D] Borrar una tarea
@@ -3829,7 +3829,7 @@ function AI-BuildActions {
 
     # ---------------- import / export / sync (own review flows) ----------------
     # ---------------- unified export / import (Apps, Packs, Scripts, Wake on LAN) ----------------
-    AI-Def 'export_data' 'data' 'confirm' 'Exports to ONE JSON (ITToolBoxDB). Choose sections: apps, packs, scripts, wol, config (app settings: Web UI look, AI providers, NetAgent, sync, HTTP server) (any combination); nothing = apps+packs+scripts+wol; "all" = everything including config. If the user names only some, export ONLY those. Without a path it opens the save dialog.' ([ordered]@{ sections = (AI-PA 'Sections: apps, packs, scripts, wol, config, all'); path = (AI-PS 'Destination .json path (optional)') }) @() {
+    AI-Def 'export_data' 'data' 'confirm' 'Exports to ONE JSON (ITToolBoxDB). Choose sections: apps, packs, scripts, wol, remote (Remote Box: PCs + login definitions, no passwords), config (app settings: Web UI look, AI providers, NetAgent, sync, HTTP server) (any combination); nothing = apps+packs+scripts+wol; "all" = everything including config. If the user names only some, export ONLY those. Without a path it opens the save dialog.' ([ordered]@{ sections = (AI-PA 'Sections: apps, packs, scripts, wol, remote, config, all'); path = (AI-PS 'Destination .json path (optional)') }) @() {
         param($a, $ctx)
         $path = $ctx.Path
         if (-not $path) { $path = Show-SaveFileDialog -Title "Export $($ctx.Sections -join ' + ')" -Default (Get-DataExportDefaultName $ctx.Sections) }
@@ -4183,9 +4183,10 @@ function AI-BuildActionsExtra {
     AI-Def 'schedule_task' 'services' 'confirm' 'Creates or replaces an ITToolBox scheduled task: UpgradeAll (winget upgrade --all), Sync (catalog sync, safe changes, https source) or Inventory (CSV + HTML report). Daily or weekly at a time.' ([ordered]@{
         kind = (AI-PE 'Task' @('UpgradeAll', 'Sync', 'Inventory')); every = (AI-PE 'Frequency' @('Daily', 'Weekly'))
         at = (AI-PS 'Time HH:mm (default 03:00)'); day = (AI-PE 'Day for weekly' @('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'))
+        run_as = (AI-PE 'Account: User = only while I am logged on (default); System = even with nobody logged on' @('User', 'System'))
     }) @('kind') {
         param($a, $ctx)
-        $n = Register-ItbTask -Kind $ctx.Kind -Every $ctx.Every -At $ctx.At -Day $ctx.Day
+        $n = Register-ItbTask -Kind $ctx.Kind -Every $ctx.Every -At $ctx.At -Day $ctx.Day -RunAs $ctx.RunAs
         return "Scheduled task saved: $n ($($ctx.Every)$(if ($ctx.Every -eq 'Weekly') { ' ' + $ctx.Day }) $($ctx.At))."
     } {
         param($a)
@@ -4193,7 +4194,7 @@ function AI-BuildActionsExtra {
         if ($at -notmatch '^([01]?\d|2[0-3]):[0-5]\d$') { return @{ Error = "invalid time '$at' (HH:mm)" } }
         $ev = if ($a.every) { [string]$a.every } else { 'Daily' }
         $dy = if ($a.day) { [string]$a.day } else { 'Sunday' }
-        return @{ Ctx = @{ Kind = [string]$a.kind; Every = $ev; At = $at; Day = $dy }; Lines = @("SCHEDULE '$($a.kind)': $($script:ItbTaskKinds[[string]$a.kind])", "   $ev$(if ($ev -eq 'Weekly') { ' ' + $dy }) at $at, as $env:USERNAME, elevated, while logged on") }
+        return @{ Ctx = @{ Kind = [string]$a.kind; Every = $ev; At = $at; Day = $dy; RunAs = $(if ([string]$a.run_as -eq 'System') { 'System' } else { 'User' }) }; Lines = @("SCHEDULE '$($a.kind)': $($script:ItbTaskKinds[[string]$a.kind])", "   $ev$(if ($ev -eq 'Weekly') { ' ' + $dy }) at $at, as $env:USERNAME, elevated, while logged on") }
     }
     AI-Def 'delete_scheduled_task' 'services' 'confirm' 'Deletes an ITToolBox scheduled task.' ([ordered]@{ kind = (AI-PE 'Task' @('UpgradeAll', 'Sync', 'Inventory')) }) @('kind') {
         param($a, $ctx)

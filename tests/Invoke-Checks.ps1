@@ -355,6 +355,53 @@ Check 'netagent wifi panel: connected AP, same-SSID BSSIDs, security level' {
     $txt -match 'AA:BB:CC:00:00:01' -and $txt -match 'CONECTADO' -and $txt -match 'Wi-Fi 6 \(802.11ax\)' -and $txt -match "MISMO SSID 'Corp'" -and $txt -match 'OTRAS REDES' -and $txt -match '-40%' -and $txt -match 'Muy buena \(WPA3\)' -and $open -eq 'Red' -and $w3 -eq 'Green' -and $tk -eq 'Yellow' -and (NA-WifiGen '802.11ax' '6 GHz') -match '6E' -and $text.Contains("NA-Dispatch 'wifi_info' @{}")
 }
 
+Check 'web ui: hidden console returns when the browser heartbeat stops' {
+    $script:UI_Hidden = $true; $script:shown = 0; $script:pub = 0
+    $script:UI_Sync = [hashtable]::Synchronized(@{ Beat = ([datetime]::UtcNow.AddSeconds(-40)).Ticks; HideWin = $true })
+    $script:UI_Url = 'http://x'; $script:UI_Lan = $false
+    function Show-ItbConsole { $script:shown++; $script:UI_Hidden = $false }
+    function UI-PublishState { $script:pub++ }
+    function UI-Banner { param($Url, $Lan) }
+    UI-CheckBeat
+    $r1 = ($script:shown -eq 1 -and -not $script:UI_Sync.HideWin -and $script:pub -eq 1)
+    $script:UI_Hidden = $true; $script:UI_Sync.Beat = [datetime]::UtcNow.Ticks
+    UI-CheckBeat
+    $r2 = ($script:shown -eq 1 -and $script:UI_Hidden)
+    $script:UI_Sync = $null; $script:UI_Hidden = $false
+    $r1 -and $r2 -and $text.Contains("UI-Op 'ui.hidewin'") -and $text.Contains('id="hideBox"') -and $text.Contains('worker-src blob:')
+}
+
+Check 'remote box: per-PC default credential, export without passwords, import merge, reach test' {
+    $tFlPcs = @([pscustomobject]@{ Name = 'PC01'; Target = '10.0.0.5'; Ip = '10.0.0.5'; Version = '4.29.0'; OS = ''; WinRM = $true; Group = 'A'; LastSeen = ''; Manual = $false; Mac = 'AA-BB-CC-DD-EE-01'; Bcast = ''; Cred = 'adm2' },
+        [pscustomobject]@{ Name = 'PC02'; Target = 'PC02'; Ip = ''; Version = ''; OS = ''; WinRM = $false; Group = ''; LastSeen = ''; Manual = $true; Mac = ''; Bcast = ''; Cred = '' })
+    $tFlCreds = @([pscustomobject]@{ Name = 'adm1'; User = 'D\a1'; Secret = 'SECRETX'; Pcs = @('*'); Note = '' }, [pscustomobject]@{ Name = 'adm2'; User = 'D\a2'; Secret = 'SECRETY'; Pcs = @('PC01'); Note = 'n' })
+    function Get-FleetPcs { return $tFlPcs }
+    function Get-FleetCreds { return $tFlCreds }
+    function Get-FleetCredential { param($Name) return [pscustomobject]@{ UserName = ($tFlCreds | Where-Object { $_.Name -ieq $Name }).User } }
+    $a1 = (Resolve-FleetAuthFor -Computer 'PC01' -Auth 'auto').UserName      # PC default wins over '*'
+    $a2 = (Resolve-FleetAuthFor -Computer '10.0.0.5' -Auth 'auto').UserName   # by IP too
+    $a3 = (Resolve-FleetAuthFor -Computer 'PC02' -Auth 'auto').UserName      # falls back to the shared '*' login
+    $j = (New-DataExportObject -Sections @('Remote')) | ConvertTo-Json -Depth 8
+    $noSecret = ($j -notmatch 'SECRET') -and ($j -match 'RemotePcs') -and ($j -match 'RemoteCreds') -and ($j -match 'adm2')
+    $o = $j | ConvertFrom-Json
+    $script:cred_have = @(Get-FleetCreds)
+    $m = Merge-FleetImport -Pcs @($o.RemotePcs + [pscustomobject]@{ Name = 'NEW1'; Ip = '10.0.0.9' }) -Creds @($o.RemoteCreds + [pscustomobject]@{ Name = 'adm3'; User = 'D\a3' }) -WhatIfOnly
+    $okMerge = ($m.Ok -and $m.NewPcs -eq 1 -and $m.NewCreds -eq 1 -and $m.OldCreds -eq 2)
+    $cnt = (Get-DataCounts).Remote
+    # reach test: nothing listens on the TEST-NET address; a local listener counts as reachable
+    $lst = $null; $port = 0
+    try { $lst = New-Object System.Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 5985); $lst.Start(); $port = 5985 } catch { }
+    $tFlPcs = @([pscustomobject]@{ Name = 'LOC'; Target = '127.0.0.1'; Ip = '127.0.0.1' }, [pscustomobject]@{ Name = 'GONE'; Target = '192.0.2.77'; Ip = '192.0.2.77' })
+    $up = @(Test-FleetReach -TimeoutMs 700)
+    if ($lst) { $lst.Stop() }
+    $okReach = ($up -notcontains 'GONE') -and (($up -contains 'LOC') -or $port -eq 0)
+    ($a1 -eq 'D\a2') -and ($a2 -eq 'D\a2') -and ($a3 -eq 'D\a1') -and $noSecret -and $okMerge -and ($cnt -eq 4) -and $okReach
+}
+
+Check 'scheduled tasks: SYSTEM option wired (console, web, AI) and Remote section in export order' {
+    $text.Contains("-LogonType ServiceAccount -RunLevel Highest\n    else") -or ($text.Contains("if ($RunAs -eq 'System') { $pr = New-ScheduledTaskPrincipal -UserId 'SYSTEM'") -and $text.Contains("-RunAs $ra;") -and $text.Contains("runas: v.runas") -and $text.Contains("-RunAs $ctx.RunAs") -and ($script:DataSectionOrder -contains 'Remote'))
+}
+
 Check 'agent start screen: [S] stops the service without restarting it, [T] starts it' {
     $script:on = $true; $script:stp = 0; $script:sta = 0; $script:en = 0; $script:dis = 0; $script:ans = New-Object System.Collections.Queue; foreach ($q in 'S', 'R', 'T', 'Q') { $script:ans.Enqueue($q) }
     function Show-Header { }; function Show-PageTitle { param($t) }; function Show-Message { param($m, $k) }; function Wait-KeyPress { }; function Start-Sleep { param($Seconds) }
