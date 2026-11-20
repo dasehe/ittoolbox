@@ -1,6 +1,6 @@
-# ITToolBox v4.29.0 - Documentacion de producto y manual de usuario
+# ITToolBox v4.30.0 - Documentacion de producto y manual de usuario
 
-> Version documentada: **4.29.0** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
+> Version documentada: **4.30.0** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
 
 ---
 
@@ -126,7 +126,9 @@ Dos papeles dentro del mismo script. Las ordenes viajan por **WinRM** (PowerShel
 - Paquete magico por **todas las redes activas**, dos veces; `[M]` para MAC manual. Importar / exportar JSON.
 
 ### 3.5 NetAgent (menu [7])
-Agente de red en lenguaje natural sobre un Ollama local o de la LAN. `[1]` abre el agente, `[2]` autotest sin conexion.
+Agente de red en lenguaje natural sobre un Ollama local o de la LAN, **y herramienta de red usable sin IA**. `[1]` acciones rapidas y presets (sin IA), `[2]` agente con IA, `[3]` autotest sin conexion.
+- **Sin IA (4.30.0):** `Invoke-NetAgent -NoAI` / `[1]`; dentro del chat de IA, `/rapido`. Lista numerada de acciones por grupos (Red local, Wi-Fi, Descubrimiento, Diagnostico, DNS, Conexiones y seguridad, Archivos, Otras); pregunta los parametros uno a uno con su valor por defecto (`!` cancela) y confirma las acciones `[!]` segun su riesgo. **Presets** = accion + valores: vienen 6 predefinidos (Mi Wi-Fi, Hay internet?, IPs publicas, equipos vivos, ping 8.8.8.8, resolver google.com) y puedes guardar los tuyos (`P<n>` ejecuta, `E` cambia los valores al vuelo, `D<n>` borra los propios). Se guardan en `NA_State.Presets` y viajan con la exportacion de ajustes (grupo NetAgent). Web: pagina NetAgent con lista de acciones, presets y formulario (ops `netagent.plan` / `netagent.run` / `netagent.preset`; vista previa y confirmacion antes de acciones con riesgo).
+- **Modo IA con acceso a todo (4.30.0):** acciones `netagent_list` y `netagent_run` (cualquier accion o preset de NetAgent, parametros `clave=valor`, mismas salvaguardas) y `call_function` (cualquier funcion definida en el script, siempre con aprobacion YES; se localiza con `find_in_script`).
 - **Acciones (~37):** ping_sweep, ping_host, discover_network, scan_network_detailed, port_scan, test_port, arp_table, public_ip, local_networks, wifi_info, wifi_profiles, list_interfaces, adapters_status, adapter_traffic, ipconfig_all, routing_table, gateway_check, dns_servers, dns_lookup, dns_lookup_server, reverse_dns, traceroute, path_mtu, http_check, internet_check, listening_ports, active_connections, firewall_status, smb_shares, wake_on_lan, flush_dns, check_tools, y de archivos: list_files, read_file, search_files.
 - Acciones PowerShell / cmd; las personalizadas admiten `shell`: `powershell` o `cmd`. Wi-Fi con `netsh wlan`.
 - **Archivos de referencia:** `/archivo <ruta>`, `/archivos`, `/usar <n|todos>`, `/quitar` (txt, csv, tsv, xlsx, docx, json, log). `lookup_connected_ap` cruza el escaneo Wi-Fi con tu lista por MAC/BSSID.
@@ -289,7 +291,8 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 7. Desde otro equipo de la LAN: `-Lan` (o Ajustes > Servidor de la interfaz web) y usa el enlace "LAN" que muestra la consola.
 
 ### 5.6 Usar NetAgent
-1. `[7]` > `[1]` (necesita un Ollama accesible). Si su URL no responde usa la del **proveedor activo del Modo IA** (Ollama, u OpenAI v1 sobre Ollama) y su modelo; si tampoco, pide la URL (`q` sale).
+0. **Sin IA:** `[7]` > `[1]` (o la pagina NetAgent de la web): elige una accion o un preset (`P1`...), responde a los parametros y listo; ofrece guardar los valores como preset.
+1. `[7]` > `[2]` (necesita un Ollama accesible). Si su URL no responde usa la del **proveedor activo del Modo IA** (Ollama, u OpenAI v1 sobre Ollama) y su modelo; si tampoco, pide la URL (`q` sale).
 2. Pregunta en lenguaje natural: *"que equipos hay en mi red"*, *"escanea los puertos de 192.168.1.10"*, *"a que AP estoy conectado"*.
 3. Para cruzar con tu inventario: `/archivo <ruta>`. Para consolas gestionadas: `/api` y `/api 1` (Meraki, `/meraki` para la clave).
 4. `/ayuda` lista los comandos y `/salir` cierra todo.
@@ -336,6 +339,7 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 
 | Version | Cambios principales |
 |---|---|
+| **4.30.0** | NetAgent sin IA: menu de acciones rapidas numerado (`/rapido`, `Invoke-NetAgent -NoAI`) con parametros guiados y presets propios exportables; pagina web con lista, presets y formulario. Modo IA: `netagent_list` / `netagent_run` / `call_function` (todo el script, con aprobacion). |
 | **4.29.0** | Web: interruptor 'Ocultar la ventana de PowerShell' (panel izquierdo, abajo) con latido de la pagina (Web Worker); la ventana vuelve sola si se cierra la web. Remote Box: PCs sin respuesta en rojo 'Sin conexion' (ping / 5985 / 445 / 135), credencial por defecto por PC (`Cred` en known.json; 'Ejecutar con' usa por defecto la del PC), seccion Remote en exportar/importar (PCs + logins sin contrasenas + intervalo; `Merge-FleetImport`). Tareas programadas con opcion SYSTEM (sin sesion). |
 | **4.28.0** | NetAgent: panel Wi-Fi claro (`wifi_info`, atajo `wifi` sin IA): AP conectado (SSID, MAC de emision/BSSID, fabricante, banda/canal/MHz, generacion Wi-Fi, barra de senal + dBm, velocidad rx/tx, seguridad con nivel por colores), todos los BSSID del mismo SSID marcando el tuyo (delta de senal, aviso de BSSID mas fuerte en la misma banda, interferencia co-canal) y resto de redes. |
 | **4.27.0** | Al cerrar la ventana con la X se detienen los procesos en segundo plano (servidor HTTP salvo 'mantener al salir', Ollama lanzado por ITToolBox, workers de la web); un servidor huerfano se para al siguiente arranque. Menu Agente: parar / iniciar el servicio sin desinstalar (consola [4]/[5], [S]/[T]; web: botones) ademas de desinstalar. El agente es persistente por diseno (tarea de inicio). |

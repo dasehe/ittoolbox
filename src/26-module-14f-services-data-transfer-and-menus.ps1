@@ -523,7 +523,7 @@ function New-SettingsExport {
     return [ordered]@{
         WebUI      = [ordered]@{ Server = $wu; Prefs = $pref }
         AI         = [ordered]@{ StartupMode = [string]$ai.StartupMode; Lang = [string]$ai.Lang; MaxSteps = [int]$ai.MaxSteps; HistoryTurns = [int]$ai.HistoryTurns; AllTools = [bool]$ai.AllTools; ChatClear = [bool]$ai.ChatClear; Active = [string]$ai.Active; Providers = $provs }
-        NetAgent   = [ordered]@{ Config = [ordered]@{ Url = [string]$nc.Url; Model = [string]$nc.Model; MaxSteps = [int]$nc.MaxSteps; HistoryTurns = [int]$nc.HistoryTurns; Detail = [bool]$nc.Detail; Iface = [string]$nc.Iface }; Custom = @(@($na.Custom) | Where-Object { $_ }); Deleted = @(@($na.Deleted) | Where-Object { $_ }) }
+        NetAgent   = [ordered]@{ Config = [ordered]@{ Url = [string]$nc.Url; Model = [string]$nc.Model; MaxSteps = [int]$nc.MaxSteps; HistoryTurns = [int]$nc.HistoryTurns; Detail = [bool]$nc.Detail; Iface = [string]$nc.Iface }; Custom = @(@($na.Custom) | Where-Object { $_ }); Deleted = @(@($na.Deleted) | Where-Object { $_ }); Presets = @(@($na.Presets) | Where-Object { $_ }) }
         Sync       = [ordered]@{ DefaultUrl = [string]$s.DefaultUrl; StartupEnabled = [bool]$s.StartupEnabled; StartupMode = [string]$s.StartupMode; StartupApps = [bool]$s.StartupApps; StartupScripts = [bool]$s.StartupScripts; StartupWol = [bool]$s.StartupWol
                                  StartupSourceMode = [string]$s.StartupSourceMode; StartupSource = [string]$s.StartupSource; StartupAppsUrl = [string]$s.StartupAppsUrl; StartupScriptsUrl = [string]$s.StartupScriptsUrl; StartupWolUrl = [string]$s.StartupWolUrl
                                  StartupServeEnabled = [bool]$s.StartupServeEnabled; StartupServeDir = [string]$s.StartupServeDir; StartupLocalHosts = [string]$s.StartupLocalHosts; PinnedCerts = @(@($s.PinnedCerts) | Where-Object { $_ }) }
@@ -557,7 +557,7 @@ function Invoke-SettingsImport {
     $label = @{
         WebUI = 'Web interface (theme, accent, density, text size, start page, terminal, port / LAN)'
         AI = "AI providers and settings ($($provs.Count) provider(s): $((@($provs | ForEach-Object { $_.Name }) -join ', ')))"
-        NetAgent = "NetAgent (server, model, $($custom.Count) custom action(s))"
+        NetAgent = "NetAgent (server, model, $($custom.Count) custom action(s), $(@(@($CfgIn.NetAgent.Presets) | Where-Object { $_ }).Count) preset(s))"
         Sync = 'Sync settings (default source, sync at startup, trusted certificates)'
         HttpServer = 'HTTP server (folder, port, LAN, auto-start)'
         Categories = "Empty categories ($($cats.Count))"
@@ -632,6 +632,10 @@ function Invoke-SettingsImport {
                 catch { Write-Host " NetAgent action skipped ($($c['name'])): $($_.Exception.Message)" -ForegroundColor Yellow }
             }
             $script:NA_State.Deleted = @(@($script:NA_State.Deleted) + @(@($n.Deleted) | Where-Object { $_ } | ForEach-Object { [string]$_ }) | Select-Object -Unique)
+            foreach ($pr in @(@($n.Presets) | Where-Object { $_ -and $_['name'] -and $_['action'] })) {
+                try { $ha = [ordered]@{}; if ($pr['args'] -is [System.Collections.IDictionary]) { foreach ($k in @($pr['args'].Keys)) { $ha[[string]$k] = [string]$pr['args'][$k] } }
+                    $script:NA_State.Presets = @(@($script:NA_State.Presets) | Where-Object { $_ -and $_['name'] -ne (ConvertTo-SafeText ([string]$pr['name']) 40) }) + @([ordered]@{ name = (ConvertTo-SafeText ([string]$pr['name']) 40); action = (ConvertTo-SafeText ([string]$pr['action']) 60); args = $ha }) } catch { }
+            }
             NA-SaveState
             $done += 'NetAgent'
         }
@@ -1160,12 +1164,14 @@ function Show-NetAgentMenu {
         Show-PageTitle "NETAGENT"
         Write-Host "  AI network agent via Ollama: ping, discovery, nmap, Wi-Fi APs..." -ForegroundColor DarkGray
         Write-Host ""
-        Write-Host "  [1] Open NetAgent" -ForegroundColor Yellow
-        Write-Host "  [2] NetAgent self-test  (offline checks, no Ollama needed)" -ForegroundColor DarkGray
-        Show-PageFooter "[1-2] Choose`n[V] Back to main menu"
+        Write-Host "  [1] Quick actions and presets  (no AI needed: pick, answer the prompts, done)" -ForegroundColor Green
+        Write-Host "  [2] Open NetAgent with AI  (natural language via Ollama; /rapido returns to the quick menu)" -ForegroundColor Yellow
+        Write-Host "  [3] NetAgent self-test  (offline checks, no Ollama needed)" -ForegroundColor DarkGray
+        Show-PageFooter "[1-3] Choose`n[V] Back to main menu"
         switch ((Read-Host).Trim().ToUpper()) {
-            "1" { Invoke-NetAgent }
-            "2" { [void](Invoke-NetAgent -SelfTest); [void](Read-Host "  Press Enter to continue") }
+            "1" { Invoke-NetAgent -NoAI }
+            "2" { Invoke-NetAgent }
+            "3" { [void](Invoke-NetAgent -SelfTest); [void](Read-Host "  Press Enter to continue") }
             "V" { return }
         }
     } while ($true)

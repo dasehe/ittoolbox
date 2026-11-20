@@ -355,6 +355,46 @@ Check 'netagent wifi panel: connected AP, same-SSID BSSIDs, security level' {
     $txt -match 'AA:BB:CC:00:00:01' -and $txt -match 'CONECTADO' -and $txt -match 'Wi-Fi 6 \(802.11ax\)' -and $txt -match "MISMO SSID 'Corp'" -and $txt -match 'OTRAS REDES' -and $txt -match '-40%' -and $txt -match 'Muy buena \(WPA3\)' -and $open -eq 'Red' -and $w3 -eq 'Green' -and $tk -eq 'Yellow' -and (NA-WifiGen '802.11ax' '6 GHz') -match '6E' -and $text.Contains("NA-Dispatch 'wifi_info' @{}")
 }
 
+Check 'netagent without AI: presets, guided prompts, web catalog, no-AI entry' {
+    function NA-SaveState { }
+    $script:NA_State = NA-NewState; NA-LoadActions
+    $b = @(NA-AllPresets).Count
+    $n = NA-PresetSave 'Mi ping' 'ping_host' ([ordered]@{ host = '1.1.1.1' })
+    $n2 = NA-PresetSave 'Mi ping' 'ping_host' ([ordered]@{ host = '9.9.9.9' })
+    $mine = @(NA-AllPresets | Where-Object { $_['name'] -eq 'Mi ping' })
+    $ok1 = ($b -ge 5) -and ($mine.Count -eq 1) -and ($mine[0]['args']['host'] -eq '9.9.9.9')
+    $bad = $false; try { [void](NA-PresetSave 'x' 'no_existe' @{}) } catch { $bad = $true }
+    NA-PresetDelete 'Mi ping'
+    $gone = (@(NA-AllPresets | Where-Object { $_['name'] -eq 'Mi ping' }).Count -eq 0)
+    $script:tQ = New-Object System.Collections.Queue; foreach ($x in '', '1.1.1.1') { $script:tQ.Enqueue($x) }
+    function Read-Host { param($p) return $script:tQ.Dequeue() }
+    $av = NA-QuickArgs $script:NA_Actions['ping_host']
+    $ok2 = ($av['host'] -eq '1.1.1.1') -and ($script:tQ.Count -eq 0)
+    $cat = NA-WebCatalog
+    $wf = @($cat.actions | Where-Object { $_.name -eq 'wifi_info' })[0]
+    $ok3 = ($cat.actions.Count -ge 30) -and ($wf.group -eq 'Wi-Fi') -and ($cat.presets.Count -ge 5)
+    $ok4 = $text.Contains('[switch]$NoAI') -and $text.Contains('Invoke-NetAgent -NoAI') -and $text.Contains("'rapido', 'quick', 'menu'") -and $text.Contains("UI-Op 'netagent.run'") -and $text.Contains("UI-Op 'netagent.preset'") -and $text.Contains('Presets = @(@($na.Presets)')
+    $ok1 -and $bad -and $gone -and $ok2 -and $ok3 -and $ok4
+}
+
+Check 'ai mode: netagent_run / netagent_list / call_function bridge' {
+    function NA-SaveState { }
+    $script:NA_State = NA-NewState; NA-LoadActions
+    AI-BuildActions
+    $d = $script:AI_Actions
+    $have = $d.Contains('netagent_list') -and $d.Contains('netagent_run') -and $d.Contains('call_function')
+    $l = & $d['netagent_list'].do @{ filter = 'wifi' } $null
+    $p1 = & $d['netagent_run'].plan @{ action = 'wifi_info' }
+    $p2 = & $d['netagent_run'].plan @{ action = 'ping_host' }
+    $p3 = & $d['netagent_run'].plan @{ action = 'nope' }
+    $p4 = & $d['netagent_run'].plan @{ preset = 'Ping a 8.8.8.8' }
+    $ScriptPath = $path
+    $c1 = & $d['call_function'].plan @{ function = 'NA-WifiGen'; args = @('scan=true') }
+    $c2 = & $d['call_function'].plan @{ function = 'Get-ChildItem' }
+    $c3 = & $d['call_function'].plan @{ function = 'x; calc' }
+    $have -and ([string]$l -match 'wifi_info') -and $p1.Risk -eq 'safe' -and @($p2.Needs).Count -eq 1 -and $p3.Error -and $p4.Ctx.Args['host'] -eq '8.8.8.8' -and $c1.Ctx.Name -eq 'NA-WifiGen' -and $c1.Ctx.Splat['scan'] -eq $true -and $c2.Error -and $c3.Error -and $d['call_function'].risk -eq 'danger'
+}
+
 Check 'web ui: hidden console returns when the browser heartbeat stops' {
     $script:UI_Hidden = $true; $script:shown = 0; $script:pub = 0
     $script:UI_Sync = [hashtable]::Synchronized(@{ Beat = ([datetime]::UtcNow.AddSeconds(-40)).Ticks; HideWin = $true })

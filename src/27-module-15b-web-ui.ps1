@@ -254,8 +254,9 @@ function UI-BuildState {
     } @{ lang = 'en-US'; providers = @() }
     $o.netagent = UI-Try {
         if ($null -eq $script:NA_State) { NA-LoadState }
-        [ordered]@{ url = [string]$script:NA_State.Config.Url; model = [string]$script:NA_State.Config.Model }
-    } @{ url = ''; model = '' }
+        $cat = NA-WebCatalog
+        [ordered]@{ url = [string]$script:NA_State.Config.Url; model = [string]$script:NA_State.Config.Model; actions = $cat.actions; presets = $cat.presets }
+    } @{ url = ''; model = ''; actions = @(); presets = @() }
     $o.actions = @(UI-Try {
         if ($null -eq $script:AI_Actions) { AI-BuildActions }
         foreach ($k in @($script:AI_Actions.Keys)) {
@@ -1544,6 +1545,38 @@ function UI-BuildOps {
         if (-not $m) { throw 'Invalid mode.' }
         Show-ScriptSourceMenu -Mode $m
     }
+    UI-Op 'netagent.plan' $false $false 'NetAgent plan' {
+        param($a)
+        $c = NA-WebCatalog
+        $name = [string]$a.name
+        if (-not $script:NA_Actions.Contains($name)) { throw "Unknown action '$name'." }
+        $def = $script:NA_Actions[$name]
+        $av = [ordered]@{}; if ($a.args -is [System.Collections.IDictionary]) { foreach ($k in @($a.args.Keys)) { $av[[string]$k] = $a.args[$k] } }
+        try { [void](NA-CleanArgs $def $av) } catch { UI-Result @{ risk = [string]$def.risk; lines = @(); needs = @(); error = $_.Exception.Message }; return }
+        $need = NA-NeedsConfirm $def $av
+        $risk = 'safe'; if ($need) { $risk = 'confirm' }
+        UI-Result @{ risk = $risk; lines = @([string](NA-Preview $def $av)); needs = @(); error = '' }
+    }
+    UI-Op 'netagent.run' $true $true 'NetAgent' {
+        param($a)
+        [void](NA-WebCatalog)
+        $name = [string]$a.name
+        if (-not $script:NA_Actions.Contains($name)) { throw "Unknown action '$name'." }
+        $def = $script:NA_Actions[$name]
+        $av = [ordered]@{}; if ($a.args -is [System.Collections.IDictionary]) { foreach ($k in @($a.args.Keys)) { $av[[string]$k] = $a.args[$k] } }
+        if ((NA-NeedsConfirm $def $av) -and $a.confirm -ne $true) { throw 'This action needs confirmation.' }
+        $script:NA_Web = $true; $script:NA_AutoYes = $true
+        try { [void](NA-Dispatch $name $av) } finally { $script:NA_Web = $false; $script:NA_AutoYes = $false; try { NA-KillAll } catch { } }
+        UI-Result 1
+    }
+    UI-Op 'netagent.preset' $false $true 'NetAgent preset' {
+        param($a)
+        [void](NA-WebCatalog)
+        if ([string]$a.mode -eq 'delete') { NA-PresetDelete (UI-Str $a.name 40); UI-Result 1; return }
+        $av = [ordered]@{}; if ($a.args -is [System.Collections.IDictionary]) { foreach ($k in @($a.args.Keys)) { $av[[string]$k] = $a.args[$k] } }
+        [void](NA-PresetSave (UI-Str $a.name 40) (UI-Str $a.action 60) $av)
+        UI-Result 1
+    }
     UI-Op 'netagent.selftest' $true $false 'NetAgent self-test' { param($a) [void](Invoke-NetAgent -SelfTest) }
 
     # ---------------- Web UI itself ----------------
@@ -2782,6 +2815,8 @@ function debounce(fn, ms) { var t; return function () { var a = arguments, th = 
 
 /* ---------------------------------------------------------------- i18n --- */
 var ES = {
+  'Presets': 'Presets', 'Save as preset': 'Guardar como preset', 'Preset name': 'Nombre del preset', 'Delete preset': 'Borrar preset', 'Pick an action or a preset on the left.': 'Elige una acci\u00f3n o un preset a la izquierda.',
+  'Network tools without AI: pick an action or a preset, fill the form and run it. The AI chat is optional.': 'Herramientas de red sin IA: elige una acci\u00f3n o un preset, rellena el formulario y ejec\u00fatalo. El chat con IA es opcional.',
   'Use this folder': 'Usar esta carpeta',
   'Add selected': 'A\u00f1adir seleccionados',
   'Type a path and press Enter': 'Escribe una ruta y pulsa Enter',
@@ -3034,7 +3069,7 @@ var DEF_CFG = { theme: 'system', accent: 'teal', density: 'comfortable', font: 1
   wolRefresh: 10, termKeep: false, termTs: false, termView: false, termFont: 12.5, lang: 'auto', view: 'grid', showActions: false };
 var ACCENTS = { teal: ['#14b8a6', '#0d9488'], blue: ['#3b82f6', '#2563eb'], violet: ['#8b5cf6', '#7c3aed'], amber: ['#f59e0b', '#d97706'], rose: ['#f43f5e', '#e11d48'], green: ['#22c55e', '#16a34a'], slate: ['#64748b', '#475569'] };
 var S = { state: null, seq: -1, page: '', cfg: Object.assign({}, DEF_CFG), installed: null, upgrades: null, wolLive: {}, chat: [], hist: [], busy: false, stopped: false,
-  sel: { install: {}, uninst: {}, catalog: {}, upg: {}, wol: {}, scripts: {}, fleet: {} }, f: { q: '', cat: '', type: '', inst: '', uq: '', ucat: '', utype: '', uinst: 'yes', utab: 'apps', tab: 'apps', ctab: 'apps', dtab: 'sync', cq: '', ccat: '', sq: '', aq: '', act: '' },
+  sel: { install: {}, uninst: {}, catalog: {}, upg: {}, wol: {}, scripts: {}, fleet: {} }, f: { q: '', cat: '', type: '', inst: '', uq: '', ucat: '', utype: '', uinst: 'yes', utab: 'apps', tab: 'apps', ctab: 'apps', dtab: 'sync', cq: '', ccat: '', sq: '', aq: '', act: '', naq: '', naAct: '', naVals: {}, naPname: '' },
   online: true };
 function loadCfg() { try { var j = JSON.parse(localStorage.getItem('itb.ui') || 'null'); if (j && typeof j === 'object') { S.cfg = Object.assign({}, DEF_CFG, j); } } catch (e) { } }
 var pushCfg = debounce(function () { quiet('ui.saveConfig', { cfg: S.cfg }); }, 800);
@@ -5103,19 +5138,66 @@ A.actRun = function () {
 };
 
 /* ------------------------------------------------------------ NetAgent --- */
+var NA_GROUPS = ['Red local', 'Wi-Fi', 'Descubrimiento', 'Diagnostico', 'DNS', 'Conexiones y seguridad', 'Archivos', 'Otras'];
+function naActs() { return arr((st().netagent || {}).actions); }
+function naPres() { return arr((st().netagent || {}).presets); }
+function naDef(n) { return naActs().filter(function (a) { return a.name === n; })[0]; }
 PAGES.netagent = {
   render: function () {
-    return hdr('NetAgent', esc(t('Natural-language network agent on a local or LAN Ollama: ping sweep, discovery, nmap, public IPs, Wi-Fi access points, DNS, traceroute...')), '') +
-      '<div class="grid g2"><div class="card"><h3>' + ico('wifi') + esc(t('Open NetAgent')) + '</h3><div class="sub">' + esc(t('NetAgent runs in the task panel: type your requests there; /salir closes it.')) + '</div>' +
+    var acts = naActs(), q = norm(S.f.naq), cur = naDef(S.f.naAct), groups = {}, pres = naPres();
+    acts.filter(function (a) { return !q || norm(a.name + ' ' + a.group + ' ' + a.description).indexOf(q) >= 0; }).forEach(function (a) { (groups[a.group] = groups[a.group] || []).push(a); });
+    var presH = pres.length ? '<div class="muted small" style="padding:4px 10px 2px;text-transform:uppercase;letter-spacing:.7px">' + esc(t('Presets')) + '</div>' + pres.map(function (p, i) {
+      return '<div style="display:flex;gap:4px;align-items:center"><button data-a="naPreset" data-i="' + i + '" style="flex:1;text-align:left"><span class="nm">' + esc(p.name) + '</span></button>' + (p.builtin ? '' : '<button data-a="naPresetDel" data-i="' + i + '" class="ghost" title="' + esc(t('Delete')) + '">' + ico('trash') + '</button>') + '</div>';
+    }).join('') : '';
+    var left = '<input class="in mb" id="naq" placeholder="' + esc(t('Filter actions...')) + '" value="' + esc(S.f.naq) + '">' + '<div class="act-list">' + presH + NA_GROUPS.filter(function (g) { return groups[g]; }).map(function (g) {
+      return '<div class="muted small" style="padding:8px 10px 2px;text-transform:uppercase;letter-spacing:.7px">' + esc(g) + '</div>' + groups[g].map(function (a) { return '<button data-a="naPick" data-n="' + esc(a.name) + '" class="' + (cur && cur.name === a.name ? 'on' : '') + '"><span class="nm">' + esc(a.name) + '</span></button>'; }).join('');
+    }).join('') + '</div>';
+    var right = cur ? '<div class="card"><h3 class="mono">' + esc(cur.name) + ' ' + riskBadge(cur.risk) + ' <span class="badge">' + esc(cur.group) + '</span></h3><div class="sub" style="font-size:13.5px;color:var(--fg2)">' + esc(cur.description) + '</div>' + actionForm(cur) +
+      '<div id="naPlan" class="mt"></div><div class="btns mt">' + btn(t('Run'), 'naRun', { kind: cur.risk === 'danger' ? 'danger' : 'pri', ic: 'play' }) + btn(t('Save as preset'), 'naSave', { ic: 'save' }) + '</div></div>'
+      : '<div class="card">' + emptyBox('zap', t('Pick an action or a preset on the left.'), '') + '</div>';
+    return hdr('NetAgent', esc(t('Network tools without AI: pick an action or a preset, fill the form and run it. The AI chat is optional.')) + ' \u00b7 ' + acts.length + ' ' + esc(t('actions')), '') +
+      '<div class="grid" style="grid-template-columns:minmax(220px,300px) 1fr;align-items:start"><div class="card" style="padding:10px">' + left + '</div>' + right + '</div>' +
+      '<div class="grid g2 mt"><div class="card"><h3>' + ico('wifi') + esc(t('Open NetAgent')) + '</h3><div class="sub">' + esc(t('NetAgent runs in the task panel: type your requests there; /salir closes it.')) + '</div>' +
       btn(t('Open NetAgent'), 'menuRun', { kind: 'pri', ic: 'play', data: 'data-id="Invoke-NetAgent"' }) + '</div>' +
       '<div class="card"><h3>' + ico('check') + esc(t('Self-test')) + '</h3><div class="sub">' + esc(t('Offline checks, no Ollama needed.')) + '</div>' + btn(t('Run'), 'naTest', { ic: 'play' }) + '</div>' + naLlmCard() + '</div>';
   },
   mount: function () {
+    var qi = $('#naq'); if (qi) { qi.addEventListener('input', debounce(function () { S.f.naq = qi.value; render(true); }, 150)); }
+    var v = S.f.naVals || {};
+    $$('[data-ap]').forEach(function (e) {
+      var n = e.getAttribute('data-ap'); if (v[n] == null) { return; }
+      if (e.getAttribute('data-t') === 'boolean') { e.checked = !!v[n]; } else { e.value = Array.isArray(v[n]) ? v[n].join('\n') : v[n]; }
+    });
     var sel = $('#naProv'); if (!sel) { return; }
     var na = st().netagent || {}, m = aiProvs().filter(function (p) { return naBase(p.Url) === naBase(na.url); })[0] || aiActive();
     if (m) { sel.value = m.Name; }
     sel.addEventListener('change', A.naLoad);
   }
+};
+A.naPick = function (el) { S.f.naAct = el.getAttribute('data-n'); S.f.naVals = {}; render(true); };
+A.naPreset = function (el) { var p = naPres()[+el.getAttribute('data-i')]; if (!p) { return; } S.f.naAct = p.action; S.f.naVals = p.args || {}; S.f.naPname = p.name; render(true); };
+A.naPresetDel = function (el) {
+  var p = naPres()[+el.getAttribute('data-i')]; if (!p) { return; }
+  confirmBox(t('Delete preset'), '<p>' + esc(p.name) + '</p>', { danger: true, ok: t('Delete') }).then(function (ok) { if (ok) { quick('netagent.preset', { mode: 'delete', name: p.name }, t('Deleted.')).then(function () { loadState().then(function () { render(true); }); }).catch(function () { }); } });
+};
+A.naSave = function () {
+  var a = naDef(S.f.naAct); if (!a) { return; }
+  var args = actionArgs(); S.f.naVals = args;
+  promptBox(t('Save as preset'), t('Preset name'), S.f.naPname || a.name, {}).then(function (n) {
+    if (!n) { return; }
+    quick('netagent.preset', { mode: 'save', name: n, action: a.name, args: args }, t('Saved.')).then(function () { S.f.naPname = n; loadState().then(function () { render(true); }); }).catch(function () { });
+  });
+};
+A.naRun = function () {
+  var a = naDef(S.f.naAct); if (!a) { return; }
+  var args = actionArgs(); S.f.naVals = args;
+  var go2 = function () { job('netagent.run', { name: a.name, args: args, confirm: true }, 'NetAgent - ' + a.name); };
+  quick('netagent.plan', { name: a.name, args: args }).then(function (p) {
+    rerenderPart('naPlan', planHtml(p));
+    if (!p || p.error || arr(p.needs).length) { return; }
+    if (p.risk === 'safe') { go2(); return; }
+    confirmBox(a.name, '<p>' + esc(t('This action needs your confirmation.')) + '</p>' + planHtml(p), { danger: a.risk === 'danger', ok: t('Run') }).then(function (ok) { if (ok) { go2(); } });
+  });
 };
 A.naTest = function () { job('netagent.selftest', {}, 'NetAgent - ' + t('Self-test')); };
 

@@ -3529,6 +3529,71 @@ function AI-BuildActions {
         return "The user used '$fn' and is back in the chat."
     }
 
+    # ---------------- NetAgent bridge and generic function call ----------------
+    AI-Def 'netagent_list' 'netagent' 'safe' 'Lists the NetAgent network actions (ping, discovery, Wi-Fi AP, DNS, ports, traceroute, firewall...) with their parameters, and the saved presets. Use it before netagent_run.' ([ordered]@{ filter = (AI-PS 'Optional word to filter by (e.g. wifi, dns, port)') }) @() {
+        param($a, $ctx)
+        $c = NA-WebCatalog
+        $f = ([string]$a.filter).ToLowerInvariant()
+        $rows = @()
+        foreach ($x in $c.actions) {
+            if ($f -and -not (([string]$x.name + ' ' + [string]$x.description + ' ' + [string]$x.group).ToLowerInvariant().Contains($f))) { continue }
+            $ps = @($x.props | ForEach-Object { $_.name + $(if ($_.required) { '*' } else { '' }) }) -join ', '
+            $d = [string]$x.description; if ($d.Length -gt 110) { $d = $d.Substring(0, 110) }
+            $rows += "$($x.name) [$($x.risk)] ($ps): $d"
+        }
+        $pr = @($c.presets | ForEach-Object { $p = $_; $av = (@($p.args.Keys) | ForEach-Object { "$_=$($p.args[$_])" }) -join ' '; "$($p.name) -> $($p.action) $av" })
+        return ("NetAgent actions (* = required parameter):`n" + ($rows -join "`n") + "`nPresets:`n" + ($pr -join "`n"))
+    }
+
+    AI-Def 'netagent_run' 'netagent' 'confirm' 'Runs ANY NetAgent action (network diagnostics, discovery, Wi-Fi AP / BSSID info, DNS, ports, traceroute, firewall, files...) or a saved preset, with the same engine and safeguards as NetAgent. Use netagent_list to see names and parameters.' ([ordered]@{ action = (AI-PS 'NetAgent action name (e.g. wifi_info, ping_host, port_scan)'); preset = (AI-PS 'Alternative: name of a saved preset'); args = (AI-PA 'Parameters as key=value, one per item (e.g. host=8.8.8.8)') }) @() {
+        param($a, $ctx)
+        $script:NA_AutoYes = $true
+        try { $r = NA-Dispatch $ctx.Name $ctx.Args } finally { $script:NA_AutoYes = $false }
+        return [string]$r
+    } {
+        param($a)
+        [void](NA-WebCatalog)
+        $name = [string]$a.action; $av = [ordered]@{}
+        if ($a.preset) {
+            $p = @(NA-AllPresets | Where-Object { [string]$_['name'] -ieq [string]$a.preset }) | Select-Object -First 1
+            if (-not $p) { return @{ Error = "Unknown preset '$($a.preset)'. Use netagent_list." } }
+            $name = [string]$p['action']; foreach ($k in @($p['args'].Keys)) { $av[[string]$k] = $p['args'][$k] }
+        }
+        foreach ($kv in @($a.args)) { if ([string]$kv -match '^\s*(\w+)\s*=\s*(.*)$') { $av[$Matches[1]] = $Matches[2].Trim() } }
+        if (-not $name) { return @{ Error = 'MISSING INFORMATION: give an action or a preset (see netagent_list).' } }
+        if (-not $script:NA_Actions.Contains($name)) { return @{ Error = "Unknown NetAgent action '$name'. Use netagent_list." } }
+        $def = $script:NA_Actions[$name]
+        try { [void](NA-CleanArgs $def $av) } catch { return @{ Needs = @($_.Exception.Message) } }
+        $risk = 'safe'; if (NA-NeedsConfirm $def $av) { $risk = $(if ($def['risk'] -eq 'safe') { 'confirm' } else { [string]$def['risk'] }) }
+        if ($risk -eq 'danger') { $risk = 'confirm' }
+        return @{ Ctx = @{ Name = $name; Args = $av }; Risk = $risk; Lines = @("NetAgent: " + (NA-Preview $def $av)) }
+    }
+
+    AI-Def 'call_function' 'script' 'danger' 'Calls ANY function defined in ITToolBox itself (found with find_in_script) when no other action covers it: exact name and named parameters. Always shown for approval before running. Menus (Show-*Menu) let the user operate and return.' ([ordered]@{ function = (AI-PS 'Exact function name defined in the script (from find_in_script)'); args = (AI-PA 'Named parameters as key=value (value true/false for switches), one per item') }) @('function') {
+        param($a, $ctx)
+        $fn = $ctx.Name; $sp = $ctx.Splat
+        $r = & $fn @sp
+        $t = [string](@($r | Out-String).Trim())
+        if (-not $t) { return "'$fn' finished." }
+        return ("'$fn' finished. Returned:`n" + $t)
+    } {
+        param($a)
+        $fn = ([string]$a.function).Trim()
+        if ($fn -notmatch '^[A-Za-z][\w\-]{1,80}$') { return @{ Error = 'Invalid function name.' } }
+        if (-not (AI-HasScriptFile)) { return @{ Error = 'Cannot read the script file.' } }
+        $sp0 = $(if ($ScriptPath) { $ScriptPath } else { $PSCommandPath })
+        $src = [IO.File]::ReadAllText($sp0)
+        if ($src -notmatch ('(?m)^function\s+' + [regex]::Escape($fn) + '\b')) { return @{ Error = "'$fn' is not a function of ITToolBox. Use find_in_script." } }
+        if (-not (Get-Command $fn -CommandType Function -ErrorAction SilentlyContinue)) { return @{ Error = "'$fn' is not available in this session." } }
+        $splat = @{}
+        foreach ($kv in @($a.args)) {
+            if ([string]$kv -match '^\s*-?(\w+)\s*=\s*(.*)$') { $pk = $Matches[1]; $v = $Matches[2].Trim(); if ($v -match '^(?i:true|false)$') { $v = [bool]($v -match '^(?i:true)$') }; $splat[$pk] = $v }
+            else { return @{ Error = "Parameter '$kv' must be key=value." } }
+        }
+        $show = ($splat.Keys | ForEach-Object { "-$_ $($splat[$_])" }) -join ' '
+        return @{ Ctx = @{ Name = $fn; Splat = $splat }; Lines = @("CALL function inside ITToolBox: $fn $show") }
+    }
+
     AI-Def 'find_in_script' 'nav' 'safe' 'Searches the script itself (functions and their comments) for how something is done: menu options, remedies, utilities. Use it BEFORE improvising or saying it cannot be done.' ([ordered]@{ query = (AI-PS 'Keywords in English or Spanish (e.g. force, user scope, wol scan, export)') }) @('query') {
         param($a, $ctx)
         if (-not (AI-HasScriptFile)) { return 'ERROR: cannot read the script file.' }
@@ -5269,9 +5334,10 @@ function AI-SelectTools([string]$UserText) {
     if ($null -eq $script:AI_Actions) { AI-BuildActions }
     $all = @($script:AI_Actions.Keys)
     if ($script:AI_State.AllTools) { return $all }
-    $sel = @('show_status', 'list_apps', 'app_info', 'list_categories', 'check_installed', 'list_packs', 'show_pack', 'open_menu', 'find_in_script', 'help_topic', 'explain_error_code')
+    $sel = @('show_status', 'list_apps', 'app_info', 'list_categories', 'check_installed', 'list_packs', 'show_pack', 'open_menu', 'find_in_script', 'call_function', 'help_topic', 'explain_error_code')
     $t = $UserText.ToLowerInvariant()
     $rules = @(
+        @{ re = 'wifi|wi-fi|wlan|bssid|ssid|\bap\b|ping|traceroute|tracert|dns|puerto|port|nmap|escane|scan|red\b|network|router|gateway|latencia|latency|ip\b|ips\b|internet|preset|netagent|conexion|connection|firewall|arp|mtu';  add = @('netagent_list', 'netagent_run') },
         @{ re = 'actualiz|upgrade|update|forzad|force'; add = @('pending_upgrades', 'upgrade_all', 'upgrade_apps') },
         @{ re = 'instal|descarg|pon(er|me)|quiero|necesito|winget|busca|desinstal|quita|elimin|borra|remove|uninstall|install|download|need|want|search|find|delete|get'; add = @('install_apps', 'uninstall_apps', 'install_category', 'search_winget', 'pending_upgrades', 'upgrade_all', 'upgrade_apps', 'add_app', 'run_script_source') },
         @{ re = 'pack|lista|grupo|conjunto'; add = @('install_pack', 'uninstall_pack', 'create_pack', 'add_to_pack', 'remove_from_pack', 'delete_pack', 'rename_pack', 'export_data', 'import_data') },

@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.29.0
+    ITToolBox v4.30.0
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -62,6 +62,16 @@
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
 
+    CHANGELOG v4.30.0:
+      NEW   NetAgent WITHOUT AI: console menu [1] "Quick actions and presets" (also /rapido inside the
+            AI chat): numbered actions by group (local network, Wi-Fi, discovery, diagnostics, DNS,
+            connections, files), guided prompts with defaults, confirmation by risk, and presets
+            (saved action + values: built-in ones plus your own, editable on the fly and exportable
+            with the NetAgent settings). Web: NetAgent page with the action list, presets and a
+            parameter form (plan + confirmation before risky actions).
+      NEW   AI mode can run EVERYTHING: netagent_list / netagent_run (every NetAgent action and
+            preset, same safeguards) and call_function (any function defined in the script, always
+            shown for approval).
     CHANGELOG v4.29.0:
       NEW   Web UI: switch at the bottom of the left panel "Hide the PowerShell window" (Windows).
             The window stays hidden while the page is open; a heartbeat from the page (Web Worker)

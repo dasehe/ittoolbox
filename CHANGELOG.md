@@ -3,6 +3,16 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.30.0:
+  NEW   NetAgent WITHOUT AI: console menu [1] "Quick actions and presets" (also /rapido inside the
+        AI chat): numbered actions by group (local network, Wi-Fi, discovery, diagnostics, DNS,
+        connections, files), guided prompts with defaults, confirmation by risk, and presets
+        (saved action + values: built-in ones plus your own, editable on the fly and exportable
+        with the NetAgent settings). Web: NetAgent page with the action list, presets and a
+        parameter form (plan + confirmation before risky actions).
+  NEW   AI mode can run EVERYTHING: netagent_list / netagent_run (every NetAgent action and
+        preset, same safeguards) and call_function (any function defined in the script, always
+        shown for approval).
 CHANGELOG v4.29.0:
   NEW   Web UI: switch at the bottom of the left panel "Hide the PowerShell window" (Windows).
         The window stays hidden while the page is open; a heartbeat from the page (Web Worker)

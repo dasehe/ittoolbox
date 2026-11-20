@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.29.0
+    ITToolBox v4.30.0
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -62,6 +62,16 @@
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
 
+    CHANGELOG v4.30.0:
+      NEW   NetAgent WITHOUT AI: console menu [1] "Quick actions and presets" (also /rapido inside the
+            AI chat): numbered actions by group (local network, Wi-Fi, discovery, diagnostics, DNS,
+            connections, files), guided prompts with defaults, confirmation by risk, and presets
+            (saved action + values: built-in ones plus your own, editable on the fly and exportable
+            with the NetAgent settings). Web: NetAgent page with the action list, presets and a
+            parameter form (plan + confirmation before risky actions).
+      NEW   AI mode can run EVERYTHING: netagent_list / netagent_run (every NetAgent action and
+            preset, same safeguards) and call_function (any function defined in the script, always
+            shown for approval).
     CHANGELOG v4.29.0:
       NEW   Web UI: switch at the bottom of the left panel "Hide the PowerShell window" (Windows).
             The window stays hidden while the page is open; a heartbeat from the page (Web Worker)
@@ -672,7 +682,7 @@ try {
 try { $Host.UI.RawUI.BackgroundColor = "Black" } catch {}
 Clear-Host
 
-$SCRIPT_VERSION    = "4.29.0"
+$SCRIPT_VERSION    = "4.30.0"
 $script:CliArgs    = @($args)                # command line (-UI -Port N -Lan -NoBrowser -UISelfTest), read by Module 16
 $ScriptPath        = $PSCommandPath          # Path to this script (for self-modification)
 $script:AppsConfig = @()                     # App database (in memory)
@@ -9799,6 +9809,7 @@ function NA-NewState {
         Deleted   = @()
         Tools     = @()
         Files     = @()
+        Presets   = @()
     }
 }
 
@@ -9820,7 +9831,7 @@ function NA-LoadState {
             }
         } catch { Write-Host "[NetAgent] Unreadable state, using defaults: $($_.Exception.Message)" -ForegroundColor Yellow }
     }
-    foreach ($k in 'Custom', 'Deleted', 'Tools', 'Files') { $st[$k] = @($st[$k]) }
+    foreach ($k in 'Custom', 'Deleted', 'Tools', 'Files', 'Presets') { $st[$k] = @($st[$k]) }
     $script:NA_State = $st
 }
 
@@ -12553,6 +12564,7 @@ $script:NA_Help = @(
     '  "cambia de modelo a qwen" | "que modelos hay" | "cambia el servidor a 192.168.1.50:11434"',
     '',
     'Comandos:',
+    '  /rapido                  menu de acciones y presets SIN IA (numerado, con parametros guiados)',
     '  /acciones                lista las acciones disponibles',
     '  /anadir                  ensenarme una accion nueva (tu das el comando)',
     '  /borrar <nombre>         elimina una accion',
@@ -12733,13 +12745,14 @@ function NA-Dispatch([string]$Name, $argsIn) {
     $a = $script:NA_Actions[$Name]
     if (-not $a) { return "ERROR: la accion '$Name' no existe. Disponibles: $(@($script:NA_Actions.Keys) -join ', ')" }
     foreach ($mt in @(NA-MissingTools $a)) {
+        if ($script:NA_Web) { if ($mt.Hard) { return "FALTA la herramienta '$($mt.Tool['name'])', necesaria para '$Name'. Instalala desde NetAgent (/instalar $($mt.Tool['id']))." }; continue }
         if (-not (NA-OfferInstall $mt.Tool "la accion '$Name'" $mt.Hard) -and $mt.Hard) {
             return "FALTA la herramienta '$($mt.Tool['name'])', necesaria para '$Name'; el usuario no la instalo o fallo. Informa de ello y sugiere instalarla (p. ej. diciendo `"instala $($mt.Tool['id'])`")."
         }
     }
     $sw = [Diagnostics.Stopwatch]::StartNew()
     try {
-        if (NA-NeedsConfirm $a $argsIn) {
+        if ((NA-NeedsConfirm $a $argsIn) -and -not $script:NA_AutoYes) {
             NA-Panel "CONFIRMACION: $Name" @((NA-Preview $a $argsIn)) 'Red'
             NA-CtrlC $false
             $ok = NA-Confirm "Ejecutar '$Name'?"
@@ -12924,6 +12937,7 @@ function NA-ReplCommand([string]$Line) {
     if ($na_alias.ContainsKey($cmd)) { $cmd = $na_alias[$cmd] }
     switch ($cmd) {
         'ayuda' { NA-Panel 'AYUDA' $script:NA_Help 'Cyan' }
+        { $_ -in 'rapido', 'quick', 'menu' } { NA-QuickMenu }
         'acciones' {
             $rows = @($script:NA_Actions.Values | ForEach-Object { $d = [string]$_['description']; if ($d.Length -gt 80) { $d = $d.Substring(0, 80) }; [ordered]@{ accion = $_['name']; tipo = $_['type']; riesgo = $_['risk']; descripcion = $d } })
             NA-Panel "$($rows.Count) ACCIONES" (NA-ColTable $rows @()) 'Cyan'
@@ -13050,12 +13064,202 @@ function NA-SelfTest {
 # ============================================================================
 # PUNTO DE ENTRADA
 # ============================================================================
+# ============================================================================
+# NetAgent WITHOUT AI: predefined actions + presets (saved action + values)
+# ============================================================================
+$script:NA_Web = $false
+$script:NA_AutoYes = $false
+$script:NA_Groups = [ordered]@{
+    'Red local'              = @('local_networks', 'public_ip', 'list_interfaces', 'adapters_status', 'adapter_traffic', 'ipconfig_all', 'routing_table', 'gateway_check', 'arp_table')
+    'Wi-Fi'                  = @('wifi_info', 'wifi_profiles', 'lookup_connected_ap', 'meraki_find_ap')
+    'Descubrimiento'         = @('ping_sweep', 'discover_network', 'scan_network_detailed', 'port_scan', 'wake_on_lan')
+    'Diagnostico'            = @('ping_host', 'traceroute', 'path_mtu', 'test_port', 'http_check', 'internet_check')
+    'DNS'                    = @('dns_lookup', 'dns_lookup_server', 'reverse_dns', 'dns_servers', 'flush_dns')
+    'Conexiones y seguridad' = @('listening_ports', 'active_connections', 'firewall_status', 'smb_shares')
+    'Archivos'               = @('list_files', 'read_file', 'search_files')
+}
+
+function NA-GroupOf([string]$Name) {
+    foreach ($g in $script:NA_Groups.Keys) { if ($script:NA_Groups[$g] -contains $Name) { return $g } }
+    return 'Otras'
+}
+
+function NA-BuiltinPresets {
+    return @(
+        [ordered]@{ name = 'Mi Wi-Fi: AP, BSSID y senal'; action = 'wifi_info'; args = [ordered]@{}; builtin = $true },
+        [ordered]@{ name = 'Hay internet?'; action = 'internet_check'; args = [ordered]@{}; builtin = $true },
+        [ordered]@{ name = 'Mis IPs publicas'; action = 'public_ip'; args = [ordered]@{}; builtin = $true },
+        [ordered]@{ name = 'Equipos vivos de mi red'; action = 'ping_sweep'; args = [ordered]@{}; builtin = $true },
+        [ordered]@{ name = 'Ping a 8.8.8.8'; action = 'ping_host'; args = [ordered]@{ host = '8.8.8.8' }; builtin = $true },
+        [ordered]@{ name = 'Resolver google.com'; action = 'dns_lookup'; args = [ordered]@{ name = 'google.com' }; builtin = $true }
+    )
+}
+
+# All presets: built-in first, then the user's (a user preset with the same name wins).
+function NA-AllPresets {
+    $user = @(@($script:NA_State.Presets) | Where-Object { $_ -and $_['name'] -and $_['action'] })
+    $names = @($user | ForEach-Object { [string]$_['name'] })
+    $l = @(NA-BuiltinPresets | Where-Object { $names -notcontains $_['name'] -and $script:NA_Actions.Contains($_['action']) })
+    return @($l) + @($user | Where-Object { $script:NA_Actions.Contains([string]$_['action']) })
+}
+
+function NA-PresetSave([string]$Name, [string]$Action, $ArgsIn) {
+    $n = ConvertTo-SafeText $Name 40
+    if (-not $n) { throw 'El preset necesita un nombre.' }
+    if (-not $script:NA_Actions.Contains($Action)) { throw "La accion '$Action' no existe." }
+    $h = [ordered]@{}
+    if ($ArgsIn) { foreach ($k in @($ArgsIn.Keys)) { if ($null -ne $ArgsIn[$k] -and "$($ArgsIn[$k])" -ne '') { $h[[string]$k] = [string]$ArgsIn[$k] } } }
+    $script:NA_State.Presets = @(@($script:NA_State.Presets) | Where-Object { $_ -and $_['name'] -ne $n }) + @([ordered]@{ name = $n; action = $Action; args = $h })
+    NA-SaveState
+    return $n
+}
+
+function NA-PresetDelete([string]$Name) {
+    $before = @($script:NA_State.Presets).Count
+    $script:NA_State.Presets = @(@($script:NA_State.Presets) | Where-Object { $_ -and $_['name'] -ne $Name })
+    if (@($script:NA_State.Presets).Count -eq $before) { throw "No hay un preset propio llamado '$Name'." }
+    NA-SaveState
+}
+
+# Asks the parameters of an action one by one (ENTER = default / skip, ! = cancel). Returns $null when cancelled.
+function NA-QuickArgs($a, $Defaults = $null) {
+    $props = $a['parameters']['properties']
+    $req = @($a['parameters']['required'])
+    $o = [ordered]@{}
+    if ($null -eq $props -or $props.Count -eq 0) { return $o }
+    Write-Host '  (ENTER = valor por defecto / omitir,  ! = cancelar)' -ForegroundColor DarkGray
+    foreach ($k in $props.Keys) {
+        $p = $props[$k]
+        $d = ''
+        if ($Defaults -and $Defaults.Contains($k)) { $d = [string]$Defaults[$k] } elseif ($p['default']) { $d = [string]$p['default'] }
+        $isReq = $req -contains $k
+        $en = ''; if ($p['enum']) { $en = ' (' + (@($p['enum']) -join '|') + ')' }
+        while ($true) {
+            $suf = ''; if ($d) { $suf = " [$d]" } elseif (-not $isReq) { $suf = ' [opcional]' }
+            Write-Host ("  {0}{1}{2}" -f $k, $en, $suf) -ForegroundColor Yellow
+            if ($p['description']) { Write-Host ("    " + [string]$p['description']) -ForegroundColor DarkGray }
+            $v = ([string](Read-Host '  >')).Trim()
+            if ($v -eq '!') { return $null }
+            if ($v -eq '') { $v = $d }
+            if ($v -eq '' -and $isReq) { Write-Host '    Obligatorio.' -ForegroundColor Red; continue }
+            break
+        }
+        if ($v -ne '') { $o[$k] = $v }
+    }
+    return $o
+}
+
+function NA-QuickRun([string]$Name, $ArgsIn) {
+    NA-CtrlC $true
+    try { [void](NA-Dispatch $Name $ArgsIn) }
+    catch {
+        if ($_.Exception.Message -like 'Cancelado*') { NA-KillAll; $script:NA_Abort = $false; NA-Info 'Interrumpido.' 'Yellow' }
+        else { NA-Info "Error: $($_.Exception.Message)" 'Red' }
+    }
+    finally { NA-CtrlC $false; $script:NA_Abort = $false }
+}
+
+function NA-QuickMenu {
+    $filter = ''
+    while ($true) {
+        Show-Header
+        Show-PageTitle 'NETAGENT - ACCIONES RAPIDAS (sin IA)'
+        $pre = @(NA-AllPresets)
+        $all = @($script:NA_Actions.Values)
+        if ($filter) { $f = $filter.ToLower(); $all = @($all | Where-Object { ([string]$_['name'] + ' ' + [string]$_['description']).ToLower().Contains($f) }) }
+        if ($pre.Count -gt 0 -and -not $filter) {
+            Write-Host '  PRESETS  (P1, P2... para ejecutar)' -ForegroundColor Cyan
+            for ($i = 0; $i -lt $pre.Count; $i++) {
+                $p = $pre[$i]; $ar = ''
+                if ($p['args'] -and $p['args'].Count) { $ar = '  ' + ((@($p['args'].Keys) | ForEach-Object { "$_=$($p['args'][$_])" }) -join ' ') }
+                $tag = ''; if (-not $p['builtin']) { $tag = ' *' }
+                Write-Host ("   P{0,-3}{1}{2}" -f ($i + 1), $p['name'], $tag) -ForegroundColor Green -NoNewline
+                Write-Host ("  -> {0}{1}" -f $p['action'], $ar) -ForegroundColor DarkGray
+            }
+            Write-Host '   (* = tuyo, D<n> lo borra)' -ForegroundColor DarkGray
+            Write-Host ''
+        }
+        $list = New-Object System.Collections.ArrayList
+        $groups = [ordered]@{}
+        foreach ($a in $all) { $g = NA-GroupOf $a['name']; if (-not $groups.Contains($g)) { $groups[$g] = New-Object System.Collections.ArrayList }; [void]$groups[$g].Add($a) }
+        foreach ($g in (@($script:NA_Groups.Keys) + 'Otras')) {
+            if (-not $groups.Contains($g)) { continue }
+            Write-Host ("  {0}" -f $g.ToUpper()) -ForegroundColor Cyan
+            foreach ($a in $groups[$g]) {
+                [void]$list.Add($a)
+                $d = [string]$a['description']; if ($d.Length -gt 62) { $d = $d.Substring(0, 62) + '...' }
+                $rk = ''; if ($a['risk'] -ne 'safe') { $rk = ' [!]' }
+                Write-Host ("   {0,3}  {1,-24}" -f $list.Count, $a['name']) -ForegroundColor Yellow -NoNewline
+                Write-Host ("{0}{1}" -f $d, $rk) -ForegroundColor DarkGray
+            }
+        }
+        if ($list.Count -eq 0) { Write-Host '  Nada coincide con el filtro.' -ForegroundColor Yellow }
+        Write-Host ''
+        Write-Host '  [n] ejecutar accion  [Pn] preset  [Dn] borrar preset  [texto] filtrar  [L] quitar filtro  [V] volver   ([!] = pide confirmacion)' -ForegroundColor DarkGray
+        $in = ([string](Read-Host '  >')).Trim()
+        if ($in -eq '') { continue }
+        if ($in -match '^(?i:v|0|salir|exit)$') { return }
+        if ($in -match '^(?i:l)$') { $filter = ''; continue }
+        $a = $null; $pv = $null; $fromPreset = $null
+        if ($in -match '^(?i:p)(\d+)$') {
+            $ix = [int]$Matches[1] - 1
+            if ($ix -ge 0 -and $ix -lt $pre.Count) { $fromPreset = $pre[$ix]; $a = $script:NA_Actions[[string]$fromPreset['action']]; $pv = $fromPreset['args'] }
+        } elseif ($in -match '^(?i:d)(\d+)$') {
+            $ix = [int]$Matches[1] - 1
+            if ($ix -ge 0 -and $ix -lt $pre.Count -and -not $pre[$ix]['builtin']) {
+                if (NA-Confirm "Borrar el preset '$($pre[$ix]['name'])'?") { try { NA-PresetDelete ([string]$pre[$ix]['name']) } catch { NA-Info $_.Exception.Message 'Red'; Start-Sleep -Seconds 1 } }
+            } else { NA-Info 'Solo se pueden borrar tus presets (marcados con *).' 'Yellow'; Start-Sleep -Seconds 1 }
+            continue
+        } elseif ($in -match '^\d+$') {
+            $ix = [int]$in - 1
+            if ($ix -ge 0 -and $ix -lt $list.Count) { $a = $list[$ix] }
+        } else { $filter = $in; continue }
+        if (-not $a) { NA-Info 'Opcion no valida.' 'Yellow'; Start-Sleep -Seconds 1; continue }
+        Write-Host ''
+        Write-Host ("  {0}" -f $a['name']) -ForegroundColor Cyan
+        Write-Host ("  {0}" -f $a['description']) -ForegroundColor DarkGray
+        $ask = $true
+        if ($fromPreset) {
+            if ($pv -and $pv.Count) { Write-Host ('  Valores del preset: ' + ((@($pv.Keys) | ForEach-Object { "$_=$($pv[$_])" }) -join '  ')) -ForegroundColor Gray }
+            $r = ([string](Read-Host '  ENTER = ejecutar, E = cambiar valores, ! = cancelar')).Trim()
+            if ($r -eq '!') { continue }
+            $ask = ($r -match '^(?i:e)$')
+        }
+        if ($ask) { $av = NA-QuickArgs $a $pv; if ($null -eq $av) { continue } } else { $av = $pv }
+        NA-QuickRun $a['name'] $av
+        if ($ask -and $av -and $av.Count -gt 0) {
+            if (NA-Confirm 'Guardar estos valores como preset?') {
+                $dn = ([string](Read-Host ("  Nombre del preset [" + $(if ($fromPreset) { $fromPreset['name'] } else { $a['name'] }) + ']'))).Trim()
+                if (-not $dn) { $dn = $(if ($fromPreset) { [string]$fromPreset['name'] } else { [string]$a['name'] }) }
+                try { [void](NA-PresetSave $dn $a['name'] $av); NA-Info "Preset '$dn' guardado." 'Green' } catch { NA-Info $_.Exception.Message 'Red' }
+            }
+        }
+        [void](Read-Host '  ENTER para continuar')
+    }
+}
+
+# Catalog for the web interface (actions with their parameters + presets).
+function NA-WebCatalog {
+    if ($null -eq $script:NA_State) { NA-LoadState }
+    if ($null -eq $script:NA_Actions) { NA-LoadActions }
+    $acts = @(foreach ($a in @($script:NA_Actions.Values)) {
+        $props = $a['parameters']['properties']; $req = @($a['parameters']['required'])
+        [ordered]@{
+            name = [string]$a['name']; group = (NA-GroupOf $a['name']); risk = [string]$a['risk']; description = [string]$a['description']
+            props = @(foreach ($k in @($props.Keys)) { $p = $props[$k]; [ordered]@{ name = [string]$k; type = [string]$p['type']; description = [string]$p['description']; enum = @(@($p['enum']) | Where-Object { $_ } | ForEach-Object { [string]$_ }); required = ($req -contains $k) } })
+        }
+    })
+    $pres = @(foreach ($p in @(NA-AllPresets)) { [ordered]@{ name = [string]$p['name']; action = [string]$p['action']; args = $p['args']; builtin = [bool]$p['builtin'] } })
+    return [ordered]@{ actions = $acts; presets = $pres }
+}
+
 function Invoke-NetAgent {
     [CmdletBinding()]
-    param([string]$Once, [string]$Url, [string]$Model, [switch]$SelfTest)
+    param([string]$Once, [string]$Url, [string]$Model, [switch]$SelfTest, [switch]$NoAI)
     NA-LoadState
     NA-LoadActions
     if ($SelfTest) { return (NA-SelfTest) }
+    if ($NoAI) { try { NA-QuickMenu } finally { NA-KillAll }; return }
     if ($Url) { if ($Url.StartsWith('http')) { $script:NA_State.Config.Url = $Url } else { $script:NA_State.Config.Url = 'http://' + $Url } }
     if ($Model) { $script:NA_State.Config.Model = $Model }
     $script:NA_Abort = $false
@@ -16646,6 +16850,71 @@ function AI-BuildActions {
         return "The user used '$fn' and is back in the chat."
     }
 
+    # ---------------- NetAgent bridge and generic function call ----------------
+    AI-Def 'netagent_list' 'netagent' 'safe' 'Lists the NetAgent network actions (ping, discovery, Wi-Fi AP, DNS, ports, traceroute, firewall...) with their parameters, and the saved presets. Use it before netagent_run.' ([ordered]@{ filter = (AI-PS 'Optional word to filter by (e.g. wifi, dns, port)') }) @() {
+        param($a, $ctx)
+        $c = NA-WebCatalog
+        $f = ([string]$a.filter).ToLowerInvariant()
+        $rows = @()
+        foreach ($x in $c.actions) {
+            if ($f -and -not (([string]$x.name + ' ' + [string]$x.description + ' ' + [string]$x.group).ToLowerInvariant().Contains($f))) { continue }
+            $ps = @($x.props | ForEach-Object { $_.name + $(if ($_.required) { '*' } else { '' }) }) -join ', '
+            $d = [string]$x.description; if ($d.Length -gt 110) { $d = $d.Substring(0, 110) }
+            $rows += "$($x.name) [$($x.risk)] ($ps): $d"
+        }
+        $pr = @($c.presets | ForEach-Object { $p = $_; $av = (@($p.args.Keys) | ForEach-Object { "$_=$($p.args[$_])" }) -join ' '; "$($p.name) -> $($p.action) $av" })
+        return ("NetAgent actions (* = required parameter):`n" + ($rows -join "`n") + "`nPresets:`n" + ($pr -join "`n"))
+    }
+
+    AI-Def 'netagent_run' 'netagent' 'confirm' 'Runs ANY NetAgent action (network diagnostics, discovery, Wi-Fi AP / BSSID info, DNS, ports, traceroute, firewall, files...) or a saved preset, with the same engine and safeguards as NetAgent. Use netagent_list to see names and parameters.' ([ordered]@{ action = (AI-PS 'NetAgent action name (e.g. wifi_info, ping_host, port_scan)'); preset = (AI-PS 'Alternative: name of a saved preset'); args = (AI-PA 'Parameters as key=value, one per item (e.g. host=8.8.8.8)') }) @() {
+        param($a, $ctx)
+        $script:NA_AutoYes = $true
+        try { $r = NA-Dispatch $ctx.Name $ctx.Args } finally { $script:NA_AutoYes = $false }
+        return [string]$r
+    } {
+        param($a)
+        [void](NA-WebCatalog)
+        $name = [string]$a.action; $av = [ordered]@{}
+        if ($a.preset) {
+            $p = @(NA-AllPresets | Where-Object { [string]$_['name'] -ieq [string]$a.preset }) | Select-Object -First 1
+            if (-not $p) { return @{ Error = "Unknown preset '$($a.preset)'. Use netagent_list." } }
+            $name = [string]$p['action']; foreach ($k in @($p['args'].Keys)) { $av[[string]$k] = $p['args'][$k] }
+        }
+        foreach ($kv in @($a.args)) { if ([string]$kv -match '^\s*(\w+)\s*=\s*(.*)$') { $av[$Matches[1]] = $Matches[2].Trim() } }
+        if (-not $name) { return @{ Error = 'MISSING INFORMATION: give an action or a preset (see netagent_list).' } }
+        if (-not $script:NA_Actions.Contains($name)) { return @{ Error = "Unknown NetAgent action '$name'. Use netagent_list." } }
+        $def = $script:NA_Actions[$name]
+        try { [void](NA-CleanArgs $def $av) } catch { return @{ Needs = @($_.Exception.Message) } }
+        $risk = 'safe'; if (NA-NeedsConfirm $def $av) { $risk = $(if ($def['risk'] -eq 'safe') { 'confirm' } else { [string]$def['risk'] }) }
+        if ($risk -eq 'danger') { $risk = 'confirm' }
+        return @{ Ctx = @{ Name = $name; Args = $av }; Risk = $risk; Lines = @("NetAgent: " + (NA-Preview $def $av)) }
+    }
+
+    AI-Def 'call_function' 'script' 'danger' 'Calls ANY function defined in ITToolBox itself (found with find_in_script) when no other action covers it: exact name and named parameters. Always shown for approval before running. Menus (Show-*Menu) let the user operate and return.' ([ordered]@{ function = (AI-PS 'Exact function name defined in the script (from find_in_script)'); args = (AI-PA 'Named parameters as key=value (value true/false for switches), one per item') }) @('function') {
+        param($a, $ctx)
+        $fn = $ctx.Name; $sp = $ctx.Splat
+        $r = & $fn @sp
+        $t = [string](@($r | Out-String).Trim())
+        if (-not $t) { return "'$fn' finished." }
+        return ("'$fn' finished. Returned:`n" + $t)
+    } {
+        param($a)
+        $fn = ([string]$a.function).Trim()
+        if ($fn -notmatch '^[A-Za-z][\w\-]{1,80}$') { return @{ Error = 'Invalid function name.' } }
+        if (-not (AI-HasScriptFile)) { return @{ Error = 'Cannot read the script file.' } }
+        $sp0 = $(if ($ScriptPath) { $ScriptPath } else { $PSCommandPath })
+        $src = [IO.File]::ReadAllText($sp0)
+        if ($src -notmatch ('(?m)^function\s+' + [regex]::Escape($fn) + '\b')) { return @{ Error = "'$fn' is not a function of ITToolBox. Use find_in_script." } }
+        if (-not (Get-Command $fn -CommandType Function -ErrorAction SilentlyContinue)) { return @{ Error = "'$fn' is not available in this session." } }
+        $splat = @{}
+        foreach ($kv in @($a.args)) {
+            if ([string]$kv -match '^\s*-?(\w+)\s*=\s*(.*)$') { $pk = $Matches[1]; $v = $Matches[2].Trim(); if ($v -match '^(?i:true|false)$') { $v = [bool]($v -match '^(?i:true)$') }; $splat[$pk] = $v }
+            else { return @{ Error = "Parameter '$kv' must be key=value." } }
+        }
+        $show = ($splat.Keys | ForEach-Object { "-$_ $($splat[$_])" }) -join ' '
+        return @{ Ctx = @{ Name = $fn; Splat = $splat }; Lines = @("CALL function inside ITToolBox: $fn $show") }
+    }
+
     AI-Def 'find_in_script' 'nav' 'safe' 'Searches the script itself (functions and their comments) for how something is done: menu options, remedies, utilities. Use it BEFORE improvising or saying it cannot be done.' ([ordered]@{ query = (AI-PS 'Keywords in English or Spanish (e.g. force, user scope, wol scan, export)') }) @('query') {
         param($a, $ctx)
         if (-not (AI-HasScriptFile)) { return 'ERROR: cannot read the script file.' }
@@ -18386,9 +18655,10 @@ function AI-SelectTools([string]$UserText) {
     if ($null -eq $script:AI_Actions) { AI-BuildActions }
     $all = @($script:AI_Actions.Keys)
     if ($script:AI_State.AllTools) { return $all }
-    $sel = @('show_status', 'list_apps', 'app_info', 'list_categories', 'check_installed', 'list_packs', 'show_pack', 'open_menu', 'find_in_script', 'help_topic', 'explain_error_code')
+    $sel = @('show_status', 'list_apps', 'app_info', 'list_categories', 'check_installed', 'list_packs', 'show_pack', 'open_menu', 'find_in_script', 'call_function', 'help_topic', 'explain_error_code')
     $t = $UserText.ToLowerInvariant()
     $rules = @(
+        @{ re = 'wifi|wi-fi|wlan|bssid|ssid|\bap\b|ping|traceroute|tracert|dns|puerto|port|nmap|escane|scan|red\b|network|router|gateway|latencia|latency|ip\b|ips\b|internet|preset|netagent|conexion|connection|firewall|arp|mtu';  add = @('netagent_list', 'netagent_run') },
         @{ re = 'actualiz|upgrade|update|forzad|force'; add = @('pending_upgrades', 'upgrade_all', 'upgrade_apps') },
         @{ re = 'instal|descarg|pon(er|me)|quiero|necesito|winget|busca|desinstal|quita|elimin|borra|remove|uninstall|install|download|need|want|search|find|delete|get'; add = @('install_apps', 'uninstall_apps', 'install_category', 'search_winget', 'pending_upgrades', 'upgrade_all', 'upgrade_apps', 'add_app', 'run_script_source') },
         @{ re = 'pack|lista|grupo|conjunto'; add = @('install_pack', 'uninstall_pack', 'create_pack', 'add_to_pack', 'remove_from_pack', 'delete_pack', 'rename_pack', 'export_data', 'import_data') },
@@ -19763,7 +20033,7 @@ function New-SettingsExport {
     return [ordered]@{
         WebUI      = [ordered]@{ Server = $wu; Prefs = $pref }
         AI         = [ordered]@{ StartupMode = [string]$ai.StartupMode; Lang = [string]$ai.Lang; MaxSteps = [int]$ai.MaxSteps; HistoryTurns = [int]$ai.HistoryTurns; AllTools = [bool]$ai.AllTools; ChatClear = [bool]$ai.ChatClear; Active = [string]$ai.Active; Providers = $provs }
-        NetAgent   = [ordered]@{ Config = [ordered]@{ Url = [string]$nc.Url; Model = [string]$nc.Model; MaxSteps = [int]$nc.MaxSteps; HistoryTurns = [int]$nc.HistoryTurns; Detail = [bool]$nc.Detail; Iface = [string]$nc.Iface }; Custom = @(@($na.Custom) | Where-Object { $_ }); Deleted = @(@($na.Deleted) | Where-Object { $_ }) }
+        NetAgent   = [ordered]@{ Config = [ordered]@{ Url = [string]$nc.Url; Model = [string]$nc.Model; MaxSteps = [int]$nc.MaxSteps; HistoryTurns = [int]$nc.HistoryTurns; Detail = [bool]$nc.Detail; Iface = [string]$nc.Iface }; Custom = @(@($na.Custom) | Where-Object { $_ }); Deleted = @(@($na.Deleted) | Where-Object { $_ }); Presets = @(@($na.Presets) | Where-Object { $_ }) }
         Sync       = [ordered]@{ DefaultUrl = [string]$s.DefaultUrl; StartupEnabled = [bool]$s.StartupEnabled; StartupMode = [string]$s.StartupMode; StartupApps = [bool]$s.StartupApps; StartupScripts = [bool]$s.StartupScripts; StartupWol = [bool]$s.StartupWol
                                  StartupSourceMode = [string]$s.StartupSourceMode; StartupSource = [string]$s.StartupSource; StartupAppsUrl = [string]$s.StartupAppsUrl; StartupScriptsUrl = [string]$s.StartupScriptsUrl; StartupWolUrl = [string]$s.StartupWolUrl
                                  StartupServeEnabled = [bool]$s.StartupServeEnabled; StartupServeDir = [string]$s.StartupServeDir; StartupLocalHosts = [string]$s.StartupLocalHosts; PinnedCerts = @(@($s.PinnedCerts) | Where-Object { $_ }) }
@@ -19797,7 +20067,7 @@ function Invoke-SettingsImport {
     $label = @{
         WebUI = 'Web interface (theme, accent, density, text size, start page, terminal, port / LAN)'
         AI = "AI providers and settings ($($provs.Count) provider(s): $((@($provs | ForEach-Object { $_.Name }) -join ', ')))"
-        NetAgent = "NetAgent (server, model, $($custom.Count) custom action(s))"
+        NetAgent = "NetAgent (server, model, $($custom.Count) custom action(s), $(@(@($CfgIn.NetAgent.Presets) | Where-Object { $_ }).Count) preset(s))"
         Sync = 'Sync settings (default source, sync at startup, trusted certificates)'
         HttpServer = 'HTTP server (folder, port, LAN, auto-start)'
         Categories = "Empty categories ($($cats.Count))"
@@ -19872,6 +20142,10 @@ function Invoke-SettingsImport {
                 catch { Write-Host " NetAgent action skipped ($($c['name'])): $($_.Exception.Message)" -ForegroundColor Yellow }
             }
             $script:NA_State.Deleted = @(@($script:NA_State.Deleted) + @(@($n.Deleted) | Where-Object { $_ } | ForEach-Object { [string]$_ }) | Select-Object -Unique)
+            foreach ($pr in @(@($n.Presets) | Where-Object { $_ -and $_['name'] -and $_['action'] })) {
+                try { $ha = [ordered]@{}; if ($pr['args'] -is [System.Collections.IDictionary]) { foreach ($k in @($pr['args'].Keys)) { $ha[[string]$k] = [string]$pr['args'][$k] } }
+                    $script:NA_State.Presets = @(@($script:NA_State.Presets) | Where-Object { $_ -and $_['name'] -ne (ConvertTo-SafeText ([string]$pr['name']) 40) }) + @([ordered]@{ name = (ConvertTo-SafeText ([string]$pr['name']) 40); action = (ConvertTo-SafeText ([string]$pr['action']) 60); args = $ha }) } catch { }
+            }
             NA-SaveState
             $done += 'NetAgent'
         }
@@ -20400,12 +20674,14 @@ function Show-NetAgentMenu {
         Show-PageTitle "NETAGENT"
         Write-Host "  AI network agent via Ollama: ping, discovery, nmap, Wi-Fi APs..." -ForegroundColor DarkGray
         Write-Host ""
-        Write-Host "  [1] Open NetAgent" -ForegroundColor Yellow
-        Write-Host "  [2] NetAgent self-test  (offline checks, no Ollama needed)" -ForegroundColor DarkGray
-        Show-PageFooter "[1-2] Choose`n[V] Back to main menu"
+        Write-Host "  [1] Quick actions and presets  (no AI needed: pick, answer the prompts, done)" -ForegroundColor Green
+        Write-Host "  [2] Open NetAgent with AI  (natural language via Ollama; /rapido returns to the quick menu)" -ForegroundColor Yellow
+        Write-Host "  [3] NetAgent self-test  (offline checks, no Ollama needed)" -ForegroundColor DarkGray
+        Show-PageFooter "[1-3] Choose`n[V] Back to main menu"
         switch ((Read-Host).Trim().ToUpper()) {
-            "1" { Invoke-NetAgent }
-            "2" { [void](Invoke-NetAgent -SelfTest); [void](Read-Host "  Press Enter to continue") }
+            "1" { Invoke-NetAgent -NoAI }
+            "2" { Invoke-NetAgent }
+            "3" { [void](Invoke-NetAgent -SelfTest); [void](Read-Host "  Press Enter to continue") }
             "V" { return }
         }
     } while ($true)
@@ -20750,8 +21026,9 @@ function UI-BuildState {
     } @{ lang = 'en-US'; providers = @() }
     $o.netagent = UI-Try {
         if ($null -eq $script:NA_State) { NA-LoadState }
-        [ordered]@{ url = [string]$script:NA_State.Config.Url; model = [string]$script:NA_State.Config.Model }
-    } @{ url = ''; model = '' }
+        $cat = NA-WebCatalog
+        [ordered]@{ url = [string]$script:NA_State.Config.Url; model = [string]$script:NA_State.Config.Model; actions = $cat.actions; presets = $cat.presets }
+    } @{ url = ''; model = ''; actions = @(); presets = @() }
     $o.actions = @(UI-Try {
         if ($null -eq $script:AI_Actions) { AI-BuildActions }
         foreach ($k in @($script:AI_Actions.Keys)) {
@@ -22040,6 +22317,38 @@ function UI-BuildOps {
         if (-not $m) { throw 'Invalid mode.' }
         Show-ScriptSourceMenu -Mode $m
     }
+    UI-Op 'netagent.plan' $false $false 'NetAgent plan' {
+        param($a)
+        $c = NA-WebCatalog
+        $name = [string]$a.name
+        if (-not $script:NA_Actions.Contains($name)) { throw "Unknown action '$name'." }
+        $def = $script:NA_Actions[$name]
+        $av = [ordered]@{}; if ($a.args -is [System.Collections.IDictionary]) { foreach ($k in @($a.args.Keys)) { $av[[string]$k] = $a.args[$k] } }
+        try { [void](NA-CleanArgs $def $av) } catch { UI-Result @{ risk = [string]$def.risk; lines = @(); needs = @(); error = $_.Exception.Message }; return }
+        $need = NA-NeedsConfirm $def $av
+        $risk = 'safe'; if ($need) { $risk = 'confirm' }
+        UI-Result @{ risk = $risk; lines = @([string](NA-Preview $def $av)); needs = @(); error = '' }
+    }
+    UI-Op 'netagent.run' $true $true 'NetAgent' {
+        param($a)
+        [void](NA-WebCatalog)
+        $name = [string]$a.name
+        if (-not $script:NA_Actions.Contains($name)) { throw "Unknown action '$name'." }
+        $def = $script:NA_Actions[$name]
+        $av = [ordered]@{}; if ($a.args -is [System.Collections.IDictionary]) { foreach ($k in @($a.args.Keys)) { $av[[string]$k] = $a.args[$k] } }
+        if ((NA-NeedsConfirm $def $av) -and $a.confirm -ne $true) { throw 'This action needs confirmation.' }
+        $script:NA_Web = $true; $script:NA_AutoYes = $true
+        try { [void](NA-Dispatch $name $av) } finally { $script:NA_Web = $false; $script:NA_AutoYes = $false; try { NA-KillAll } catch { } }
+        UI-Result 1
+    }
+    UI-Op 'netagent.preset' $false $true 'NetAgent preset' {
+        param($a)
+        [void](NA-WebCatalog)
+        if ([string]$a.mode -eq 'delete') { NA-PresetDelete (UI-Str $a.name 40); UI-Result 1; return }
+        $av = [ordered]@{}; if ($a.args -is [System.Collections.IDictionary]) { foreach ($k in @($a.args.Keys)) { $av[[string]$k] = $a.args[$k] } }
+        [void](NA-PresetSave (UI-Str $a.name 40) (UI-Str $a.action 60) $av)
+        UI-Result 1
+    }
     UI-Op 'netagent.selftest' $true $false 'NetAgent self-test' { param($a) [void](Invoke-NetAgent -SelfTest) }
 
     # ---------------- Web UI itself ----------------
@@ -23278,6 +23587,8 @@ function debounce(fn, ms) { var t; return function () { var a = arguments, th = 
 
 /* ---------------------------------------------------------------- i18n --- */
 var ES = {
+  'Presets': 'Presets', 'Save as preset': 'Guardar como preset', 'Preset name': 'Nombre del preset', 'Delete preset': 'Borrar preset', 'Pick an action or a preset on the left.': 'Elige una acci\u00f3n o un preset a la izquierda.',
+  'Network tools without AI: pick an action or a preset, fill the form and run it. The AI chat is optional.': 'Herramientas de red sin IA: elige una acci\u00f3n o un preset, rellena el formulario y ejec\u00fatalo. El chat con IA es opcional.',
   'Use this folder': 'Usar esta carpeta',
   'Add selected': 'A\u00f1adir seleccionados',
   'Type a path and press Enter': 'Escribe una ruta y pulsa Enter',
@@ -23530,7 +23841,7 @@ var DEF_CFG = { theme: 'system', accent: 'teal', density: 'comfortable', font: 1
   wolRefresh: 10, termKeep: false, termTs: false, termView: false, termFont: 12.5, lang: 'auto', view: 'grid', showActions: false };
 var ACCENTS = { teal: ['#14b8a6', '#0d9488'], blue: ['#3b82f6', '#2563eb'], violet: ['#8b5cf6', '#7c3aed'], amber: ['#f59e0b', '#d97706'], rose: ['#f43f5e', '#e11d48'], green: ['#22c55e', '#16a34a'], slate: ['#64748b', '#475569'] };
 var S = { state: null, seq: -1, page: '', cfg: Object.assign({}, DEF_CFG), installed: null, upgrades: null, wolLive: {}, chat: [], hist: [], busy: false, stopped: false,
-  sel: { install: {}, uninst: {}, catalog: {}, upg: {}, wol: {}, scripts: {}, fleet: {} }, f: { q: '', cat: '', type: '', inst: '', uq: '', ucat: '', utype: '', uinst: 'yes', utab: 'apps', tab: 'apps', ctab: 'apps', dtab: 'sync', cq: '', ccat: '', sq: '', aq: '', act: '' },
+  sel: { install: {}, uninst: {}, catalog: {}, upg: {}, wol: {}, scripts: {}, fleet: {} }, f: { q: '', cat: '', type: '', inst: '', uq: '', ucat: '', utype: '', uinst: 'yes', utab: 'apps', tab: 'apps', ctab: 'apps', dtab: 'sync', cq: '', ccat: '', sq: '', aq: '', act: '', naq: '', naAct: '', naVals: {}, naPname: '' },
   online: true };
 function loadCfg() { try { var j = JSON.parse(localStorage.getItem('itb.ui') || 'null'); if (j && typeof j === 'object') { S.cfg = Object.assign({}, DEF_CFG, j); } } catch (e) { } }
 var pushCfg = debounce(function () { quiet('ui.saveConfig', { cfg: S.cfg }); }, 800);
@@ -25599,19 +25910,66 @@ A.actRun = function () {
 };
 
 /* ------------------------------------------------------------ NetAgent --- */
+var NA_GROUPS = ['Red local', 'Wi-Fi', 'Descubrimiento', 'Diagnostico', 'DNS', 'Conexiones y seguridad', 'Archivos', 'Otras'];
+function naActs() { return arr((st().netagent || {}).actions); }
+function naPres() { return arr((st().netagent || {}).presets); }
+function naDef(n) { return naActs().filter(function (a) { return a.name === n; })[0]; }
 PAGES.netagent = {
   render: function () {
-    return hdr('NetAgent', esc(t('Natural-language network agent on a local or LAN Ollama: ping sweep, discovery, nmap, public IPs, Wi-Fi access points, DNS, traceroute...')), '') +
-      '<div class="grid g2"><div class="card"><h3>' + ico('wifi') + esc(t('Open NetAgent')) + '</h3><div class="sub">' + esc(t('NetAgent runs in the task panel: type your requests there; /salir closes it.')) + '</div>' +
+    var acts = naActs(), q = norm(S.f.naq), cur = naDef(S.f.naAct), groups = {}, pres = naPres();
+    acts.filter(function (a) { return !q || norm(a.name + ' ' + a.group + ' ' + a.description).indexOf(q) >= 0; }).forEach(function (a) { (groups[a.group] = groups[a.group] || []).push(a); });
+    var presH = pres.length ? '<div class="muted small" style="padding:4px 10px 2px;text-transform:uppercase;letter-spacing:.7px">' + esc(t('Presets')) + '</div>' + pres.map(function (p, i) {
+      return '<div style="display:flex;gap:4px;align-items:center"><button data-a="naPreset" data-i="' + i + '" style="flex:1;text-align:left"><span class="nm">' + esc(p.name) + '</span></button>' + (p.builtin ? '' : '<button data-a="naPresetDel" data-i="' + i + '" class="ghost" title="' + esc(t('Delete')) + '">' + ico('trash') + '</button>') + '</div>';
+    }).join('') : '';
+    var left = '<input class="in mb" id="naq" placeholder="' + esc(t('Filter actions...')) + '" value="' + esc(S.f.naq) + '">' + '<div class="act-list">' + presH + NA_GROUPS.filter(function (g) { return groups[g]; }).map(function (g) {
+      return '<div class="muted small" style="padding:8px 10px 2px;text-transform:uppercase;letter-spacing:.7px">' + esc(g) + '</div>' + groups[g].map(function (a) { return '<button data-a="naPick" data-n="' + esc(a.name) + '" class="' + (cur && cur.name === a.name ? 'on' : '') + '"><span class="nm">' + esc(a.name) + '</span></button>'; }).join('');
+    }).join('') + '</div>';
+    var right = cur ? '<div class="card"><h3 class="mono">' + esc(cur.name) + ' ' + riskBadge(cur.risk) + ' <span class="badge">' + esc(cur.group) + '</span></h3><div class="sub" style="font-size:13.5px;color:var(--fg2)">' + esc(cur.description) + '</div>' + actionForm(cur) +
+      '<div id="naPlan" class="mt"></div><div class="btns mt">' + btn(t('Run'), 'naRun', { kind: cur.risk === 'danger' ? 'danger' : 'pri', ic: 'play' }) + btn(t('Save as preset'), 'naSave', { ic: 'save' }) + '</div></div>'
+      : '<div class="card">' + emptyBox('zap', t('Pick an action or a preset on the left.'), '') + '</div>';
+    return hdr('NetAgent', esc(t('Network tools without AI: pick an action or a preset, fill the form and run it. The AI chat is optional.')) + ' \u00b7 ' + acts.length + ' ' + esc(t('actions')), '') +
+      '<div class="grid" style="grid-template-columns:minmax(220px,300px) 1fr;align-items:start"><div class="card" style="padding:10px">' + left + '</div>' + right + '</div>' +
+      '<div class="grid g2 mt"><div class="card"><h3>' + ico('wifi') + esc(t('Open NetAgent')) + '</h3><div class="sub">' + esc(t('NetAgent runs in the task panel: type your requests there; /salir closes it.')) + '</div>' +
       btn(t('Open NetAgent'), 'menuRun', { kind: 'pri', ic: 'play', data: 'data-id="Invoke-NetAgent"' }) + '</div>' +
       '<div class="card"><h3>' + ico('check') + esc(t('Self-test')) + '</h3><div class="sub">' + esc(t('Offline checks, no Ollama needed.')) + '</div>' + btn(t('Run'), 'naTest', { ic: 'play' }) + '</div>' + naLlmCard() + '</div>';
   },
   mount: function () {
+    var qi = $('#naq'); if (qi) { qi.addEventListener('input', debounce(function () { S.f.naq = qi.value; render(true); }, 150)); }
+    var v = S.f.naVals || {};
+    $$('[data-ap]').forEach(function (e) {
+      var n = e.getAttribute('data-ap'); if (v[n] == null) { return; }
+      if (e.getAttribute('data-t') === 'boolean') { e.checked = !!v[n]; } else { e.value = Array.isArray(v[n]) ? v[n].join('\n') : v[n]; }
+    });
     var sel = $('#naProv'); if (!sel) { return; }
     var na = st().netagent || {}, m = aiProvs().filter(function (p) { return naBase(p.Url) === naBase(na.url); })[0] || aiActive();
     if (m) { sel.value = m.Name; }
     sel.addEventListener('change', A.naLoad);
   }
+};
+A.naPick = function (el) { S.f.naAct = el.getAttribute('data-n'); S.f.naVals = {}; render(true); };
+A.naPreset = function (el) { var p = naPres()[+el.getAttribute('data-i')]; if (!p) { return; } S.f.naAct = p.action; S.f.naVals = p.args || {}; S.f.naPname = p.name; render(true); };
+A.naPresetDel = function (el) {
+  var p = naPres()[+el.getAttribute('data-i')]; if (!p) { return; }
+  confirmBox(t('Delete preset'), '<p>' + esc(p.name) + '</p>', { danger: true, ok: t('Delete') }).then(function (ok) { if (ok) { quick('netagent.preset', { mode: 'delete', name: p.name }, t('Deleted.')).then(function () { loadState().then(function () { render(true); }); }).catch(function () { }); } });
+};
+A.naSave = function () {
+  var a = naDef(S.f.naAct); if (!a) { return; }
+  var args = actionArgs(); S.f.naVals = args;
+  promptBox(t('Save as preset'), t('Preset name'), S.f.naPname || a.name, {}).then(function (n) {
+    if (!n) { return; }
+    quick('netagent.preset', { mode: 'save', name: n, action: a.name, args: args }, t('Saved.')).then(function () { S.f.naPname = n; loadState().then(function () { render(true); }); }).catch(function () { });
+  });
+};
+A.naRun = function () {
+  var a = naDef(S.f.naAct); if (!a) { return; }
+  var args = actionArgs(); S.f.naVals = args;
+  var go2 = function () { job('netagent.run', { name: a.name, args: args, confirm: true }, 'NetAgent - ' + a.name); };
+  quick('netagent.plan', { name: a.name, args: args }).then(function (p) {
+    rerenderPart('naPlan', planHtml(p));
+    if (!p || p.error || arr(p.needs).length) { return; }
+    if (p.risk === 'safe') { go2(); return; }
+    confirmBox(a.name, '<p>' + esc(t('This action needs your confirmation.')) + '</p>' + planHtml(p), { danger: a.risk === 'danger', ok: t('Run') }).then(function (ok) { if (ok) { go2(); } });
+  });
 };
 A.naTest = function () { job('netagent.selftest', {}, 'NetAgent - ' + t('Self-test')); };
 

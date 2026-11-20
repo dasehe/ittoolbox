@@ -51,6 +51,7 @@ function NA-NewState {
         Deleted   = @()
         Tools     = @()
         Files     = @()
+        Presets   = @()
     }
 }
 
@@ -72,7 +73,7 @@ function NA-LoadState {
             }
         } catch { Write-Host "[NetAgent] Unreadable state, using defaults: $($_.Exception.Message)" -ForegroundColor Yellow }
     }
-    foreach ($k in 'Custom', 'Deleted', 'Tools', 'Files') { $st[$k] = @($st[$k]) }
+    foreach ($k in 'Custom', 'Deleted', 'Tools', 'Files', 'Presets') { $st[$k] = @($st[$k]) }
     $script:NA_State = $st
 }
 
@@ -2805,6 +2806,7 @@ $script:NA_Help = @(
     '  "cambia de modelo a qwen" | "que modelos hay" | "cambia el servidor a 192.168.1.50:11434"',
     '',
     'Comandos:',
+    '  /rapido                  menu de acciones y presets SIN IA (numerado, con parametros guiados)',
     '  /acciones                lista las acciones disponibles',
     '  /anadir                  ensenarme una accion nueva (tu das el comando)',
     '  /borrar <nombre>         elimina una accion',
@@ -2985,13 +2987,14 @@ function NA-Dispatch([string]$Name, $argsIn) {
     $a = $script:NA_Actions[$Name]
     if (-not $a) { return "ERROR: la accion '$Name' no existe. Disponibles: $(@($script:NA_Actions.Keys) -join ', ')" }
     foreach ($mt in @(NA-MissingTools $a)) {
+        if ($script:NA_Web) { if ($mt.Hard) { return "FALTA la herramienta '$($mt.Tool['name'])', necesaria para '$Name'. Instalala desde NetAgent (/instalar $($mt.Tool['id']))." }; continue }
         if (-not (NA-OfferInstall $mt.Tool "la accion '$Name'" $mt.Hard) -and $mt.Hard) {
             return "FALTA la herramienta '$($mt.Tool['name'])', necesaria para '$Name'; el usuario no la instalo o fallo. Informa de ello y sugiere instalarla (p. ej. diciendo `"instala $($mt.Tool['id'])`")."
         }
     }
     $sw = [Diagnostics.Stopwatch]::StartNew()
     try {
-        if (NA-NeedsConfirm $a $argsIn) {
+        if ((NA-NeedsConfirm $a $argsIn) -and -not $script:NA_AutoYes) {
             NA-Panel "CONFIRMACION: $Name" @((NA-Preview $a $argsIn)) 'Red'
             NA-CtrlC $false
             $ok = NA-Confirm "Ejecutar '$Name'?"
@@ -3176,6 +3179,7 @@ function NA-ReplCommand([string]$Line) {
     if ($na_alias.ContainsKey($cmd)) { $cmd = $na_alias[$cmd] }
     switch ($cmd) {
         'ayuda' { NA-Panel 'AYUDA' $script:NA_Help 'Cyan' }
+        { $_ -in 'rapido', 'quick', 'menu' } { NA-QuickMenu }
         'acciones' {
             $rows = @($script:NA_Actions.Values | ForEach-Object { $d = [string]$_['description']; if ($d.Length -gt 80) { $d = $d.Substring(0, 80) }; [ordered]@{ accion = $_['name']; tipo = $_['type']; riesgo = $_['risk']; descripcion = $d } })
             NA-Panel "$($rows.Count) ACCIONES" (NA-ColTable $rows @()) 'Cyan'
@@ -3302,12 +3306,202 @@ function NA-SelfTest {
 # ============================================================================
 # PUNTO DE ENTRADA
 # ============================================================================
+# ============================================================================
+# NetAgent WITHOUT AI: predefined actions + presets (saved action + values)
+# ============================================================================
+$script:NA_Web = $false
+$script:NA_AutoYes = $false
+$script:NA_Groups = [ordered]@{
+    'Red local'              = @('local_networks', 'public_ip', 'list_interfaces', 'adapters_status', 'adapter_traffic', 'ipconfig_all', 'routing_table', 'gateway_check', 'arp_table')
+    'Wi-Fi'                  = @('wifi_info', 'wifi_profiles', 'lookup_connected_ap', 'meraki_find_ap')
+    'Descubrimiento'         = @('ping_sweep', 'discover_network', 'scan_network_detailed', 'port_scan', 'wake_on_lan')
+    'Diagnostico'            = @('ping_host', 'traceroute', 'path_mtu', 'test_port', 'http_check', 'internet_check')
+    'DNS'                    = @('dns_lookup', 'dns_lookup_server', 'reverse_dns', 'dns_servers', 'flush_dns')
+    'Conexiones y seguridad' = @('listening_ports', 'active_connections', 'firewall_status', 'smb_shares')
+    'Archivos'               = @('list_files', 'read_file', 'search_files')
+}
+
+function NA-GroupOf([string]$Name) {
+    foreach ($g in $script:NA_Groups.Keys) { if ($script:NA_Groups[$g] -contains $Name) { return $g } }
+    return 'Otras'
+}
+
+function NA-BuiltinPresets {
+    return @(
+        [ordered]@{ name = 'Mi Wi-Fi: AP, BSSID y senal'; action = 'wifi_info'; args = [ordered]@{}; builtin = $true },
+        [ordered]@{ name = 'Hay internet?'; action = 'internet_check'; args = [ordered]@{}; builtin = $true },
+        [ordered]@{ name = 'Mis IPs publicas'; action = 'public_ip'; args = [ordered]@{}; builtin = $true },
+        [ordered]@{ name = 'Equipos vivos de mi red'; action = 'ping_sweep'; args = [ordered]@{}; builtin = $true },
+        [ordered]@{ name = 'Ping a 8.8.8.8'; action = 'ping_host'; args = [ordered]@{ host = '8.8.8.8' }; builtin = $true },
+        [ordered]@{ name = 'Resolver google.com'; action = 'dns_lookup'; args = [ordered]@{ name = 'google.com' }; builtin = $true }
+    )
+}
+
+# All presets: built-in first, then the user's (a user preset with the same name wins).
+function NA-AllPresets {
+    $user = @(@($script:NA_State.Presets) | Where-Object { $_ -and $_['name'] -and $_['action'] })
+    $names = @($user | ForEach-Object { [string]$_['name'] })
+    $l = @(NA-BuiltinPresets | Where-Object { $names -notcontains $_['name'] -and $script:NA_Actions.Contains($_['action']) })
+    return @($l) + @($user | Where-Object { $script:NA_Actions.Contains([string]$_['action']) })
+}
+
+function NA-PresetSave([string]$Name, [string]$Action, $ArgsIn) {
+    $n = ConvertTo-SafeText $Name 40
+    if (-not $n) { throw 'El preset necesita un nombre.' }
+    if (-not $script:NA_Actions.Contains($Action)) { throw "La accion '$Action' no existe." }
+    $h = [ordered]@{}
+    if ($ArgsIn) { foreach ($k in @($ArgsIn.Keys)) { if ($null -ne $ArgsIn[$k] -and "$($ArgsIn[$k])" -ne '') { $h[[string]$k] = [string]$ArgsIn[$k] } } }
+    $script:NA_State.Presets = @(@($script:NA_State.Presets) | Where-Object { $_ -and $_['name'] -ne $n }) + @([ordered]@{ name = $n; action = $Action; args = $h })
+    NA-SaveState
+    return $n
+}
+
+function NA-PresetDelete([string]$Name) {
+    $before = @($script:NA_State.Presets).Count
+    $script:NA_State.Presets = @(@($script:NA_State.Presets) | Where-Object { $_ -and $_['name'] -ne $Name })
+    if (@($script:NA_State.Presets).Count -eq $before) { throw "No hay un preset propio llamado '$Name'." }
+    NA-SaveState
+}
+
+# Asks the parameters of an action one by one (ENTER = default / skip, ! = cancel). Returns $null when cancelled.
+function NA-QuickArgs($a, $Defaults = $null) {
+    $props = $a['parameters']['properties']
+    $req = @($a['parameters']['required'])
+    $o = [ordered]@{}
+    if ($null -eq $props -or $props.Count -eq 0) { return $o }
+    Write-Host '  (ENTER = valor por defecto / omitir,  ! = cancelar)' -ForegroundColor DarkGray
+    foreach ($k in $props.Keys) {
+        $p = $props[$k]
+        $d = ''
+        if ($Defaults -and $Defaults.Contains($k)) { $d = [string]$Defaults[$k] } elseif ($p['default']) { $d = [string]$p['default'] }
+        $isReq = $req -contains $k
+        $en = ''; if ($p['enum']) { $en = ' (' + (@($p['enum']) -join '|') + ')' }
+        while ($true) {
+            $suf = ''; if ($d) { $suf = " [$d]" } elseif (-not $isReq) { $suf = ' [opcional]' }
+            Write-Host ("  {0}{1}{2}" -f $k, $en, $suf) -ForegroundColor Yellow
+            if ($p['description']) { Write-Host ("    " + [string]$p['description']) -ForegroundColor DarkGray }
+            $v = ([string](Read-Host '  >')).Trim()
+            if ($v -eq '!') { return $null }
+            if ($v -eq '') { $v = $d }
+            if ($v -eq '' -and $isReq) { Write-Host '    Obligatorio.' -ForegroundColor Red; continue }
+            break
+        }
+        if ($v -ne '') { $o[$k] = $v }
+    }
+    return $o
+}
+
+function NA-QuickRun([string]$Name, $ArgsIn) {
+    NA-CtrlC $true
+    try { [void](NA-Dispatch $Name $ArgsIn) }
+    catch {
+        if ($_.Exception.Message -like 'Cancelado*') { NA-KillAll; $script:NA_Abort = $false; NA-Info 'Interrumpido.' 'Yellow' }
+        else { NA-Info "Error: $($_.Exception.Message)" 'Red' }
+    }
+    finally { NA-CtrlC $false; $script:NA_Abort = $false }
+}
+
+function NA-QuickMenu {
+    $filter = ''
+    while ($true) {
+        Show-Header
+        Show-PageTitle 'NETAGENT - ACCIONES RAPIDAS (sin IA)'
+        $pre = @(NA-AllPresets)
+        $all = @($script:NA_Actions.Values)
+        if ($filter) { $f = $filter.ToLower(); $all = @($all | Where-Object { ([string]$_['name'] + ' ' + [string]$_['description']).ToLower().Contains($f) }) }
+        if ($pre.Count -gt 0 -and -not $filter) {
+            Write-Host '  PRESETS  (P1, P2... para ejecutar)' -ForegroundColor Cyan
+            for ($i = 0; $i -lt $pre.Count; $i++) {
+                $p = $pre[$i]; $ar = ''
+                if ($p['args'] -and $p['args'].Count) { $ar = '  ' + ((@($p['args'].Keys) | ForEach-Object { "$_=$($p['args'][$_])" }) -join ' ') }
+                $tag = ''; if (-not $p['builtin']) { $tag = ' *' }
+                Write-Host ("   P{0,-3}{1}{2}" -f ($i + 1), $p['name'], $tag) -ForegroundColor Green -NoNewline
+                Write-Host ("  -> {0}{1}" -f $p['action'], $ar) -ForegroundColor DarkGray
+            }
+            Write-Host '   (* = tuyo, D<n> lo borra)' -ForegroundColor DarkGray
+            Write-Host ''
+        }
+        $list = New-Object System.Collections.ArrayList
+        $groups = [ordered]@{}
+        foreach ($a in $all) { $g = NA-GroupOf $a['name']; if (-not $groups.Contains($g)) { $groups[$g] = New-Object System.Collections.ArrayList }; [void]$groups[$g].Add($a) }
+        foreach ($g in (@($script:NA_Groups.Keys) + 'Otras')) {
+            if (-not $groups.Contains($g)) { continue }
+            Write-Host ("  {0}" -f $g.ToUpper()) -ForegroundColor Cyan
+            foreach ($a in $groups[$g]) {
+                [void]$list.Add($a)
+                $d = [string]$a['description']; if ($d.Length -gt 62) { $d = $d.Substring(0, 62) + '...' }
+                $rk = ''; if ($a['risk'] -ne 'safe') { $rk = ' [!]' }
+                Write-Host ("   {0,3}  {1,-24}" -f $list.Count, $a['name']) -ForegroundColor Yellow -NoNewline
+                Write-Host ("{0}{1}" -f $d, $rk) -ForegroundColor DarkGray
+            }
+        }
+        if ($list.Count -eq 0) { Write-Host '  Nada coincide con el filtro.' -ForegroundColor Yellow }
+        Write-Host ''
+        Write-Host '  [n] ejecutar accion  [Pn] preset  [Dn] borrar preset  [texto] filtrar  [L] quitar filtro  [V] volver   ([!] = pide confirmacion)' -ForegroundColor DarkGray
+        $in = ([string](Read-Host '  >')).Trim()
+        if ($in -eq '') { continue }
+        if ($in -match '^(?i:v|0|salir|exit)$') { return }
+        if ($in -match '^(?i:l)$') { $filter = ''; continue }
+        $a = $null; $pv = $null; $fromPreset = $null
+        if ($in -match '^(?i:p)(\d+)$') {
+            $ix = [int]$Matches[1] - 1
+            if ($ix -ge 0 -and $ix -lt $pre.Count) { $fromPreset = $pre[$ix]; $a = $script:NA_Actions[[string]$fromPreset['action']]; $pv = $fromPreset['args'] }
+        } elseif ($in -match '^(?i:d)(\d+)$') {
+            $ix = [int]$Matches[1] - 1
+            if ($ix -ge 0 -and $ix -lt $pre.Count -and -not $pre[$ix]['builtin']) {
+                if (NA-Confirm "Borrar el preset '$($pre[$ix]['name'])'?") { try { NA-PresetDelete ([string]$pre[$ix]['name']) } catch { NA-Info $_.Exception.Message 'Red'; Start-Sleep -Seconds 1 } }
+            } else { NA-Info 'Solo se pueden borrar tus presets (marcados con *).' 'Yellow'; Start-Sleep -Seconds 1 }
+            continue
+        } elseif ($in -match '^\d+$') {
+            $ix = [int]$in - 1
+            if ($ix -ge 0 -and $ix -lt $list.Count) { $a = $list[$ix] }
+        } else { $filter = $in; continue }
+        if (-not $a) { NA-Info 'Opcion no valida.' 'Yellow'; Start-Sleep -Seconds 1; continue }
+        Write-Host ''
+        Write-Host ("  {0}" -f $a['name']) -ForegroundColor Cyan
+        Write-Host ("  {0}" -f $a['description']) -ForegroundColor DarkGray
+        $ask = $true
+        if ($fromPreset) {
+            if ($pv -and $pv.Count) { Write-Host ('  Valores del preset: ' + ((@($pv.Keys) | ForEach-Object { "$_=$($pv[$_])" }) -join '  ')) -ForegroundColor Gray }
+            $r = ([string](Read-Host '  ENTER = ejecutar, E = cambiar valores, ! = cancelar')).Trim()
+            if ($r -eq '!') { continue }
+            $ask = ($r -match '^(?i:e)$')
+        }
+        if ($ask) { $av = NA-QuickArgs $a $pv; if ($null -eq $av) { continue } } else { $av = $pv }
+        NA-QuickRun $a['name'] $av
+        if ($ask -and $av -and $av.Count -gt 0) {
+            if (NA-Confirm 'Guardar estos valores como preset?') {
+                $dn = ([string](Read-Host ("  Nombre del preset [" + $(if ($fromPreset) { $fromPreset['name'] } else { $a['name'] }) + ']'))).Trim()
+                if (-not $dn) { $dn = $(if ($fromPreset) { [string]$fromPreset['name'] } else { [string]$a['name'] }) }
+                try { [void](NA-PresetSave $dn $a['name'] $av); NA-Info "Preset '$dn' guardado." 'Green' } catch { NA-Info $_.Exception.Message 'Red' }
+            }
+        }
+        [void](Read-Host '  ENTER para continuar')
+    }
+}
+
+# Catalog for the web interface (actions with their parameters + presets).
+function NA-WebCatalog {
+    if ($null -eq $script:NA_State) { NA-LoadState }
+    if ($null -eq $script:NA_Actions) { NA-LoadActions }
+    $acts = @(foreach ($a in @($script:NA_Actions.Values)) {
+        $props = $a['parameters']['properties']; $req = @($a['parameters']['required'])
+        [ordered]@{
+            name = [string]$a['name']; group = (NA-GroupOf $a['name']); risk = [string]$a['risk']; description = [string]$a['description']
+            props = @(foreach ($k in @($props.Keys)) { $p = $props[$k]; [ordered]@{ name = [string]$k; type = [string]$p['type']; description = [string]$p['description']; enum = @(@($p['enum']) | Where-Object { $_ } | ForEach-Object { [string]$_ }); required = ($req -contains $k) } })
+        }
+    })
+    $pres = @(foreach ($p in @(NA-AllPresets)) { [ordered]@{ name = [string]$p['name']; action = [string]$p['action']; args = $p['args']; builtin = [bool]$p['builtin'] } })
+    return [ordered]@{ actions = $acts; presets = $pres }
+}
+
 function Invoke-NetAgent {
     [CmdletBinding()]
-    param([string]$Once, [string]$Url, [string]$Model, [switch]$SelfTest)
+    param([string]$Once, [string]$Url, [string]$Model, [switch]$SelfTest, [switch]$NoAI)
     NA-LoadState
     NA-LoadActions
     if ($SelfTest) { return (NA-SelfTest) }
+    if ($NoAI) { try { NA-QuickMenu } finally { NA-KillAll }; return }
     if ($Url) { if ($Url.StartsWith('http')) { $script:NA_State.Config.Url = $Url } else { $script:NA_State.Config.Url = 'http://' + $Url } }
     if ($Model) { $script:NA_State.Config.Model = $Model }
     $script:NA_Abort = $false
