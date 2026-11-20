@@ -1,6 +1,6 @@
-# ITToolBox v4.31.0 - Documentacion de producto y manual de usuario
+# ITToolBox v4.31.1 - Documentacion de producto y manual de usuario
 
-> Version documentada: **4.31.0** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
+> Version documentada: **4.31.1** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
 
 ---
 
@@ -342,6 +342,7 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 
 | Version | Cambios principales |
 |---|---|
+| **4.31.1** | Web Instalar / Desinstalar: las acciones de la seleccion (Instalar / Desinstalar, En otros PCs, Anadir a pack, Limpiar) tambien arriba, junto a 'desde un script' y 'Comprobar'. |
 | **4.31.0** | Ocultar ventana PS corregido (ventana real + verificacion + latido con URL absoluta). NetAgent: boton Start y proveedor arriba, acciones con titulos legibles, ordenadas y buscables; opciones avanzadas para crear / editar / duplicar / borrar acciones (exportables; la IA las usa por su descripcion o por lo que ejecutan). |
 | **4.30.0** | NetAgent sin IA: menu de acciones rapidas numerado (`/rapido`, `Invoke-NetAgent -NoAI`) con parametros guiados y presets propios exportables; pagina web con lista, presets y formulario. Modo IA: `netagent_list` / `netagent_run` / `call_function` (todo el script, con aprobacion). |
 | **4.29.0** | Web: interruptor 'Ocultar la ventana de PowerShell' (panel izquierdo, abajo) con latido de la pagina (Web Worker); la ventana vuelve sola si se cierra la web. Remote Box: PCs sin respuesta en rojo 'Sin conexion' (ping / 5985 / 445 / 135), credencial por defecto por PC (`Cred` en known.json; 'Ejecutar con' usa por defecto la del PC), seccion Remote en exportar/importar (PCs + logins sin contrasenas + intervalo; `Merge-FleetImport`). Tareas programadas con opcion SYSTEM (sin sesion). |

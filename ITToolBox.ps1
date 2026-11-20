@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.31.0
+    ITToolBox v4.31.1
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -62,6 +62,9 @@
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
 
+    CHANGELOG v4.31.1:
+      NEW   Web Install / Uninstall: the selection actions (Install / Uninstall selected, On other PCs,
+            Add to pack, Clear) also appear at the top, next to "from a script" and "Check installed".
     CHANGELOG v4.31.0:
       FIX   "Hide the PowerShell window" did nothing: the page heartbeat (Web Worker) used a relative
             URL that fails inside a blob worker, and ShowWindow was never verified. Now the window is
@@ -695,7 +698,7 @@ try {
 try { $Host.UI.RawUI.BackgroundColor = "Black" } catch {}
 Clear-Host
 
-$SCRIPT_VERSION    = "4.31.0"
+$SCRIPT_VERSION    = "4.31.1"
 $script:CliArgs    = @($args)                # command line (-UI -Port N -Lan -NoBrowser -UISelfTest), read by Module 16
 $ScriptPath        = $PSCommandPath          # Path to this script (for self-modification)
 $script:AppsConfig = @()                     # App database (in memory)
@@ -24974,6 +24977,13 @@ function installList() {
       groups[g].map(function (a) { return appTile(a, !!sel[low(a.ID)]); }).join('') + '</div></div>';
   }).join('');
 }
+function topBulk() {
+  var k = MK(), n = selKeys(k).length;
+  if (!n) { return ''; }
+  var acts = k === 'uninst' ? btn(t('Uninstall selected'), 'uninstSel', { kind: 'danger', ic: 'trash' }) + btn(t('On other PCs'), 'remoteSel', { ic: 'globe', data: 'data-v="Uninstall"' })
+    : btn(t('Install selected'), 'instSel', { kind: 'pri', ic: 'download' }) + btn(t('On other PCs'), 'remoteSel', { ic: 'globe', data: 'data-v="Install"' }) + btn(t('Add to pack'), 'addToPack', { ic: 'layers' });
+  return '<b class="small">' + n + ' ' + esc(t('selected')) + '</b>' + acts + btn(t('Clear'), 'clearSel', { kind: 'ghost', data: 'data-k="' + k + '"' });
+}
 function installBulk() {
   var k = MK(), n = selKeys(k).length;
   if (!n) { return ''; }
@@ -25009,7 +25019,7 @@ PAGES.install = {
   render: function () {
     var tab = S.f.tab;
     var tabs = tabBar('tab', [['apps', 'Apps', apps().length], ['packs', 'Packs', packs().length], ['cats', 'Categories', cats().length]]);
-    var head = hdr(t('Install applications'), 'winget' + ' \u00b7 ' + apps().length + ' ' + esc(t('apps')), btn(t('Check installed'), 'checkInst', { ic: 'check' }) + btn(t('Inventory report'), 'invGo', { ic: 'layers' }) + btn(t('Install from a script'), 'srcRun', { ic: 'code', data: 'data-m="Install"' }));
+    var head = hdr(t('Install applications'), 'winget' + ' \u00b7 ' + apps().length + ' ' + esc(t('apps')), btn(t('Check installed'), 'checkInst', { ic: 'check' }) + btn(t('Inventory report'), 'invGo', { ic: 'layers' }) + btn(t('Install from a script'), 'srcRun', { ic: 'code', data: 'data-m="Install"' }) + '<span id="itop" style="display:contents">' + topBulk() + '</span>');
     if (tab === 'packs') { return head + tabs + packCards(false); }
     if (tab === 'cats') {
       return head + tabs + (cats().length ? '<div class="grid g3">' + cats().map(function (c) {
@@ -25024,16 +25034,16 @@ PAGES.uninstall = {
   render: function () {
     var tab = S.f.utab;
     var tabs = tabBar('utab', [['apps', 'Apps', apps().length], ['packs', 'Packs', packs().length]]);
-    var head = hdr(t('Uninstall applications'), 'winget', btn(t('Check installed'), 'checkInst', { ic: 'check', kind: S.installed ? '' : 'pri' }) + btn(t('Uninstall with a script'), 'srcRun', { ic: 'code', data: 'data-m="Uninstall"' }));
+    var head = hdr(t('Uninstall applications'), 'winget', btn(t('Check installed'), 'checkInst', { ic: 'check', kind: S.installed ? '' : 'pri' }) + btn(t('Uninstall with a script'), 'srcRun', { ic: 'code', data: 'data-m="Uninstall"' }) + '<span id="itop" style="display:contents">' + topBulk() + '</span>');
     if (tab === 'packs') { return head + tabs + packCards(true); }
     var note = S.installed ? '' : '<div class="note mb">' + esc(t('Press "Check installed" to list only the apps installed on this PC.')) + '</div>';
     return head + tabs + note + filtersBar() + '<div id="ilist">' + installList() + '</div><div id="ibulk">' + installBulk() + '</div>';
   },
   mount: mountFilters
 };
-function refreshInstallBits() { rerenderPart('ilist', installList()); rerenderPart('ibulk', installBulk()); }
+function refreshInstallBits() { rerenderPart('ilist', installList()); rerenderPart('ibulk', installBulk()); rerenderPart('itop', topBulk()); }
 A.tab = function (el) { S.f[el.getAttribute('data-k')] = el.getAttribute('data-v'); render(); };
-A.selApp = function (el) { var s = S.sel[MK()], id = low(el.getAttribute('data-id')); s[id] = !s[id]; el.classList.toggle('sel', !!s[id]); rerenderPart('ibulk', installBulk()); };
+A.selApp = function (el) { var s = S.sel[MK()], id = low(el.getAttribute('data-id')); s[id] = !s[id]; el.classList.toggle('sel', !!s[id]); rerenderPart('ibulk', installBulk()); rerenderPart('itop', topBulk()); };
 A.selGroup = function (el) { var s = S.sel[MK()], g = el.getAttribute('data-c'); var l = filteredApps().filter(function (a) { return a.Category === g; }); var all = l.every(function (a) { return s[low(a.ID)]; }); l.forEach(function (a) { s[low(a.ID)] = !all; }); refreshInstallBits(); };
 A.selVisible = function () { var s = S.sel[MK()], l = filteredApps(); var all = l.length && l.every(function (a) { return s[low(a.ID)]; }); l.forEach(function (a) { s[low(a.ID)] = !all; }); refreshInstallBits(); };
 A.clearSel = function (el) { S.sel[el.getAttribute('data-k')] = {}; render(true); };

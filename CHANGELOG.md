@@ -3,6 +3,9 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.31.1:
+  NEW   Web Install / Uninstall: the selection actions (Install / Uninstall selected, On other PCs,
+        Add to pack, Clear) also appear at the top, next to "from a script" and "Check installed".
 CHANGELOG v4.31.0:
   FIX   "Hide the PowerShell window" did nothing: the page heartbeat (Web Worker) used a relative
         URL that fails inside a blob worker, and ShowWindow was never verified. Now the window is
