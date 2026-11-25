@@ -165,9 +165,9 @@ Check 'fleet: agent beacon answers discovery (UDP round trip, group filter, save
 Check 'fleet: agent needs Administrator / ps1 file' { if ($isWin) { $true } else { $r = $false; try { [void](Enable-ItbAgent) } catch { $r = ("$($_.Exception.Message)" -match 'Administrator') }; $r } }
 Check 'fleet: Web UI operations and AI actions exist' {
     UI-BuildOps
-    $ops = @('fleet.list', 'fleet.discover', 'fleet.add', 'fleet.forget', 'fleet.test', 'agent.enable', 'agent.disable', 'remote.deploy', 'role.set', 'fleet.wol', 'fleet.wake', 'fleet.power', 'fleet.send', 'fleet.get', 'fleet.inventory', 'fleet.agents', 'fleet.interval', 'cred.save', 'cred.delete', 'rfs.list', 'rfs.read', 'rfs.act', 'rfs.get', 'local.list') | Where-Object { -not $script:UI_Ops.ContainsKey($_) }
+    $ops = @('fleet.list', 'fleet.discover', 'fleet.add', 'fleet.forget', 'fleet.test', 'agent.enable', 'agent.disable', 'remote.deploy', 'role.set', 'fleet.wol', 'fleet.wake', 'fleet.power', 'fleet.send', 'fleet.update', 'fleet.get', 'fleet.inventory', 'fleet.agents', 'fleet.interval', 'cred.save', 'cred.delete', 'rfs.list', 'rfs.read', 'rfs.act', 'rfs.get', 'local.list') | Where-Object { -not $script:UI_Ops.ContainsKey($_) }
     AI-BuildActions
-    $ai = @('discover_pcs', 'agent_mode', 'deploy_apps', 'remote_power', 'orchestrator_mode', 'pcs_to_wol', 'send_files', 'list_credentials', 'remote_files', 'remote_inventory', 'remote_check_interval') | Where-Object { -not $script:AI_Actions.Contains($_) }
+    $ai = @('discover_pcs', 'agent_mode', 'deploy_apps', 'remote_power', 'orchestrator_mode', 'pcs_to_wol', 'send_files', 'list_credentials', 'remote_files', 'remote_inventory', 'remote_update', 'remote_check_interval') | Where-Object { -not $script:AI_Actions.Contains($_) }
     @($ops).Count -eq 0 -and @($ai).Count -eq 0 -and ($text -match "id: 'remote'") -and ($text -match 'PAGES\.remote') -and $text.Contains('Show-FleetMenu')
 }
 
@@ -481,7 +481,7 @@ Check 'remote box: per-PC default credential, export without passwords, import m
 }
 
 Check 'scheduled tasks: SYSTEM option wired (console, web, AI) and Remote section in export order' {
-    $text.Contains('if ($RunAs -eq ''System'') { $pr = New-ScheduledTaskPrincipal -UserId ''SYSTEM''') -and $text.Contains('-RunAs $ra;') -and $text.Contains('runas: v.runas') -and $text.Contains('-RunAs $ctx.RunAs') -and ($script:DataSectionOrder -contains 'Remote')
+    $text.Contains('if ($RunAs -eq ''System'') { $pr = New-ScheduledTaskPrincipal -UserId ''SYSTEM''') -and $text.Contains('-RunAs $ra -Pcs $wp;') -and $text.Contains('runas: v.runas') -and $text.Contains('-RunAs $ctx.RunAs') -and ($script:DataSectionOrder -contains 'Remote')
 }
 
 Check 'agent start screen: [S] stops the service without restarting it, [T] starts it' {
@@ -519,6 +519,76 @@ Check 'remote box: send files (destination check, WinRM session mocked)' {
         $none = @(Send-FleetFiles -Computers @('PCA') -Paths @($tmp) -Dest 'relative')
         $okD -and $rows.Count -eq 2 -and $rows[0].Code -eq 0 -and $null -eq $rows[1].Code -and $rows[1].Detail -match 'denied' -and ($script:calls -contains 'S:PCA') -and ($script:calls -contains ('W:C:\Temp\ITB\' + (Split-Path $tmp -Leaf))) -and $none.Count -eq 0
     } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+}
+
+Check 'remote update: clean copy has no user data and equals the delivered script' {
+    $orig = [IO.File]::ReadAllText($path, [Text.Encoding]::UTF8)
+    $setSec = { param($t, $n, $b) $m1 = [regex]::Match($t, "(?m)^# <<${n}_START>>"); $m2 = [regex]::Match($t, "(?m)^# <<${n}_END>>"); $i1 = $m1.Index + $m1.Length; $lead = [regex]::Match($t.Substring($i1, $m2.Index - $i1), '^(\r?\n)+').Value; $t.Substring(0, $i1) + $lead + $b + "`n" + $t.Substring($m2.Index) }
+    $dirty = & $setSec $orig 'APPSCONFIG' "`$AppsConfig = @(`n@{ Name = 'SECRETAPP'; ID = 'x'; Type = 'Winget'; Category = 'c' }`n)"
+    $dirty = & $setSec $dirty 'NETAGENT' "`$script:NA_StateJson = @'`n{`"k`":`"SECRETKEY`"}`n'@"
+    $dirty = & $setSec $dirty 'AI' "`$script:AI_StateJson = @'`n{`"k`":`"SECRETAI`"}`n'@"
+    $tmpS = Join-Path ([IO.Path]::GetTempPath()) ('itb_dirty_' + [Guid]::NewGuid().ToString('N') + '.ps1'); [IO.File]::WriteAllText($tmpS, $dirty)
+    $keep = $ScriptPath; $ScriptPath = $tmpS
+    try { $c = Get-ItbCleanScriptText; $pk = New-ItbUpdatePackage } finally { $ScriptPath = $keep; Remove-Item -LiteralPath $tmpS -Force -ErrorAction SilentlyContinue }
+    $okPk = (Test-Path -LiteralPath $pk.Path) -and $pk.Sha -match '^[0-9A-F]{64}$' -and $pk.Version -eq $SCRIPT_VERSION
+    Remove-Item -LiteralPath $pk.Path -Force -ErrorAction SilentlyContinue
+    $dirty.Contains('SECRETAPP') -and -not $c.Contains('SECRETAPP') -and -not $c.Contains('SECRETKEY') -and -not $c.Contains('SECRETAI') -and ($c -replace "`r`n", "`n") -eq ($orig -replace "`r`n", "`n") -and $okPk
+}
+
+Check 'remote update: orchestrator side (same version skipped, newer refused, WinRM mocked) + agent side guards' {
+    $script:calls = @(); $script:upArgs = $null
+    $olds = "$SCRIPT_VERSION"; $oldV = '0.0.1'; $newV = '99.0.0'
+    function Get-FleetPcs { @([pscustomobject]@{ Name = 'OLD'; Target = 'OLD'; Version = $oldV }, [pscustomobject]@{ Name = 'SAME'; Target = 'SAME'; Version = $olds }, [pscustomobject]@{ Name = 'NEW'; Target = 'NEW'; Version = $newV }, [pscustomobject]@{ Name = 'BAD'; Target = 'BAD'; Version = $oldV }) }
+    function Initialize-FleetClient { param($Targets) }
+    function Test-FleetAgents { param($Names, $Seconds) @() }
+    function New-PSSession { param($ComputerName, $ErrorAction, $Credential) if ($ComputerName -eq 'BAD') { throw 'Access is denied' }; $script:calls += "S:$ComputerName"; return 'sess' }
+    function Remove-PSSession { param($Session, $ErrorAction) }
+    function Invoke-Command { param($Session, $ScriptBlock, $ArgumentList, $ErrorAction)
+        if ($ScriptBlock -eq $script:RemoteAgentDirSb) { return 'C:\ProgramData\ITToolBox\Agent' }
+        if ($ScriptBlock -eq $script:RemoteChunkWriteSb) { $script:calls += "W:$($ArgumentList[0])"; return }
+        if ($ScriptBlock -eq $script:RemoteAgentUpdateSb) { $script:upArgs = @($ArgumentList); return [pscustomobject]@{ Code = 0; Detail = 'updated' } }
+    }
+    $rows = @(Update-FleetAgents -Computers @('OLD', 'SAME', 'NEW', 'BAD'))
+    $forced = @(Update-FleetAgents -Computers @('NEW') -Force)
+    $rO = $rows | Where-Object Computer -eq 'OLD'; $rS = $rows | Where-Object Computer -eq 'SAME'; $rN = $rows | Where-Object Computer -eq 'NEW'; $rB = $rows | Where-Object Computer -eq 'BAD'
+    $okOrch = $rO.Code -eq 0 -and $rS.Detail -match 'skipped' -and $rN.Code -eq 1 -and $rN.Detail -match 'NEWER' -and $rB.Code -eq 1 -and $rB.Detail -match 'denied' -and ($script:calls -contains 'W:C:\ProgramData\ITToolBox\Agent\update\ITToolBox.ps1') -and $script:upArgs[1] -match '^[0-9A-F]{64}$' -and $script:upArgs[2] -eq $SCRIPT_VERSION -and $forced[0].Code -eq 0
+    # agent side: refuses before touching anything
+    $d = Join-Path ([IO.Path]::GetTempPath()) ('itb_ag_' + [Guid]::NewGuid().ToString('N')); [void](New-Item -ItemType Directory -Path (Join-Path $d 'update') -Force)
+    try {
+        $r1 = & $script:RemoteAgentUpdateSb $d ('0' * 64) '9.9.9' 't' '\'
+        [IO.File]::WriteAllText((Join-Path $d 'ITToolBox.ps1'), '# old')
+        $r2 = & $script:RemoteAgentUpdateSb $d ('0' * 64) '9.9.9' 't' '\'
+        [IO.File]::WriteAllText((Join-Path $d 'update\ITToolBox.ps1'), 'x')
+        $r3 = & $script:RemoteAgentUpdateSb $d ('0' * 64) '9.9.9' 't' '\'
+        $same = [IO.File]::ReadAllText((Join-Path $d 'ITToolBox.ps1')) -eq '# old'
+    } finally { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }
+    $okAgent = $r1.Code -eq 1 -and $r1.Detail -match 'not installed' -and $r2.Detail -match 'did not arrive' -and $r3.Detail -match 'Checksum' -and $same
+    $okWire = $text.Contains("UI-Op 'fleet.update'") -and $text.Contains("AI-Def 'remote_update'") -and $text.Contains("A.fleetUpdate = function") -and $text.Contains("'U' {")
+    $okOrch -and $okAgent -and $okWire -and (Test-FleetOutdated '0.0.1') -and -not (Test-FleetOutdated "$SCRIPT_VERSION") -and -not (Test-FleetOutdated 'zz')
+}
+
+Check 'remote box: manual credential (typed in the web action) resolves without saved credentials' {
+    $u = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('PC1\admin')); $pw = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('p@ss:word'))
+    $c = Resolve-FleetAuthFor -Computer 'PC1' -Auth "manual:${u}:${pw}"
+    $bad = $false; try { [void](Resolve-FleetAuthFor -Computer 'PC1' -Auth 'manual::') } catch { $bad = $true }
+    $c.UserName -eq 'PC1\admin' -and $c.GetNetworkCredential().Password -eq 'p@ss:word' -and $bad -and $text.Contains('function authOf(v)') -and $text.Contains('value="manual"') -and -not $text.Contains('auth: v.auth')
+}
+
+Check 'scheduled Wake on LAN task: only for an Orchestrator, MACs stored, headless run sends packets' {
+    $script:orch = $false; $script:sent = @()
+    function Test-ItbOrchestrator { $script:orch }
+    function Get-FleetPcs { @([pscustomobject]@{ Name = 'PC1'; Mac = 'AA-BB-CC-DD-EE-01'; Bcast = '192.168.1.255' }, [pscustomobject]@{ Name = 'PC2'; Mac = ''; Bcast = '' }) }
+    function Get-WolDevice { param($n) if ($n -eq 'PC2') { [pscustomobject]@{ MAC = '11:22:33:44:55:66'; Broadcast = '' } } }
+    function Send-WolPacket { param($Mac, $Broadcast) $script:sent += "$Mac|$Broadcast"; [pscustomobject]@{ Sent = 1 } }
+    function Start-Transcript { param($LiteralPath, [switch]$Force) }
+    function Stop-Transcript { }
+    $off = $false; try { [void](Get-ItbWakeList) } catch { $off = $_.Exception.Message -match 'Orchestrator' }
+    $script:orch = $true
+    $l = Get-ItbWakeList
+    $one = Get-ItbWakeList -Pcs @('PC1')
+    $miss = $false; try { [void](Get-ItbWakeList -Pcs @('NOPE')) } catch { $miss = $_.Exception.Message -match 'MAC unknown' }
+    $rc = Invoke-ItbRunTask -Kind 'Wake' -WakeList $l
+    $off -and $l -match 'PC1=AA:BB:CC:DD:EE:01@192.168.1.255' -and $l -match 'PC2=' -and $one -notmatch 'PC2' -and $miss -and $rc -eq 0 -and $script:sent.Count -eq 2 -and $text.Contains("'-wakelist'") -and $script:ItbTaskKinds.Contains('Wake')
 }
 
 Check 'web UI: client JavaScript has no syntax errors (node --check)' {

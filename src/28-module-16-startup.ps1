@@ -20,7 +20,9 @@ if ($rtIdx -ge 0) {
     Initialize-Data
     try { AI-LoadState } catch { }
     $rtKind = if ($rtIdx + 1 -lt $rtArgs.Count) { $rtArgs[$rtIdx + 1] } else { '' }
-    exit (Invoke-ItbRunTask -Kind $rtKind)
+    $wlIdx = [array]::IndexOf(@($rtArgs | ForEach-Object { $_.ToLowerInvariant() }), '-wakelist')
+    $rtWake = if ($wlIdx -ge 0 -and $wlIdx + 1 -lt $rtArgs.Count) { $rtArgs[$wlIdx + 1] } else { '' }
+    exit (Invoke-ItbRunTask -Kind $rtKind -WakeList $rtWake)
 }
 
 # -- Agent mode (Module 9c): -Agent (hidden responder, started by the SYSTEM task) |

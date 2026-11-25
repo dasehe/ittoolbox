@@ -851,6 +851,8 @@ function Get-FleetGuideLines {
         '   Then pick PCs and: install apps, packs and scripts, uninstall, update everything, or control their power:',
         '   Wake on LAN (turn on saved PCs), shut down, restart, scheduled restart / shutdown (30m, 2h, 22:30) and cancel.',
         '   Add PCs to Wake on LAN: the MAC and broadcast are detected automatically (discovery, WinRM or ARP cache).',
+        '   Update the agents: [U] pushes THIS version (a clean copy: no catalog, keys or settings) over WinRM; the agent verifies it',
+        '   (SHA-256 + syntax), keeps a .bak and rolls back by itself if it does not come back. PCs marked "outdated" need it.',
         '   ROLE: a PC is either Orchestrator or Agent, never both. Enable the one you need in Remote Box; turn it off to switch.',
         '',
         '3) ACCOUNTS',
@@ -898,6 +900,7 @@ function Show-FleetPcTable {
         $on = $OnlineNames -contains $p.Name
         $off = ($Probed -and -not $on -and ($UpNames -notcontains $p.Name))
         $cr = ''; if ($p.Cred) { $cr = "  [login: $($p.Cred)]" }
+        if ($p.Version -and (Test-FleetOutdated "$($p.Version)")) { $cr += '  [outdated: [U] updates it]' }
         $tail = ''; $col = 'Gray'
         if ($on) { $tail = '  <- answers now'; $col = 'Green' }
         elseif ($off) { $tail = '  <- OFFLINE (no connection)'; $col = 'Red' }
@@ -1201,6 +1204,147 @@ function Receive-FleetFiles {
     return @($rows)
 }
 
+# ---- Remote update of the agent (v4.32.0) ------------------------------------------------------
+# The orchestrator pushes a CLEAN copy of this script (every data section reset: no catalog, scripts, keys or
+# settings leave this PC) to the agents. On the target: SHA-256 + syntax check, .bak, swap, restart the SYSTEM
+# task; if the task does not stay Running the previous copy is restored.
+function Test-FleetOutdated {
+    param([string]$Version)
+    try { return ([version]"$Version" -lt [version]$SCRIPT_VERSION) } catch { return $false }
+}
+# Returns the script text with every data section back to its default (same markers, parser-checked).
+function Get-ItbCleanScriptText {
+    if ([string]::IsNullOrEmpty($ScriptPath) -or -not (Test-Path -LiteralPath $ScriptPath)) { throw 'The script must run from a .ps1 file.' }
+    $c = [IO.File]::ReadAllText($ScriptPath, [Text.Encoding]::UTF8)
+    $nl = if ($c.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $url = "$BUILTIN_CATALOG_URL"
+    $sync = @("`$SyncConfig = @{", "    DefaultUrl = '$url'", "    LastUrl    = ''", "    LastSync   = ''", "    LastHash   = ''", "    RecentUrls = @()", "    PinnedCerts = @()",
+        "    StartupEnabled    = `$false", "    StartupMode       = 'Ask'", "    StartupApps       = `$true", "    StartupScripts    = `$false", "    StartupWol        = `$false",
+        "    StartupSourceMode = 'Shared'", "    StartupSource     = ''", "    StartupAppsUrl    = ''", "    StartupScriptsUrl = ''", "    StartupWolUrl     = ''",
+        "    StartupServeEnabled = `$false", "    StartupServeDir     = ''", "    StartupLocalHosts   = ''", "}") -join "`n"
+    $def = [ordered]@{
+        APPSCONFIG = "`$AppsConfig = @(`n)"; CATEGORIES = "`$CategoriesConfig = @(`n)"; LISTS = "`$PredefinedLists = @(`n)"; SYNCCONFIG = $sync
+        SCRIPTS = "`$ScriptsConfig = @(`n)"; WOL = "`$WolConfig = @{`n    Devices = @(`n    )`n    Packs = @(`n    )`n}"
+        AI = "`$script:AI_StateJson = @'`n{}`n'@"; NETAGENT = "`$script:NA_StateJson = @'`n{}`n'@"
+    }
+    foreach ($k in $def.Keys) {
+        $mS = @([regex]::Matches($c, '(?m)^# <<' + $k + '_START>>')); $mE = @([regex]::Matches($c, '(?m)^# <<' + $k + '_END>>'))
+        if ($mS.Count -ne 1 -or $mE.Count -ne 1) { throw "Section $k not found exactly once." }
+        $i1 = $mS[0].Index + $mS[0].Length; $i2 = $mE[0].Index
+        if ($i2 -le $i1) { throw "Section $k markers are out of order." }
+        $lead = [regex]::Match($c.Substring($i1, $i2 - $i1), '^(\r?\n)+').Value; if (-not $lead) { $lead = $nl }
+        $c = $c.Substring(0, $i1) + $lead + ([regex]::Replace($def[$k], '\r?\n', $nl)) + $nl + $c.Substring($i2)
+    }
+    $tk = $null; $er = $null; [void][Management.Automation.Language.Parser]::ParseInput($c, [ref]$tk, [ref]$er)
+    if ($er -and @($er).Count -gt 0) { throw "The clean copy does not parse: $($er[0].Message)" }
+    return $c
+}
+# Writes the clean copy to a temp file (UTF-8 with BOM, like the script itself). Returns { Path; Sha; Size; Version }.
+function New-ItbUpdatePackage {
+    $txt = Get-ItbCleanScriptText
+    $f = Join-Path ([IO.Path]::GetTempPath()) ('itb_update_' + [Guid]::NewGuid().ToString('N') + '.ps1')
+    [IO.File]::WriteAllText($f, $txt, (New-Object Text.UTF8Encoding($true)))
+    $sha = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($f))).Replace('-', '')
+    return [pscustomobject]@{ Path = $f; Sha = $sha; Size = (Get-Item -LiteralPath $f).Length; Version = "$SCRIPT_VERSION" }
+}
+$script:RemoteAgentDirSb = { Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'ITToolBox\Agent' }
+# Runs ON the agent PC (Windows PowerShell 5.1, as the connecting admin).
+$script:RemoteAgentUpdateSb = {
+    param([string]$Dir, [string]$Sha, [string]$Ver, [string]$TaskName, [string]$TaskPath)
+    $r = [ordered]@{ Computer = $env:COMPUTERNAME; Name = 'agent update'; ID = 'update'; Code = 1; Detail = '' }
+    $new = Join-Path $Dir 'update\ITToolBox.ps1'; $cur = Join-Path $Dir 'ITToolBox.ps1'; $bak = Join-Path $Dir 'ITToolBox.ps1.bak'
+    $swapped = $false; $stopped = $false
+    try {
+        if (-not (Test-Path -LiteralPath $cur)) { throw 'The agent is not installed here (no agent script copy).' }
+        if (-not (Test-Path -LiteralPath $new)) { throw 'The update file did not arrive.' }
+        $h = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($new))).Replace('-', '')
+        if ($h -ne $Sha) { throw 'Checksum mismatch: the file was damaged in transit (nothing changed).' }
+        $tk = $null; $er = $null; [void][Management.Automation.Language.Parser]::ParseFile($new, [ref]$tk, [ref]$er)
+        if ($er -and @($er).Count -gt 0) { throw "The new script does not parse on this PC: $($er[0].Message) (nothing changed)." }
+        Copy-Item -LiteralPath $cur -Destination $bak -Force
+        $stopped = $true
+        Stop-ScheduledTask -TaskName $TaskName -TaskPath $TaskPath -ErrorAction SilentlyContinue
+        foreach ($p in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match '-Agent\b' -and $_.CommandLine -like "*$cur*" })) { & taskkill.exe /PID $p.ProcessId /T /F 2>&1 | Out-Null }
+        Move-Item -LiteralPath $new -Destination $cur -Force; $swapped = $true
+        try {
+            $aj = Join-Path $Dir 'agent.json'
+            if (Test-Path -LiteralPath $aj) { $j = Get-Content -LiteralPath $aj -Raw | ConvertFrom-Json; $j | Add-Member -NotePropertyName Version -NotePropertyValue $Ver -Force; [IO.File]::WriteAllText($aj, ($j | ConvertTo-Json), (New-Object Text.UTF8Encoding($false))) }
+        } catch { }
+        Start-ScheduledTask -TaskName $TaskName -TaskPath $TaskPath -ErrorAction Stop
+        $okRun = 0
+        for ($i = 0; $i -lt 10; $i++) { Start-Sleep -Seconds 1; if ((Get-ScheduledTask -TaskName $TaskName -TaskPath $TaskPath -ErrorAction SilentlyContinue).State -eq 'Running') { $okRun++ } else { $okRun = 0 }; if ($okRun -ge 4) { break } }
+        if ($okRun -lt 4) { throw 'The agent task did not stay running with the new version.' }
+        Remove-Item -LiteralPath (Join-Path $Dir 'update') -Recurse -Force -ErrorAction SilentlyContinue
+        $r.Code = 0; $r.Detail = "updated to v$Ver (backup: ITToolBox.ps1.bak)"
+    } catch {
+        $m = "$($_.Exception.Message)".Split("`n")[0]
+        if ($swapped -and (Test-Path -LiteralPath $bak)) {
+            try { Stop-ScheduledTask -TaskName $TaskName -TaskPath $TaskPath -ErrorAction SilentlyContinue; Copy-Item -LiteralPath $bak -Destination $cur -Force; Start-ScheduledTask -TaskName $TaskName -TaskPath $TaskPath -ErrorAction Stop; $m += ' - previous version restored' }
+            catch { $m += ' - ROLLBACK FAILED, restore ITToolBox.ps1.bak by hand' }
+        } elseif ($stopped) { try { Start-ScheduledTask -TaskName $TaskName -TaskPath $TaskPath -ErrorAction SilentlyContinue } catch { } }
+        $r.Detail = $m
+    }
+    [pscustomobject]$r
+}
+# Pushes this version of ITToolBox to the agent copy on remote PCs. Same version = skipped (unless -Force);
+# an agent with a NEWER version needs -Force. Returns rows { Computer; Name; ID; Code; Detail } (Code 0 = OK).
+function Update-FleetAgents {
+    param([string[]]$Computers, [switch]$Force, [pscredential]$Credential, [switch]$AskCredential, [string]$Auth = '')
+    if ($Auth) { return (Invoke-FleetAuthSplit -Cmd 'Update-FleetAgents' -Params $PSBoundParameters -Auth $Auth) }
+    $pcs = @($Computers | Where-Object { $_ })
+    if ($pcs.Count -eq 0) { Show-Message "No computers selected." "Warning"; return @() }
+    if ($AskCredential -and -not $Credential) { $Credential = Read-FleetCredential }
+    $known = @{}; foreach ($k in @(Get-FleetPcs)) { $known["$($k.Name)".ToLowerInvariant()] = $k; if ($k.Target) { $known["$($k.Target)".ToLowerInvariant()] = $k } }
+    $rows = @(); $todo = @()
+    foreach ($pc in $pcs) {
+        $v = ''; $k = $known["$pc".ToLowerInvariant()]; if ($k) { $v = "$($k.Version)" }
+        if ($v -and -not $Force) {
+            if ($v -eq $SCRIPT_VERSION) { $rows += [pscustomobject]@{ Computer = $pc; Name = 'agent update'; ID = 'update'; Code = 0; Detail = "already v$v (skipped)" }; continue }
+            $newer = $false; try { $newer = ([version]$v -gt [version]$SCRIPT_VERSION) } catch { }
+            if ($newer) { $rows += [pscustomobject]@{ Computer = $pc; Name = 'agent update'; ID = 'update'; Code = 1; Detail = "agent has a NEWER version (v$v > v$SCRIPT_VERSION); use Force to downgrade" }; continue }
+        }
+        $todo += $pc
+    }
+    if ($todo.Count -gt 0) {
+        $pkg = New-ItbUpdatePackage
+        try {
+            Initialize-FleetClient -Targets $todo
+            $items = @([pscustomobject]@{ Full = $pkg.Path; Rel = 'ITToolBox.ps1'; Size = [int64]$pkg.Size; IsDir = $false })
+            $st = @{ Done = [int64]0; Total = ([int64]$pkg.Size * $todo.Count); FileNo = 0; FileCnt = $todo.Count; T0 = [datetime]::UtcNow }
+            foreach ($pc in $todo) {
+                $sess = $null
+                try {
+                    $sa = @{ ComputerName = $pc; ErrorAction = 'Stop' }; if ($Credential) { $sa.Credential = $Credential }
+                    $sess = New-PSSession @sa
+                    $dir = "$(Invoke-Command -Session $sess -ScriptBlock $script:RemoteAgentDirSb -ErrorAction Stop)".Trim()
+                    Copy-ItemsToRemote -Session $sess -Items $items -Dest (Join-RemotePath $dir 'update') -St $st -Label $pc
+                    $x = Invoke-Command -Session $sess -ScriptBlock $script:RemoteAgentUpdateSb -ArgumentList $dir, $pkg.Sha, $pkg.Version, $script:ItbAgentTask, $script:ItbAgentPath -ErrorAction Stop
+                    $rows += [pscustomobject]@{ Computer = $pc; Name = 'agent update'; ID = 'update'; Code = [int]$x.Code; Detail = "$($x.Detail)" }
+                } catch {
+                    if ("$($_.Exception.Message)" -match 'cancel') { throw }
+                    $em = "$($_.Exception.Message)".Split("`n")[0]; $hint = Get-WinrmHint $em
+                    $rows += [pscustomobject]@{ Computer = $pc; Name = 'agent update'; ID = 'update'; Code = 1; Detail = $(if ($hint) { "$em -> $hint" } else { $em }) }
+                } finally { if ($sess) { Remove-PSSession $sess -ErrorAction SilentlyContinue } }
+            }
+        } finally { Complete-Progress -Id 7; Complete-Progress -Id 6; Remove-Item -LiteralPath $pkg.Path -Force -ErrorAction SilentlyContinue }
+        # confirm with the discovery beacon: the agent must now report the new version
+        $okPcs = @($rows | Where-Object { $_.Code -eq 0 -and $todo -contains $_.Computer } | ForEach-Object { $_.Computer })
+        if ($okPcs.Count -gt 0) {
+            try {
+                $names = @($okPcs | ForEach-Object { $k = $known["$_".ToLowerInvariant()]; if ($k) { "$($k.Name)" } else { "$_" } })
+                [void](Test-FleetAgents -Names $names -Seconds 4)
+                $now = @{}; foreach ($k in @(Get-FleetPcs)) { $now["$($k.Name)".ToLowerInvariant()] = "$($k.Version)"; if ($k.Target) { $now["$($k.Target)".ToLowerInvariant()] = "$($k.Version)" } }
+                foreach ($r in @($rows | Where-Object { $okPcs -contains $_.Computer })) {
+                    $nv = $now["$($r.Computer)".ToLowerInvariant()]
+                    if ($nv -eq $SCRIPT_VERSION) { $r.Detail += ' - confirmed by discovery' } else { $r.Detail += " - discovery reports v$nv (it may need a few seconds)" }
+                }
+            } catch { }
+        }
+    }
+    Write-FleetRows -Rows $rows -Action 'Remote agent update'
+    return @($rows)
+}
+
 # ---- Credential manager (v4.20.0) -----------------------------------------------------------------
 # Saved logins for remote / local PCs. The password is protected with DPAPI (Windows: only this user on this
 # PC can read it). File: fleet\creds.json. Auth specs: 'current' (this script's permissions) | 'ask' |
@@ -1264,6 +1408,12 @@ function Resolve-FleetAuthFor {
     $a = "$Auth".Trim()
     if (-not $a -or $a -ieq 'current') { return $null }
     if ($a -ieq 'ask') { return $AskedCred }
+    if ($a -match '^manual:([A-Za-z0-9+/=]*):([A-Za-z0-9+/=]*)$') {
+        $mu = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Matches[1])).Trim(); $mp = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Matches[2]))
+        if (-not $mu) { throw 'Manual credential: type the user (DOMAIN\user or PC\user).' }
+        $ss = New-Object Security.SecureString; foreach ($ch in $mp.ToCharArray()) { $ss.AppendChar($ch) }; $ss.MakeReadOnly()
+        return (New-Object System.Management.Automation.PSCredential($mu, $ss))
+    }
     if ($a -ieq 'auto') {
         $cs = @(Get-FleetCreds)
         $dn = Get-FleetPcCred -Computer $Computer   # the default credential set on that PC wins
@@ -1471,12 +1621,12 @@ function Show-FleetCredMenu {
 
 function Read-FleetAuthChoice {
     $cs = @(Get-FleetCreds)
-    Write-Host "  Run with: [ENTER] each PC's default credential (else saved for it, else this account)  [C] this account only  [A] ask user/password" -ForegroundColor DarkGray
+    Write-Host "  Run with: [ENTER] each PC's default credential (else saved for it, else this account)  [C] this account only  [A] or [M] manual: type user/password" -ForegroundColor DarkGray
     if ($cs.Count) { Write-Host ("  Saved credentials: " + (($cs | ForEach-Object { $_.Name }) -join ', ') + "  (type a name)") -ForegroundColor DarkGray }
     $x = (Read-Host " Credential").Trim()
     if (-not $x) { return 'auto' }
     if ($x.ToUpper() -eq 'C') { return 'current' }
-    if ($x.ToUpper() -eq 'A') { return 'ask' }
+    if ($x.ToUpper() -in @('A', 'M')) { return 'ask' }
     if ($x.ToUpper() -eq 'U') { return 'auto' }
     if (-not (Get-FleetCreds | Where-Object { $_.Name -ieq $x })) { Show-Message "Credential '$x' not found: using the current account." 'Warning'; return 'current' }
     return $x
@@ -1567,6 +1717,7 @@ function Show-FleetMenu {
         Write-Host "   [7] Add / remove PCs in the list" -ForegroundColor Yellow
         Write-Host "   [I] Check installed apps on PCs  (catalog vs what is installed)" -ForegroundColor Cyan
         Write-Host ("   [T] Agent check speed: every {0} s  (the list re-checks when it redraws)" -f $ivs) -ForegroundColor DarkGray
+        Write-Host "   [U] Update ITToolBox on the agent PCs  (push this version, clean copy)" -ForegroundColor Magenta
         Write-Host "   [F] Send files / folders to PCs" -ForegroundColor Cyan
         Write-Host "   [G] Get files / folders from PCs  (to a local folder)" -ForegroundColor Cyan
         Write-Host "   [E] Explore files of a PC  (create / rename / delete / upload / download)" -ForegroundColor Cyan
@@ -1574,7 +1725,7 @@ function Show-FleetMenu {
         Write-Host "   [W] Add PCs to Wake on LAN  (MAC detected automatically)" -ForegroundColor Cyan
         Write-Host "   [8] How it works / setup guide" -ForegroundColor White
         Write-Host "   [O] Turn Orchestrator off  (to use this PC as an Agent)" -ForegroundColor DarkGray
-        Show-PageFooter "[1-8, I, T, F, G, E, C, W, O] Choose`n[B] Back"
+        Show-PageFooter "[1-8, I, T, U, F, G, E, C, W, O] Choose`n[B] Back"
         switch ((Read-Host).Trim().ToUpper()) {
             '1' {
                 $g = (Read-Host " Group (ENTER = none)").Trim()
@@ -1645,6 +1796,14 @@ function Show-FleetMenu {
                 $ld = (Read-Host " Local folder to save into (one sub folder per PC when several)").Trim(); if (-not $ld) { break }
                 $ac = Read-FleetAuthChoice
                 [void](Receive-FleetFiles -Computers $pcs -RemotePaths $rp -LocalDir $ld -Auth $ac)
+                Wait-KeyPress
+            }
+            'U' {
+                $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { break }
+                $fo = ((Read-Host " Reinstall even if the agent already has v$SCRIPT_VERSION, or has a newer one? (Y/N)").Trim().ToUpper() -in @('Y', 'S'))
+                $ac = Read-FleetAuthChoice
+                if ((Read-Host (" Update the agent on {0} PC(s) to v{1}. Type YES to continue" -f $pcs.Count, $SCRIPT_VERSION)).Trim().ToUpper() -ne 'YES') { break }
+                [void](Update-FleetAgents -Computers $pcs -Force:$fo -Auth $ac)
                 Wait-KeyPress
             }
             'F' {

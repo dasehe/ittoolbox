@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.31.2
+    ITToolBox v4.32.0
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -61,6 +61,17 @@
                    Description, Code }
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
+
+    CHANGELOG v4.32.0:
+      NEW   Remote Box (orchestrator) can UPDATE ITToolBox on the agent PCs: it builds a clean copy of this
+            script (no catalog, scripts, keys or settings), sends it over WinRM, verifies SHA-256 and syntax
+            on the target, keeps a .bak, swaps the agent copy, restarts the SYSTEM task and rolls back
+            if the agent does not come back. Console [U], web "Update ITToolBox", AI action remote_update,
+            "outdated" marker next to each PC. Same version is skipped; a downgrade needs Force.
+      NEW   Scheduled tasks: new "Wake" task (Wake on LAN of chosen / all known PCs, daily or weekly) available only
+            while this PC is an Orchestrator (console, web and AI schedule_task). MACs are stored in the task.
+      NEW   Manual credentials: every Remote Box action (web and console) can use a user / password typed
+            on the spot ("Manual" in "Run with"), without saved credentials; used once, never stored.
 
     CHANGELOG v4.31.2:
       CHG   Web: selection action bars (Install / Uninstall, Updates, Catalog, Scripts, Wake on LAN,

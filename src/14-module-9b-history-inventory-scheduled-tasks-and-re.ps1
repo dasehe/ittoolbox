@@ -210,6 +210,7 @@ $script:ItbTaskKinds = [ordered]@{
     UpgradeAll = 'Update all apps (winget upgrade --all)'
     Sync       = 'Catalog sync from the default source (safe changes only, https)'
     Inventory  = 'Inventory report (CSV + HTML)'
+    Wake       = 'Wake on LAN: turn on the chosen PCs (needs Orchestrator)'
 }
 
 function Get-ItbTasks {
@@ -219,16 +220,39 @@ function Get-ItbTasks {
     }) } catch { return @() }
 }
 
+# Wake on LAN task (v4.32.0): needs the Orchestrator role. The MAC / broadcast of each PC is resolved NOW and stored in
+# the task ("NAME=MAC@broadcast;..."), so it also works as SYSTEM or with the PC list unavailable. No PCs given = every known PC with a MAC.
+function Get-ItbWakeList {
+    param([string[]]$Pcs = @())
+    if (-not (Test-ItbOrchestrator)) { throw 'A scheduled Wake on LAN needs this PC to be an Orchestrator (Remote Box).' }
+    $names = @($Pcs | Where-Object { $_ }); if ($names.Count -eq 0) { $names = @(Get-FleetPcs | ForEach-Object { "$($_.Name)" }) }
+    $out = @(); $bad = @()
+    foreach ($n in $names) {
+        if ("$n" -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$') { $bad += "$n (invalid name)"; continue }
+        $mac = $null; $bc = ''
+        $pc = @(Get-FleetPcs | Where-Object { $_.Name -ieq $n })[0]
+        if ($pc) { $mac = ConvertTo-WolMac "$($pc.Mac)"; $bc = "$($pc.Bcast)" }
+        if (-not $mac) { $w = Get-WolDevice $n; if ($w) { $mac = ConvertTo-WolMac "$($w.MAC)"; $bc = "$($w.Broadcast)" } }
+        if (-not $mac) { $bad += "$n (MAC unknown)"; continue }
+        if ($bc -and -not (Test-WolBroadcast $bc)) { $bc = '' }
+        $out += ("{0}={1}@{2}" -f $n, $mac, $bc)
+    }
+    if ($bad.Count -gt 0) { throw ("Cannot schedule Wake on LAN: " + ($bad -join ', ')) }
+    if ($out.Count -eq 0) { throw 'No PCs to wake: discover PCs first (Remote Box).' }
+    return ($out -join ';')
+}
+
 # Creates / replaces a task. -RunAs User (default): the current user, elevated, only while logged on (no
 # password stored). -RunAs System: the SYSTEM account, whether or not anybody is logged on (data/logs then live in
 # the SYSTEM profile). (old text:) as the current user, elevated, only while logged on (no
 # password is stored). Schedule: Daily | Weekly (+ day) at HH:mm.
 function Register-ItbTask {
-    param([ValidateSet('UpgradeAll', 'Sync', 'Inventory')][string]$Kind, [ValidateSet('Daily', 'Weekly')][string]$Every = 'Daily', [string]$At = '03:00', [string]$Day = 'Sunday', [ValidateSet('User', 'System')][string]$RunAs = 'User')
+    param([ValidateSet('UpgradeAll', 'Sync', 'Inventory', 'Wake')][string]$Kind, [ValidateSet('Daily', 'Weekly')][string]$Every = 'Daily', [string]$At = '03:00', [string]$Day = 'Sunday', [ValidateSet('User', 'System')][string]$RunAs = 'User', [string[]]$Pcs = @())
     if ([string]::IsNullOrEmpty($ScriptPath)) { throw 'the script must run from a .ps1 file' }
     if ($At -notmatch '^([01]?\d|2[0-3]):[0-5]\d$') { throw "invalid time '$At' (HH:mm)" }
     $exe = (Get-Process -Id $PID).Path
     $arg = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$ScriptPath`" -RunTask $Kind"
+    if ($Kind -eq 'Wake') { $arg += " -WakeList `"$(Get-ItbWakeList -Pcs $Pcs)`"" }
     $act = New-ScheduledTaskAction -Execute $exe -Argument $arg
     $t = [datetime]::ParseExact($At, 'H:mm', [Globalization.CultureInfo]::InvariantCulture)
     $trg = if ($Every -eq 'Weekly') { New-ScheduledTaskTrigger -Weekly -DaysOfWeek $Day -At $t } else { New-ScheduledTaskTrigger -Daily -At $t }
@@ -266,15 +290,20 @@ function Show-ScheduledTasksMenu {
         if ($k -eq 'N') {
             $kinds = @($script:ItbTaskKinds.Keys)
             for ($i = 0; $i -lt $kinds.Count; $i++) { Write-Host ("   [{0}] {1}" -f ($i + 1), $script:ItbTaskKinds[$kinds[$i]]) -ForegroundColor White }
-            $c = (Read-Host " Task [1-3]").Trim()
-            if ($c -notmatch '^[1-3]$') { continue }
+            $c = (Read-Host " Task [1-$($kinds.Count)]").Trim()
+            if ($c -notmatch '^\d$' -or [int]$c -lt 1 -or [int]$c -gt $kinds.Count) { continue }
             $kind = $kinds[[int]$c - 1]
+            $wp = @()
+            if ($kind -eq 'Wake') {
+                if (-not (Test-ItbOrchestrator)) { Show-Message "Turn the Orchestrator on first (Remote Box): a scheduled Wake on LAN needs it." "Warning"; Wait-KeyPress; continue }
+                $wp = @(Select-FleetPcs); if ($wp.Count -eq 0) { continue }
+            }
             $ev = if ((Read-Host " [1] Daily  [2] Weekly").Trim() -eq '2') { 'Weekly' } else { 'Daily' }
             $day = 'Sunday'
             if ($ev -eq 'Weekly') { $dd = (Read-Host " Day (Monday..Sunday, ENTER = Sunday)").Trim(); if ($dd -match '^(?i)(monday|tuesday|wednesday|thursday|friday|saturday|sunday)$') { $day = (Get-Culture).TextInfo.ToTitleCase($dd.ToLower()) } }
             $at = (Read-Host " Time HH:mm (ENTER = 03:00)").Trim(); if (-not $at) { $at = '03:00' }
             $ra = 'User'; if ((Read-Host " Run [1] while I am logged on (as me)  [2] even with NOBODY logged on (SYSTEM)").Trim() -eq '2') { $ra = 'System' }
-            try { $n = Register-ItbTask -Kind $kind -Every $ev -At $at -Day $day -RunAs $ra; Show-Message "Task '$n' saved ($ev $(if ($ev -eq 'Weekly') { $day }) $at)." "Success" } catch { Show-Message "Could not create the task: $($_.Exception.Message)" "Error" }
+            try { $n = Register-ItbTask -Kind $kind -Every $ev -At $at -Day $day -RunAs $ra -Pcs $wp; Show-Message "Task '$n' saved ($ev $(if ($ev -eq 'Weekly') { $day }) $at)." "Success" } catch { Show-Message "Could not create the task: $($_.Exception.Message)" "Error" }
             Wait-KeyPress; continue
         }
         if (@('D', 'R', 'L') -contains $k) {
@@ -299,7 +328,7 @@ function Show-ScheduledTasksMenu {
 # Headless run started by a scheduled task: .\ITToolBox.ps1 -RunTask UpgradeAll|Sync|Inventory
 # Returns the process exit code (0 = ok).
 function Invoke-ItbRunTask {
-    param([string]$Kind)
+    param([string]$Kind, [string]$WakeList = '')
     $script:ItbRunTask = $Kind
     $log = Join-Path (Get-ItbSubDir 'logs') ("task-{0}-{1}.log" -f $Kind, (Get-Date -Format 'yyyyMMdd_HHmmss'))
     try { Start-Transcript -LiteralPath $log -Force | Out-Null } catch { }
@@ -329,7 +358,20 @@ function Invoke-ItbRunTask {
                 Write-Host "CSV : $($r.Csv)"; Write-Host "HTML: $($r.Html)"
                 Write-ItbHistory -Action 'Inventory' -Result 'OK' -Detail ("{0} apps, {1} installed, {2} updates" -f $r.Total, $r.Installed, $r.Updates)
             }
-            default { throw "unknown task '$Kind' (UpgradeAll, Sync, Inventory)" }
+            'Wake' {
+                $n = 0; $fail = 0
+                foreach ($it in @("$WakeList" -split ';' | Where-Object { $_ })) {
+                    if ($it -notmatch '^([A-Za-z0-9][A-Za-z0-9._-]{0,62})=([0-9A-Fa-f:\-]{12,17})@([0-9.]*)$') { continue }
+                    $wn = $Matches[1]; $wm = $Matches[2]; $wb = $Matches[3]
+                    $r = Send-WolPacket -Mac $wm -Broadcast $wb
+                    Write-Host ("{0}: {1}" -f $wn, $(if ($r.Sent -gt 0) { 'magic packet sent' } else { 'could not send' }))
+                    Write-ItbHistory -Action 'Scheduled wake' -Result $(if ($r.Sent -gt 0) { 'OK' } else { 'FAILED' }) -Target $wn -Detail $wm
+                    if ($r.Sent -gt 0) { $n++ } else { $fail++ }
+                }
+                if ($n -eq 0) { throw 'no magic packet could be sent' }
+                if ($fail -gt 0) { $rc = 1 }
+            }
+            default { throw "unknown task '$Kind' (UpgradeAll, Sync, Inventory, Wake)" }
         }
     } catch {
         Write-Host "ERROR: $($_.Exception.Message)"

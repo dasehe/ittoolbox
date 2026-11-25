@@ -2376,6 +2376,7 @@ Known PCs: {0}   |   answering now: {1} ||| PCs conocidos: {0}   |   responden a
 [2] Install apps on PCs ||| [2] Instalar apps en PCs
 [3] Uninstall apps on PCs ||| [3] Desinstalar apps en PCs
 [4] Update all apps on PCs  (winget upgrade --all) ||| [4] Actualizar todas las apps en PCs  (winget upgrade --all)
+[U] Update ITToolBox on the agent PCs  (push this version, clean copy) ||| [U] Actualizar ITToolBox en los PCs agente  (envia esta version, copia limpia)
 [5] Test connection (WinRM) to PCs ||| [5] Probar conexion (WinRM) con PCs
 [6] Add / remove PCs in the list ||| [6] Anadir / quitar PCs de la lista
 [7] THIS PC: agent mode  (prepare it to receive orders) ||| [7] ESTE PC: modo agente  (prepararlo para recibir ordenes)
@@ -4293,13 +4294,13 @@ function AI-BuildActionsExtra {
         $l = @($ts | ForEach-Object { "$($_.Name) | $($_.State) | next: $($_.Next) | last: $($_.Last) (result $($_.Result))" })
         AI-Show $l 'White'; return ($l -join "`n")
     }
-    AI-Def 'schedule_task' 'services' 'confirm' 'Creates or replaces an ITToolBox scheduled task: UpgradeAll (winget upgrade --all), Sync (catalog sync, safe changes, https source) or Inventory (CSV + HTML report). Daily or weekly at a time.' ([ordered]@{
-        kind = (AI-PE 'Task' @('UpgradeAll', 'Sync', 'Inventory')); every = (AI-PE 'Frequency' @('Daily', 'Weekly'))
+    AI-Def 'schedule_task' 'services' 'confirm' 'Creates or replaces an ITToolBox scheduled task: UpgradeAll (winget upgrade --all), Sync (catalog sync, safe changes, https source), Inventory (CSV + HTML report) or Wake (Wake on LAN of saved PCs; only when this PC is an Orchestrator). Daily or weekly at a time.' ([ordered]@{
+        kind = (AI-PE 'Task' @('UpgradeAll', 'Sync', 'Inventory', 'Wake')); every = (AI-PE 'Frequency' @('Daily', 'Weekly')); computers = (AI-PS 'Only for Wake: PC names to turn on (empty = all known PCs; needs the Orchestrator role)')
         at = (AI-PS 'Time HH:mm (default 03:00)'); day = (AI-PE 'Day for weekly' @('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'))
         run_as = (AI-PE 'Account: User = only while I am logged on (default); System = even with nobody logged on' @('User', 'System'))
     }) @('kind') {
         param($a, $ctx)
-        $n = Register-ItbTask -Kind $ctx.Kind -Every $ctx.Every -At $ctx.At -Day $ctx.Day -RunAs $ctx.RunAs
+        $n = Register-ItbTask -Kind $ctx.Kind -Every $ctx.Every -At $ctx.At -Day $ctx.Day -RunAs $ctx.RunAs -Pcs $ctx.Pcs
         return "Scheduled task saved: $n ($($ctx.Every)$(if ($ctx.Every -eq 'Weekly') { ' ' + $ctx.Day }) $($ctx.At))."
     } {
         param($a)
@@ -4307,9 +4308,9 @@ function AI-BuildActionsExtra {
         if ($at -notmatch '^([01]?\d|2[0-3]):[0-5]\d$') { return @{ Error = "invalid time '$at' (HH:mm)" } }
         $ev = if ($a.every) { [string]$a.every } else { 'Daily' }
         $dy = if ($a.day) { [string]$a.day } else { 'Sunday' }
-        return @{ Ctx = @{ Kind = [string]$a.kind; Every = $ev; At = $at; Day = $dy; RunAs = $(if ([string]$a.run_as -eq 'System') { 'System' } else { 'User' }) }; Lines = @("SCHEDULE '$($a.kind)': $($script:ItbTaskKinds[[string]$a.kind])", "   $ev$(if ($ev -eq 'Weekly') { ' ' + $dy }) at $at, as $env:USERNAME, elevated, while logged on") }
+        return @{ Ctx = @{ Pcs = @(ConvertTo-ComputerList ([string]$a.computers)); Kind = [string]$a.kind; Every = $ev; At = $at; Day = $dy; RunAs = $(if ([string]$a.run_as -eq 'System') { 'System' } else { 'User' }) }; Lines = @("SCHEDULE '$($a.kind)': $($script:ItbTaskKinds[[string]$a.kind])", "   $ev$(if ($ev -eq 'Weekly') { ' ' + $dy }) at $at, as $env:USERNAME, elevated, while logged on") }
     }
-    AI-Def 'delete_scheduled_task' 'services' 'confirm' 'Deletes an ITToolBox scheduled task.' ([ordered]@{ kind = (AI-PE 'Task' @('UpgradeAll', 'Sync', 'Inventory')) }) @('kind') {
+    AI-Def 'delete_scheduled_task' 'services' 'confirm' 'Deletes an ITToolBox scheduled task.' ([ordered]@{ kind = (AI-PE 'Task' @('UpgradeAll', 'Sync', 'Inventory', 'Wake')) }) @('kind') {
         param($a, $ctx)
         Unregister-ItbTask $ctx.Name; return "Deleted: $($ctx.Name)"
     } {
@@ -4416,6 +4417,18 @@ function AI-BuildActionsExtra {
         $paths = @($a.paths | Where-Object { $_ }); if ($paths.Count -eq 0) { return @{ Error = 'Give the file paths.' } }
         if (-not (Test-FleetDestPath ("$($a.destination)".Trim().TrimEnd('\') + '\'))) { return @{ Error = 'Destination must be an absolute path (C:\\Folder or \\\\server\\share).' } }
         return @{ Ctx = @{ Pcs = $pcs; Paths = $paths; Dest = "$($a.destination)".Trim() }; Risk = 'danger'; Lines = @("SEND FILES to $($pcs.Count) PC(s): $($pcs -join ', ')", "   -> $($a.destination)") + @($paths | ForEach-Object { "   $_" }) }
+    }
+    AI-Def 'remote_update' 'services' 'danger' 'Remote Box: updates ITToolBox itself on the AGENT PCs to the version of this orchestrator (clean copy: no catalog, keys or settings; verified, with backup and automatic rollback). Same version is skipped; force = reinstall / downgrade.' ([ordered]@{
+        computers = (AI-PS 'Computer names (known PCs), separated by commas or spaces'); force = (AI-PB 'true to reinstall the same version or downgrade'); credential = (AI-PS 'current (default), ask, auto or the name of a saved credential')
+    }) @('computers') {
+        param($a, $ctx)
+        Assert-ItbOrchestrator
+        $rows = @(Update-FleetAgents -Computers $ctx.Pcs -Force:$ctx.Force -Auth ([string]$a.credential))
+        return "REAL result per PC (do not invent causes):`n" + ((@($rows | ForEach-Object { "$($_.Computer) | $(Get-ExitResult $_.Code) $($_.Detail)" })) -join "`n")
+    } {
+        param($a)
+        $pcs = @(ConvertTo-ComputerList ([string]$a.computers)); if ($pcs.Count -eq 0) { return @{ Error = 'No valid computer names.' } }
+        return @{ Ctx = @{ Pcs = $pcs; Force = [bool]$a.force }; Risk = 'danger'; Lines = @("UPDATE ITTOOLBOX on $($pcs.Count) PC(s) to v${SCRIPT_VERSION}: $($pcs -join ', ')") }
     }
     AI-Def 'remote_inventory' 'services' 'safe' 'Remote Box: checks which catalog apps are installed on OTHER PCs (read-only, orchestrator only, WinRM). Default = the whole catalog; give apps to limit it. Returns installed / not installed and version per PC.' ([ordered]@{
         computers = (AI-PS 'Computer names (known PCs), separated by commas or spaces'); apps = (AI-PA 'Optional catalog app names or IDs (empty = whole catalog)'); credential = (AI-PS 'current (default), ask, auto or the name of a saved credential')
