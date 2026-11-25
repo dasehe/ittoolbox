@@ -1207,7 +1207,8 @@ function Receive-FleetFiles {
 # ---- Remote update of the agent (v4.32.0) ------------------------------------------------------
 # The orchestrator pushes a CLEAN copy of this script (every data section reset: no catalog, scripts, keys or
 # settings leave this PC) to the agents. On the target: SHA-256 + syntax check, .bak, swap, restart the SYSTEM
-# task; if the task does not stay Running the previous copy is restored.
+# task; if the task does not stay Running the previous copy (and task definition) is restored. A smoke test of the new
+# copy runs first, before the running agent is touched.
 function Test-FleetOutdated {
     param([string]$Version)
     try { return ([version]"$Version" -lt [version]$SCRIPT_VERSION) } catch { return $false }
@@ -1253,7 +1254,40 @@ $script:RemoteAgentUpdateSb = {
     param([string]$Dir, [string]$Sha, [string]$Ver, [string]$TaskName, [string]$TaskPath)
     $r = [ordered]@{ Computer = $env:COMPUTERNAME; Name = 'agent update'; ID = 'update'; Code = 1; Detail = '' }
     $new = Join-Path $Dir 'update\ITToolBox.ps1'; $cur = Join-Path $Dir 'ITToolBox.ps1'; $bak = Join-Path $Dir 'ITToolBox.ps1.bak'
+    $rb = Join-Path $Dir 'rollback'; $xmlF = Join-Path $rb 'task.xml'; $ajBak = Join-Path $rb 'agent.json'
     $swapped = $false; $stopped = $false
+    # helpers (run on the agent PC)
+    $procsOf = { param($f) @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match '-Agent\b' -and $_.CommandLine -like "*$f*" }) }
+    $killAgent = { param($f) foreach ($p in @(& $procsOf $f)) { & taskkill.exe /PID $p.ProcessId /T /F 2>&1 | Out-Null } }
+    $waitGone = { param($f, $sec) $end = (Get-Date).AddSeconds($sec); do { if (@(& $procsOf $f).Count -eq 0) { return $true }; Start-Sleep -Milliseconds 500 } while ((Get-Date) -lt $end); return $false }
+    # last task result + tail of agent.log, to see WHY an agent did not stay up
+    $diag = {
+        $d = @()
+        try { $ti = Get-ScheduledTaskInfo -TaskName $TaskName -TaskPath $TaskPath -ErrorAction Stop; $d += ('task result 0x{0:X}' -f $ti.LastTaskResult) } catch { }
+        try { $lg = Join-Path $Dir 'agent.log'; if (Test-Path -LiteralPath $lg) { $d += ('agent.log: ' + (@(Get-Content -LiteralPath $lg -Tail 4 -ErrorAction Stop) -join ' | ')) } } catch { }
+        ($d -join '; ')
+    }
+    # Running for 5 consecutive seconds and (if $NeedVer) agent.log shows "agent v<NeedVer> started" after $T0
+    $health = {
+        param([string]$NeedVer, [datetime]$T0, [int]$Max)
+        $streak = 0; $logOk = [string]::IsNullOrEmpty($NeedVer)
+        for ($i = 0; $i -lt $Max; $i++) {
+            Start-Sleep -Seconds 1
+            $st = (Get-ScheduledTask -TaskName $TaskName -TaskPath $TaskPath -ErrorAction SilentlyContinue).State
+            if ($st -eq 'Running') { $streak++ } else { $streak = 0 }
+            if (-not $logOk) {
+                try {
+                    foreach ($l in @(Get-Content -LiteralPath (Join-Path $Dir 'agent.log') -Tail 20 -ErrorAction Stop)) {
+                        if ($l -match ('^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) agent v' + [regex]::Escape($NeedVer) + ' started')) {
+                            if ([datetime]::ParseExact($Matches[1], 'yyyy-MM-dd HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture) -ge $T0.AddSeconds(-2)) { $logOk = $true }
+                        }
+                    }
+                } catch { }
+            }
+            if ($streak -ge 5 -and $logOk) { return $true }
+        }
+        return $false
+    }
     try {
         if (-not (Test-Path -LiteralPath $cur)) { throw 'The agent is not installed here (no agent script copy).' }
         if (-not (Test-Path -LiteralPath $new)) { throw 'The update file did not arrive.' }
@@ -1261,25 +1295,68 @@ $script:RemoteAgentUpdateSb = {
         if ($h -ne $Sha) { throw 'Checksum mismatch: the file was damaged in transit (nothing changed).' }
         $tk = $null; $er = $null; [void][Management.Automation.Language.Parser]::ParseFile($new, [ref]$tk, [ref]$er)
         if ($er -and @($er).Count -gt 0) { throw "The new script does not parse on this PC: $($er[0].Message) (nothing changed)." }
+        # Smoke test BEFORE touching the running agent: start the new copy as an agent for a few seconds in a
+        # scratch folder and on a spare UDP port; it must exit 0 and log its start line.
+        $smoke = Join-Path ([IO.Path]::GetTempPath()) ('itb_smoke_' + [Guid]::NewGuid().ToString('N')); $smokeBad = ''
+        try {
+            [void](New-Item -ItemType Directory -Path $smoke -Force)
+            $sf = Join-Path $smoke 'ITToolBox.ps1'; Copy-Item -LiteralPath $new -Destination $sf -Force
+            $so = Join-Path $smoke 'out.txt'; $se = Join-Path $smoke 'err.txt'
+            $env:ITB_AGENT_DIR = $smoke; $env:ITB_AGENT_PORT = [string](Get-Random -Minimum 49200 -Maximum 49900); $env:ITB_AGENT_MAX = '3'
+            $psx = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+            $sp = Start-Process -FilePath $psx -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $sf + '"'), '-Agent') -WindowStyle Hidden -PassThru -RedirectStandardOutput $so -RedirectStandardError $se
+            if (-not $sp.WaitForExit(90000)) { try { & taskkill.exe /PID $sp.Id /T /F 2>&1 | Out-Null } catch { }; $smokeBad = 'it did not finish its 3-second test run' }
+            elseif ($sp.ExitCode -ne 0) { $smokeBad = "exit code $($sp.ExitCode)" }
+            $slog = Join-Path $smoke 'agent.log'; $lt = ''
+            if (Test-Path -LiteralPath $slog) { $lt = (Get-Content -LiteralPath $slog -Raw -ErrorAction SilentlyContinue) }
+            if (-not $smokeBad -and $lt -notmatch ('agent v' + [regex]::Escape($Ver) + ' started')) { $smokeBad = 'it never wrote its start line' }
+            if (-not $smokeBad -and $lt -match ' error: ([^\r\n]*)') { $smokeBad = "agent error: $($Matches[1])" }
+            if ($smokeBad) {
+                $et = ''; if (Test-Path -LiteralPath $se) { $et = ((Get-Content -LiteralPath $se -Raw -ErrorAction SilentlyContinue) -replace '\s+', ' ').Trim() }
+                if ($et.Length -gt 300) { $et = $et.Substring(0, 300) }
+                if ($et) { $smokeBad += " [$et]" }
+            }
+        } finally {
+            Remove-Item Env:\ITB_AGENT_DIR, Env:\ITB_AGENT_PORT, Env:\ITB_AGENT_MAX -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $smoke -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        if ($smokeBad) { throw "The new version does not start as an agent on this PC: $smokeBad (nothing changed)." }
+        # Save the current setup (script copy, scheduled task definition, agent.json) so it can be put back as it was
+        [void](New-Item -ItemType Directory -Path $rb -Force)
         Copy-Item -LiteralPath $cur -Destination $bak -Force
+        try { Export-ScheduledTask -TaskName $TaskName -TaskPath $TaskPath -ErrorAction Stop | Set-Content -LiteralPath $xmlF -Encoding Unicode -Force } catch { }
+        $ajCur = Join-Path $Dir 'agent.json'
+        if (Test-Path -LiteralPath $ajCur) { Copy-Item -LiteralPath $ajCur -Destination $ajBak -Force }
         $stopped = $true
         Stop-ScheduledTask -TaskName $TaskName -TaskPath $TaskPath -ErrorAction SilentlyContinue
-        foreach ($p in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match '-Agent\b' -and $_.CommandLine -like "*$cur*" })) { & taskkill.exe /PID $p.ProcessId /T /F 2>&1 | Out-Null }
+        & $killAgent $cur
+        if (-not (& $waitGone $cur 15)) { throw 'The old agent process did not stop (nothing changed).' }
         Move-Item -LiteralPath $new -Destination $cur -Force; $swapped = $true
         try {
             $aj = Join-Path $Dir 'agent.json'
             if (Test-Path -LiteralPath $aj) { $j = Get-Content -LiteralPath $aj -Raw | ConvertFrom-Json; $j | Add-Member -NotePropertyName Version -NotePropertyValue $Ver -Force; [IO.File]::WriteAllText($aj, ($j | ConvertTo-Json), (New-Object Text.UTF8Encoding($false))) }
         } catch { }
+        $t0 = Get-Date
         Start-ScheduledTask -TaskName $TaskName -TaskPath $TaskPath -ErrorAction Stop
-        $okRun = 0
-        for ($i = 0; $i -lt 10; $i++) { Start-Sleep -Seconds 1; if ((Get-ScheduledTask -TaskName $TaskName -TaskPath $TaskPath -ErrorAction SilentlyContinue).State -eq 'Running') { $okRun++ } else { $okRun = 0 }; if ($okRun -ge 4) { break } }
-        if ($okRun -lt 4) { throw 'The agent task did not stay running with the new version.' }
+        if (-not (& $health $Ver $t0 30)) { throw ('The agent did not stay running with the new version (' + (& $diag) + ').') }
         Remove-Item -LiteralPath (Join-Path $Dir 'update') -Recurse -Force -ErrorAction SilentlyContinue
         $r.Code = 0; $r.Detail = "updated to v$Ver (backup: ITToolBox.ps1.bak)"
     } catch {
         $m = "$($_.Exception.Message)".Split("`n")[0]
         if ($swapped -and (Test-Path -LiteralPath $bak)) {
-            try { Stop-ScheduledTask -TaskName $TaskName -TaskPath $TaskPath -ErrorAction SilentlyContinue; Copy-Item -LiteralPath $bak -Destination $cur -Force; Start-ScheduledTask -TaskName $TaskName -TaskPath $TaskPath -ErrorAction Stop; $m += ' - previous version restored' }
+            # put everything back as it was: stop, restore script + agent.json, re-create the task from the saved
+            # definition if it is gone, start it and check it is really up
+            try {
+                Stop-ScheduledTask -TaskName $TaskName -TaskPath $TaskPath -ErrorAction SilentlyContinue
+                & $killAgent $cur; [void](& $waitGone $cur 10)
+                Copy-Item -LiteralPath $bak -Destination $cur -Force
+                if (Test-Path -LiteralPath $ajBak) { Copy-Item -LiteralPath $ajBak -Destination (Join-Path $Dir 'agent.json') -Force }
+                if (-not (Get-ScheduledTask -TaskName $TaskName -TaskPath $TaskPath -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath $xmlF)) {
+                    [void](Register-ScheduledTask -TaskName $TaskName -TaskPath $TaskPath -Xml ([IO.File]::ReadAllText($xmlF)) -Force -ErrorAction Stop)
+                }
+                Start-ScheduledTask -TaskName $TaskName -TaskPath $TaskPath -ErrorAction Stop
+                if (& $health '' (Get-Date) 15) { $m += ' - previous version restored and running' } else { $m += ' - previous version restored but the task is NOT running (' + (& $diag) + ')' }
+            }
             catch { $m += ' - ROLLBACK FAILED, restore ITToolBox.ps1.bak by hand' }
         } elseif ($stopped) { try { Start-ScheduledTask -TaskName $TaskName -TaskPath $TaskPath -ErrorAction SilentlyContinue } catch { } }
         $r.Detail = $m

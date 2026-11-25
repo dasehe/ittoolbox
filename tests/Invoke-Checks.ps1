@@ -563,7 +563,7 @@ Check 'remote update: orchestrator side (same version skipped, newer refused, Wi
         $same = [IO.File]::ReadAllText((Join-Path $d 'ITToolBox.ps1')) -eq '# old'
     } finally { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }
     $okAgent = $r1.Code -eq 1 -and $r1.Detail -match 'not installed' -and $r2.Detail -match 'did not arrive' -and $r3.Detail -match 'Checksum' -and $same
-    $okWire = $text.Contains("UI-Op 'fleet.update'") -and $text.Contains("AI-Def 'remote_update'") -and $text.Contains("A.fleetUpdate = function") -and $text.Contains("'U' {")
+    $okWire = $text.Contains("UI-Op 'fleet.update'") -and $text.Contains("AI-Def 'remote_update'") -and $text.Contains("A.fleetUpdate = function") -and $text.Contains("'U' {") -and $text.Contains("itb_smoke_") -and $text.Contains("rollback\task.xml") -and $text.Contains("ITB_AGENT_MAX")
     $okOrch -and $okAgent -and $okWire -and (Test-FleetOutdated '0.0.1') -and -not (Test-FleetOutdated "$SCRIPT_VERSION") -and -not (Test-FleetOutdated 'zz')
 }
 

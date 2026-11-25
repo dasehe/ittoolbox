@@ -13,6 +13,10 @@ CHANGELOG v4.32.0:
         while this PC is an Orchestrator (console, web and AI schedule_task). MACs are stored in the task.
   NEW   Manual credentials: every Remote Box action (web and console) can use a user / password typed
         on the spot ("Manual" in "Run with"), without saved credentials; used once, never stored.
+  CHG   Agent update is safer: before touching the running agent the new copy is smoke-tested on the target
+        (starts as an agent for 3 seconds in a scratch folder, must exit 0 and log its start line); the old task
+        definition and agent.json are saved and restored on rollback; failures report the task result and the
+        tail of agent.log; success needs the new version to log its start and stay Running.
 
 CHANGELOG v4.31.2:
   CHG   Web: selection action bars (Install / Uninstall, Updates, Catalog, Scripts, Wake on LAN,
