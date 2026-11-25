@@ -226,11 +226,11 @@ function Get-ItbWakeList {
     param([string[]]$Pcs = @())
     if (-not (Test-ItbOrchestrator)) { throw 'A scheduled Wake on LAN needs this PC to be an Orchestrator (Remote Box).' }
     $names = @($Pcs | Where-Object { $_ }); if ($names.Count -eq 0) { $names = @(Get-FleetPcs | ForEach-Object { "$($_.Name)" }) }
-    $out = @(); $bad = @()
+    $out = @(); $bad = @(); $known = @(Get-FleetPcs)
     foreach ($n in $names) {
         if ("$n" -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$') { $bad += "$n (invalid name)"; continue }
         $mac = $null; $bc = ''
-        $pc = @(Get-FleetPcs | Where-Object { $_.Name -ieq $n })[0]
+        $pc = @($known | Where-Object { $_.Name -ieq $n })[0]
         if ($pc) { $mac = ConvertTo-WolMac "$($pc.Mac)"; $bc = "$($pc.Bcast)" }
         if (-not $mac) { $w = Get-WolDevice $n; if ($w) { $mac = ConvertTo-WolMac "$($w.MAC)"; $bc = "$($w.Broadcast)" } }
         if (-not $mac) { $bad += "$n (MAC unknown)"; continue }

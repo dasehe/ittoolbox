@@ -431,26 +431,8 @@ Check 'web ui: selection bars are shown once at the top in every page' {
     $text.Contains('function syncBulk()') -and $text.Contains('id = ''bulkTop''') -and $text.Contains('#bulkTop .bulk{position:sticky;top:8px') -and $text.Contains('  syncBulk();') -and -not $text.Contains('topBulk')
 }
 
-Check 'web ui: hide window finds the real window, verifies it and the heartbeat uses an absolute URL' {
-    $ok1 = $text.Contains('ItbWin2') -and $text.Contains('GetAncestor') -and $text.Contains('Get-ItbWindowCandidates') -and $text.Contains('IsWindowVisible($h)')
-    $ok2 = $text.Contains('JSON.stringify(location.origin + ') -and $text.Contains("note = [string]`$script:UI_HideNote")
-    $ok1 -and $ok2
-}
-
-Check 'web ui: hidden console returns when the browser heartbeat stops' {
-    $script:UI_Hidden = $true; $script:shown = 0; $script:pub = 0
-    $script:UI_Sync = [hashtable]::Synchronized(@{ Beat = ([datetime]::UtcNow.AddSeconds(-40)).Ticks; HideWin = $true })
-    $script:UI_Url = 'http://x'; $script:UI_Lan = $false
-    function Show-ItbConsole { $script:shown++; $script:UI_Hidden = $false }
-    function UI-PublishState { $script:pub++ }
-    function UI-Banner { param($Url, $Lan) }
-    UI-CheckBeat
-    $r1 = ($script:shown -eq 1 -and -not $script:UI_Sync.HideWin -and $script:pub -eq 1)
-    $script:UI_Hidden = $true; $script:UI_Sync.Beat = [datetime]::UtcNow.Ticks
-    UI-CheckBeat
-    $r2 = ($script:shown -eq 1 -and $script:UI_Hidden)
-    $script:UI_Sync = $null; $script:UI_Hidden = $false
-    $r1 -and $r2 -and $text.Contains("UI-Op 'ui.hidewin'") -and $text.Contains('id="hideBox"') -and $text.Contains('worker-src blob:')
+Check 'web ui: hide-window feature removed (no P/Invoke window code, no heartbeat worker)' {
+    -not $text.Contains('ItbWin2') -and -not $text.Contains('DllImport("user32.dll")') -and -not $text.Contains("UI-Op 'ui.hidewin'") -and -not $text.Contains('id="hideBox"') -and -not $text.Contains('worker-src blob:') -and -not $text.Contains('new Worker(')
 }
 
 Check 'remote box: per-PC default credential, export without passwords, import merge, reach test' {
@@ -589,6 +571,16 @@ Check 'scheduled Wake on LAN task: only for an Orchestrator, MACs stored, headle
     $miss = $false; try { [void](Get-ItbWakeList -Pcs @('NOPE')) } catch { $miss = $_.Exception.Message -match 'MAC unknown' }
     $rc = Invoke-ItbRunTask -Kind 'Wake' -WakeList $l
     $off -and $l -match 'PC1=AA:BB:CC:DD:EE:01@192.168.1.255' -and $l -match 'PC2=' -and $one -notmatch 'PC2' -and $miss -and $rc -eq 0 -and $script:sent.Count -eq 2 -and $text.Contains("'-wakelist'") -and $script:ItbTaskKinds.Contains('Wake')
+}
+
+Check 'perf: web state category counts and risk tags give the same results' {
+    $keep = $script:AppsConfig
+    try {
+        $script:AppsConfig = @(@{ Name = 'a'; ID = 'x.a'; Type = 'Winget'; Category = 'C1' }, @{ Name = 'b'; ID = 'http://h/b.exe'; Type = 'Download'; Category = 'C1'; Prereq = @{ Type = 'Script'; ID = 'https://h/p.ps1' } }, @{ Name = 'c'; ID = 'o/r'; Type = 'GitHub'; Category = 'C2' })
+        $st = UI-BuildState
+        $c1 = @($st.categories | Where-Object { $_.Name -eq 'C1' })[0].Count; $c2 = @($st.categories | Where-Object { $_.Name -eq 'C2' })[0].Count
+        $c1 -eq 2 -and $c2 -eq 1 -and (Get-AppRiskTag $script:AppsConfig[0]) -eq '' -and (Get-AppRiskTag $script:AppsConfig[1]) -eq 'SCRIPT DL HTTP' -and (Get-AppRiskTag $script:AppsConfig[2]) -eq 'DL'
+    } finally { $script:AppsConfig = $keep }
 }
 
 Check 'web UI: client JavaScript has no syntax errors (node --check)' {

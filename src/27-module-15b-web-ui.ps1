@@ -210,7 +210,9 @@ function UI-BuildState {
         }
     } @{ version = $SCRIPT_VERSION }
     $o.apps = @(UI-Try { foreach ($a in @($script:AppsConfig)) { UI-AppOut $a } } @())
-    $o.categories = @(UI-Try { foreach ($c in @(Get-Categories)) { [ordered]@{ Name = [string]$c; Count = @($script:AppsConfig | Where-Object { $_.Category -eq $c }).Count } } } @())
+    $o.categories = @(UI-Try {
+        $cnt = @{}; foreach ($a in @($script:AppsConfig)) { $k = "$($a.Category)"; if ($cnt.ContainsKey($k)) { $cnt[$k]++ } else { $cnt[$k] = 1 } }
+        foreach ($c in @(Get-Categories)) { [ordered]@{ Name = [string]$c; Count = $(if ($cnt.ContainsKey("$c")) { [int]$cnt["$c"] } else { 0 }) } } } @())
     $o.packs = @(UI-Try { foreach ($p in @($script:AppLists)) { [ordered]@{ Name = "$($p.Name)"; Apps = @(foreach ($a in @($p.Apps)) { UI-AppOut $a }) } } } @())
     $o.scripts = @(UI-Try {
         foreach ($s in @($script:Scripts)) {
@@ -274,7 +276,7 @@ function UI-BuildState {
         $c = UI-GetServerCfg
         $urls = @()
         if ($script:UI_Lan) { $urls = @(@(Get-LocalIPv4) | Where-Object { $_ -and $_ -notlike '127.*' } | ForEach-Object { if ($script:UI_HttpsPort -gt 0) { "https://$($_):$($script:UI_HttpsPort)/" } else { "http://$($_):$($script:UI_Port)/" } }) }
-        [ordered]@{ Port = [int]$c.Port; Lan = [bool]$c.Lan; OpenBrowser = [bool]$c.OpenBrowser; Running = [int]$script:UI_Port; lanUrls = $urls; hideWin = [bool]$script:UI_Hidden; canHide = ([Environment]::OSVersion.Platform -eq 'Win32NT') }
+        [ordered]@{ Port = [int]$c.Port; Lan = [bool]$c.Lan; OpenBrowser = [bool]$c.OpenBrowser; Running = [int]$script:UI_Port; lanUrls = $urls }
     } @{}
     $o.ui = UI-GetPrefs
     $o.remoteCount = UI-Try { @(Get-FleetPcs).Count + @(Get-FleetCreds).Count } 0
@@ -1620,18 +1622,6 @@ function UI-BuildOps {
         UI-Result $(if ($d) { [string]$d } else { '' })
     }
     UI-Op 'ui.stop' $false $false 'Stop' { param($a) $script:UI_StopAfter = $true; UI-Result 1 }
-    UI-Op 'ui.hidewin' $false $false 'Hide the PowerShell window' {
-        param($a)
-        $on = [bool]$a.on
-        $ok = $true
-        if ($on) {
-            $script:UI_Sync.Beat = [datetime]::UtcNow.Ticks
-            $ok = Hide-ItbConsole
-        } else { Show-ItbConsole }
-        $script:UI_Sync.HideWin = [bool]($on -and $ok)
-        UI-PublishState
-        UI-Result @{ ok = $ok; hidden = [bool]$script:UI_Hidden; note = [string]$script:UI_HideNote }
-    }
 }
 
 # ---- request from the queue (main thread) ------------------------------------------------------
@@ -1796,112 +1786,6 @@ function UI-ReloadData {
 
 # Main thread: finishes the worker tasks that reported their end (reload + publish BEFORE the browser sees
 # them finished), and watches dead / cancelled workers.
-# ---- hide / show the PowerShell window while the Web UI is open (v4.29.0) ----------------------
-$script:UI_Hidden = $false; $script:UI_HiddenHwnd = [IntPtr]::Zero
-function Initialize-ItbWin {
-    if ([Environment]::OSVersion.Platform -ne 'Win32NT') { return $false }
-    try {
-        if (-not ('ItbWin2' -as [type])) {
-            Add-Type -TypeDefinition @'
-using System;
-using System.Collections.Generic;
-using System.Runtime.InteropServices;
-public static class ItbWin2 {
-    delegate bool EnumProc(IntPtr h, IntPtr l);
-    [DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow();
-    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
-    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
-    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
-    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
-    [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint f);
-    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
-    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
-    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint c);
-    public static IntPtr RootOwner(IntPtr h) { return h == IntPtr.Zero ? IntPtr.Zero : GetAncestor(h, 3); }
-    public static IntPtr[] TopWindows(uint pid) {
-        List<IntPtr> l = new List<IntPtr>();
-        EnumWindows(delegate (IntPtr h, IntPtr x) {
-            uint p; GetWindowThreadProcessId(h, out p);
-            if (p == pid && IsWindowVisible(h) && GetWindow(h, 4) == IntPtr.Zero) l.Add(h);
-            return true;
-        }, IntPtr.Zero);
-        return l.ToArray();
-    }
-}
-'@
-        }
-        return $true
-    } catch { return $false }
-}
-# Candidate windows that show this console, best first: the console window, its root owner (Windows Terminal /
-# ConPTY pseudo console), then the top-level windows of the ancestor processes (terminal host).
-function Get-ItbWindowCandidates {
-    $l = New-Object System.Collections.ArrayList
-    if (-not (Initialize-ItbWin)) { return @() }
-    try {
-        $h = [ItbWin2]::GetConsoleWindow()
-        if ($h -ne [IntPtr]::Zero) {
-            if ([ItbWin2]::IsWindowVisible($h)) { [void]$l.Add($h) }
-            $o = [ItbWin2]::RootOwner($h)
-            if ($o -ne [IntPtr]::Zero -and $o -ne $h -and [ItbWin2]::IsWindowVisible($o) -and -not $l.Contains($o)) { [void]$l.Add($o) }
-        }
-        $cur = $PID
-        for ($i = 0; $i -lt 8; $i++) {
-            $pp = $null; try { $pp = (Get-CimInstance Win32_Process -Filter "ProcessId=$cur" -ErrorAction Stop).ParentProcessId } catch { break }
-            if (-not $pp -or $pp -eq $cur) { break }
-            foreach ($w in @([ItbWin2]::TopWindows([uint32]$pp))) { if (-not $l.Contains($w)) { [void]$l.Add($w) } }
-            $cur = $pp
-        }
-    } catch { }
-    return @($l)
-}
-function Get-ItbWindowHandle {
-    $c = @(Get-ItbWindowCandidates)
-    if ($c.Count) { return $c[0] }
-    return [IntPtr]::Zero
-}
-# Hides the window and VERIFIES it: ShowWindow(0) alone can silently do nothing (pseudo consoles, other owner).
-function Hide-ItbConsole {
-    $script:UI_HideNote = ''
-    foreach ($h in @(Get-ItbWindowCandidates)) {
-        try {
-            [void][ItbWin2]::ShowWindow($h, 0)
-            Start-Sleep -Milliseconds 120
-            if (-not [ItbWin2]::IsWindowVisible($h)) { $script:UI_HiddenHwnd = $h; $script:UI_Hidden = $true; return $true }
-        } catch { }
-    }
-    # last resort: minimize (it stays in the taskbar but out of the way)
-    foreach ($h in @(Get-ItbWindowCandidates)) {
-        try {
-            [void][ItbWin2]::ShowWindow($h, 6)
-            Start-Sleep -Milliseconds 120
-            if ([ItbWin2]::IsIconic($h) -or -not [ItbWin2]::IsWindowVisible($h)) { $script:UI_HiddenHwnd = $h; $script:UI_Hidden = $true; $script:UI_HideNote = 'minimized'; return $true }
-        } catch { }
-    }
-    return $false
-}
-function Show-ItbConsole {
-    $h = $script:UI_HiddenHwnd
-    $script:UI_Hidden = $false
-    if ($null -eq $h -or $h -eq [IntPtr]::Zero) { return }
-    try { [void][ItbWin2]::ShowWindow($h, 5); [void][ItbWin2]::ShowWindow($h, 9); [void][ItbWin2]::SetForegroundWindow($h) } catch { }
-    $script:UI_HiddenHwnd = [IntPtr]::Zero
-}
-# Called from the main loop: when the browser stopped answering the heartbeat, bring the window back.
-function UI-CheckBeat {
-    if (-not $script:UI_Hidden -or -not $script:UI_Sync) { return }
-    $b = [int64]0; try { $b = [int64]$script:UI_Sync.Beat } catch { }
-    if ($b -le 0) { return }
-    $age = ([datetime]::UtcNow - (New-Object DateTime ($b, [DateTimeKind]::Utc))).TotalSeconds
-    if ($age -gt 15) {
-        Show-ItbConsole
-        try { $script:UI_Sync.HideWin = $false } catch { }
-        UI-PublishState
-        UI-Banner -Url $script:UI_Url -Lan $script:UI_Lan
-        Write-Host ""
-        Write-Host " The browser was closed or lost: the PowerShell window is visible again." -ForegroundColor Yellow
-    }
-}
 
 function UI-Housekeep {
     $sync = $script:UI_Sync
@@ -2045,7 +1929,7 @@ function W($ctx, [int]$code, [string]$body, [string]$ct, $extra) {
         $r.AddHeader('X-Content-Type-Options', 'nosniff')
         $r.AddHeader('X-Frame-Options', 'DENY')
         $r.AddHeader('Referrer-Policy', 'no-referrer')
-        $r.AddHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; worker-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        $r.AddHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
         if ($extra) { foreach ($k in @($extra.Keys)) { $r.AddHeader([string]$k, [string]$extra[$k]) } }
         $b = [System.Text.Encoding]::UTF8.GetBytes($body)
         $r.ContentLength64 = $b.Length
@@ -2115,7 +1999,7 @@ function Handle($ctx) {
     if (-not (Authed $req)) { W $ctx 401 '{"ok":false,"error":"unauthorized"}' $null $null; return }
     if ($m -eq 'GET') {
         if ($path -eq '/api/state') { W $ctx 200 ([string]$sync.State) $null $null; return }
-        if ($path -eq '/api/ping') { $sync.Beat = [datetime]::UtcNow.Ticks; $rk = @($sync.Running.Keys); W $ctx 200 (J @{ ok = $true; busy = [bool]($rk.Count -gt 0); job = [string]($rk | Select-Object -First 1); jobs = @($rk); seq = [int]$sync.Seq; stop = [bool]$sync.Stopping }) $null $null; return }
+        if ($path -eq '/api/ping') { $rk = @($sync.Running.Keys); W $ctx 200 (J @{ ok = $true; busy = [bool]($rk.Count -gt 0); job = [string]($rk | Select-Object -First 1); jobs = @($rk); seq = [int]$sync.Seq; stop = [bool]$sync.Stopping }) $null $null; return }
         if ($path -eq '/api/job') {
             $j = $sync.Jobs[[string]$req.QueryString['id']]
             if (-not $j) { W $ctx 200 '{"ok":false,"error":"task not found"}' $null $null; return }
@@ -2191,7 +2075,6 @@ function UI-MainLoop {
     $item = $null
     while (-not $sync.Stop) {
         UI-Housekeep
-        UI-CheckBeat
         if ($sync.Queue.TryDequeue([ref]$item)) {
             UI-HandleItem $item
             $item = $null
@@ -2309,7 +2192,6 @@ function Start-WebUI {
             if ($sync.Queue.TryDequeue([ref]$it)) { UI-Reply $it.Ctx 503 @{ ok = $false; error = 'stopped' } } else { Start-Sleep -Milliseconds 60 }
         }
         UI-KillWorkers
-        if ($script:UI_Hidden) { Show-ItbConsole }
         $sync.Stop = $true
         UI-SetHooks $false
         $script:UI_JobActive = $false; $script:UI_QuickOp = $false; $script:UI_Job = $null
@@ -2529,8 +2411,6 @@ button,input,select,textarea{font:inherit;color:inherit}
 .app.collapsed .brand b,.app.collapsed .brand small,.app.collapsed .nav .sec,.app.collapsed .nav a span,.app.collapsed .nav a .cnt,.app.collapsed .sidefoot span{display:none}
 .app.collapsed .nav a{justify-content:center}
 .sidefoot{border-top:1px solid var(--line);padding:10px;display:flex;gap:6px;align-items:center}
-.hidebox{padding:8px 10px 0}.hidebox:empty{display:none}.hidebox .sw span{font-size:12px;white-space:normal;line-height:1.25}
-.app.collapsed .hidebox .sw span{display:none}
 .sidefoot .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);flex:none;box-shadow:0 0 0 3px rgba(34,197,94,.15)}
 .sidefoot .dot.busy{background:var(--warn);box-shadow:0 0 0 3px rgba(245,158,11,.18);animation:pulse 1.2s infinite}
 .sidefoot .dot.off{background:var(--err)}
@@ -2841,7 +2721,6 @@ html[data-theme=light] .term{background:#0b1016}
       <div><b>ITToolBox</b><small id="brandSub">Web UI</small></div>
     </div>
     <nav class="nav" id="nav"></nav>
-    <div class="hidebox" id="hideBox"></div>
     <div class="sidefoot"><div class="dot" id="srvDot"></div><span id="srvTxt">...</span></div>
   </aside>
   <div class="scrim" data-a="closeSide"></div>
@@ -3020,7 +2899,7 @@ var ES = {
   'PCs, default logins and login definitions (no passwords)': 'PCs, logins por defecto y definiciones de login (sin contrase\u00f1as)', 'Remote Box': 'Remote Box',
   'Runs': 'Se ejecuta', 'Runs as': 'Cuenta', 'While I am logged on (as me)': 'Mientras tenga la sesi\u00f3n iniciada (como yo)', 'Even with nobody logged on (SYSTEM account)': 'Incluso sin nadie con sesi\u00f3n (cuenta SYSTEM)', 'SYSTEM (no session needed)': 'SYSTEM (sin sesi\u00f3n)',
   'Offline': 'Sin conexi\u00f3n', 'No answer to ping or to the WinRM / file sharing ports. It is checked again in the background.': 'No responde a ping ni a los puertos WinRM / archivos. Se vuelve a comprobar en segundo plano.', 'Default credential for this PC': 'Credencial predeterminada de este PC', '(none: current account or the credential assigned in the list)': '(ninguna: cuenta actual o la credencial asignada en la lista)', 'Credential': 'Credencial', 'It is used when you leave "Run with" on its default. You can still choose another one each time.': 'Se usa cuando dejas "Ejecutar con" por defecto. Siempre puedes elegir otra.', "Each PC's default (else saved for it, else current account)": 'La predeterminada de cada PC (si no, la guardada para \u00e9l, si no, la cuenta actual)',
-  'Hide the PowerShell window': 'Ocultar la ventana de PowerShell', 'It comes back by itself if this page is closed.': 'Reaparece sola si se cierra esta pagina.', 'The window could not be hidden.': 'No se pudo ocultar la ventana.',
+ 
   'Connected': 'Conectado', 'Working...': 'Trabajando...', 'Disconnected': 'Desconectado',
   'Apps': 'Apps', 'Categories': 'Categor\u00edas', 'Packs': 'Packs', 'Devices': 'Dispositivos', 'apps': 'apps',
   'System information': 'Informaci\u00f3n del sistema', 'Platform': 'Plataforma', 'PowerShell': 'PowerShell', 'Administrator': 'Administrador',
@@ -3624,23 +3503,7 @@ function buildNav() {
   var m = s.meta || {};
   $('#brandSub').innerHTML = [('v' + (m.version || '?') + ' \u00b7 ' + (m.platform || '')), (m.machine || ''), (m.ps ? 'PowerShell ' + m.ps : '')].filter(Boolean).map(function (x) { return '<span title="' + esc(x) + '">' + esc(x) + '</span>'; }).join('');
   $('#searchTxt').textContent = t('Search');
-  renderHideBox(s);
 }
-function renderHideBox(s) {
-  var w = (s && s.webui) || {}, b = $('#hideBox'); if (!b) { return; }
-  if (!w.canHide) { b.innerHTML = ''; return; }
-  b.innerHTML = sw('hideWinChk', !!w.hideWin, t('Hide the PowerShell window'), 'title="' + esc(t('It comes back by itself if this page is closed.')) + '"');
-  var c = $('#hideWinChk'); if (c) { c.addEventListener('change', function () { var on = c.checked; quick('ui.hidewin', { on: on }).then(function (r) { if (r && r.ok === false) { c.checked = false; toast(t('The window could not be hidden.'), 'warn'); } }).catch(function () { c.checked = !on; }); }); }
-}
-/* heartbeat from a Web Worker so a background tab still answers (the PowerShell window returns when it stops) */
-(function () {
-  try {
-    var src = 'setInterval(function(){fetch(' + JSON.stringify(location.origin + '/api/ping?hb=1') + ',{cache:"no-store",credentials:"same-origin"}).catch(function(){});},3000);';
-    var w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
-    window.addEventListener('pagehide', function () { try { w.terminate(); } catch (e) { } });
-  } catch (e) { }
-  setInterval(function () { fetch('/api/ping?hb=1', { cache: 'no-store', credentials: 'same-origin' }).catch(function () { }); }, 4000);
-})();
 function navLabel(id) { if (id === 'rfiles') { return t('Remote files'); } var n = NAV.filter(function (x) { return x.id === id; })[0]; return n ? t(n.l) : id; }
 function go(p, force) {
   if (!PAGES[p]) { p = 'dashboard'; }

@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.32.1
+    ITToolBox v4.33.0
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -61,6 +61,14 @@
                    Description, Code }
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
+
+    CHANGELOG v4.33.0:
+      DEL   Web UI: "Hide the PowerShell window" removed (it did not work reliably). Gone with it: the user32
+            P/Invoke window code (Add-Type with DllImport, a common antivirus trigger), the page heartbeat
+            Web Worker and the blob worker CSP exception.
+      PERF  Web UI state refresh about 2x faster with large catalogs: category counts in one pass instead of
+            one scan per category, risk tags without array growth / pipelines (same results).
+      PERF  Scheduled Wake on LAN: the PC list is read once instead of once per PC.
 
     CHANGELOG v4.32.1:
       FIX   Agent mode on a PC where Microsoft Defender blocks the script: preparing the agent now adds a Defender

@@ -3,6 +3,14 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.33.0:
+  DEL   Web UI: "Hide the PowerShell window" removed (it did not work reliably). Gone with it: the user32
+        P/Invoke window code (Add-Type with DllImport, a common antivirus trigger), the page heartbeat
+        Web Worker and the blob worker CSP exception.
+  PERF  Web UI state refresh about 2x faster with large catalogs: category counts in one pass instead of
+        one scan per category, risk tags without array growth / pipelines (same results).
+  PERF  Scheduled Wake on LAN: the PC list is read once instead of once per PC.
+
 CHANGELOG v4.32.1:
   FIX   Agent mode on a PC where Microsoft Defender blocks the script: preparing the agent now adds a Defender
         exclusion for the agent folder BEFORE copying the script (step shown in the log; removed when agent

@@ -203,9 +203,9 @@ function Get-CatalogPlan {
 # Remote .ps1 URLs an app would execute (the app itself and/or its prerequisite).
 function Get-AppScriptUrls {
     param([hashtable]$App)
-    $u = @()
-    if ($App.Type -eq "Script")         { $u += $App.ID }
-    if ($App.Prereq.Type -eq "Script")  { $u += $App.Prereq.ID }
+    $u = [System.Collections.Generic.List[object]]::new()
+    if ($App.Type -eq "Script")         { $u.Add($App.ID) }
+    if ($App.Prereq.Type -eq "Script")  { $u.Add($App.Prereq.ID) }
     return @($u)
 }
 
@@ -213,14 +213,14 @@ function Get-AppScriptUrls {
 # [HTTP] downloads over an unencrypted connection.
 function Get-AppRiskTag {
     param([hashtable]$App)
-    $t = @()
-    $urls = @()
-    if ($App.Type -eq "Download")           { $urls += $App.ID }
-    if ($App.Type -eq "GitHub")             { $urls += "https://github.com/$(($App.ID -split '\|')[0])" }
-    if ($App.Prereq.Type -eq "Download")    { $urls += $App.Prereq.ID }
-    if ((Get-AppScriptUrls $App).Count -gt 0) { $t += "SCRIPT" }
-    if ($urls.Count -gt 0)                    { $t += "DL" }
-    if (@($urls | Where-Object { $_ -match '^http://' }).Count -gt 0) { $t += "HTTP" }
+    # same result as before, without growing arrays or pipelines (called for every app on every UI refresh)
+    $pt = if ($App.Prereq) { "$($App.Prereq.Type)" } else { '' }
+    $dl = $false; $http = $false
+    if ($App.Type -eq "Download") { $dl = $true; if ("$($App.ID)" -match '^http://') { $http = $true } }
+    if ($App.Type -eq "GitHub")   { $dl = $true }
+    if ($pt -eq "Download")       { $dl = $true; if ("$($App.Prereq.ID)" -match '^http://') { $http = $true } }
+    $t = @(); if ($App.Type -eq "Script" -or $pt -eq "Script") { $t += "SCRIPT" }
+    if ($dl) { $t += "DL" }; if ($http) { $t += "HTTP" }
     return ($t -join " ")
 }
 
