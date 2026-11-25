@@ -183,6 +183,11 @@ function Enable-ItbAgent {
             Set-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -Name LocalAccountTokenFilterPolicy -Value 1 -Type DWord -Force
         } $log
     }
+    Invoke-FleetStep "Microsoft Defender: exclude the agent folder (so the script copy is not blocked)" {
+        if (-not (Get-Command Add-MpPreference -ErrorAction SilentlyContinue)) { return 'Defender cmdlets not available (other antivirus?): add the exclusion by hand' }
+        try { Add-MpPreference -ExclusionPath $dir -ErrorAction Stop; return "excluded: $dir" }
+        catch { return "could not add it ($("$($_.Exception.Message)".Split("`n")[0])): add the exclusion by hand if the agent is blocked" }
+    } $log
     Invoke-FleetStep "Copy this script to $dest" {
         if ((Resolve-Path -LiteralPath $ScriptPath).Path -ne $dest) { Copy-Item -LiteralPath $ScriptPath -Destination $dest -Force }
         $cfgJson = ([ordered]@{ Group = $Group; AllowFrom = $AllowFrom; Workgroup = [bool]$Workgroup; Version = $SCRIPT_VERSION; Enabled = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') } | ConvertTo-Json)
@@ -222,6 +227,9 @@ function Disable-ItbAgent {
         if ((Test-Path -LiteralPath $f) -and ((Get-Content -LiteralPath $f -Raw | ConvertFrom-Json).Workgroup -eq $true)) {
             Remove-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -Name LocalAccountTokenFilterPolicy -ErrorAction Stop
         }
+    } $log
+    Invoke-FleetStep 'Remove the Defender exclusion of the agent folder' {
+        if (Get-Command Remove-MpPreference -ErrorAction SilentlyContinue) { try { Remove-MpPreference -ExclusionPath (Get-ItbAgentDir) -ErrorAction Stop } catch { } }
     } $log
     Invoke-FleetStep 'Remove the agent folder' { Remove-Item -LiteralPath (Get-ItbAgentDir) -Recurse -Force -ErrorAction Stop } $log
     if ($DisableRemoting) { Invoke-FleetStep 'Disable PowerShell remoting' { Disable-PSRemoting -Force | Out-Null } $log }
@@ -265,6 +273,7 @@ function Get-ItbAgentStatus {
     try { $o.Firewall = [bool](Get-NetFirewallRule -DisplayName $script:ItbAgentRule -ErrorAction Stop | Where-Object { $_.Enabled -eq 'True' }) } catch { }
     $f = Join-Path (Get-ItbAgentDir) 'ITToolBox.ps1'
     if (Test-Path -LiteralPath $f) { $o.Script = $true; try { $m = [regex]::Match([IO.File]::ReadAllText($f), '\$SCRIPT_VERSION\s*=\s*"([\d.]+)"'); if ($m.Success) { $o.Version = $m.Groups[1].Value } } catch { } }
+    if (-not $o.Script -and $o.Task -ne 'Not installed') { $o.Task += ' (agent script missing: antivirus may have quarantined it - check Windows Security > Protection history)' }
     try { $o.Listening = (@(Find-ItbPcs -Seconds 1 -NoBroadcast -Extra @('127.0.0.1') -NoSave -Group $cfg.Group).Count -gt 0) } catch { }
     return [pscustomobject]$o
 }

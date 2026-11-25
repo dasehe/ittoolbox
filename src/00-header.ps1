@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.32.0
+    ITToolBox v4.32.1
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -61,6 +61,12 @@
                    Description, Code }
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
+
+    CHANGELOG v4.32.1:
+      FIX   Agent mode on a PC where Microsoft Defender blocks the script: preparing the agent now adds a Defender
+            exclusion for the agent folder BEFORE copying the script (step shown in the log; removed when agent
+            mode is turned off), so the copy is not quarantined and the SYSTEM task can answer discovery.
+            Agent status reports the Defender exclusion and, when the agent script is missing, says it may have been quarantined.
 
     CHANGELOG v4.32.0:
       NEW   Remote Box (orchestrator) can UPDATE ITToolBox on the agent PCs: it builds a clean copy of this
