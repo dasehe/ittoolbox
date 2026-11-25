@@ -1,6 +1,6 @@
-# ITToolBox v4.31.2 - Documentacion de producto y manual de usuario
+# ITToolBox v4.32.0 - Documentacion de producto y manual de usuario
 
-> Version documentada: **4.31.2** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
+> Version documentada: **4.32.0** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
 
 ---
 
@@ -345,6 +345,7 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 
 | Version | Cambios principales |
 |---|---|
+| **4.32.0** | Remote Box: el orquestador actualiza ITToolBox en los agentes (copia limpia, SHA-256, backup y rollback; consola `[U]`, web, IA `remote_update`, marca de version antigua). Credencial *Manual* (usuario / contrasena al momento) en todas las acciones remotas. Tarea programada Wake on LAN solo con el rol Orquestador. |
 | **4.31.2** | Web: las barras de accion de la seleccion (Instalar, Desinstalar, Actualizaciones, Catalogo, Scripts, Wake on LAN, Remote Box) salen UNA sola vez, arriba bajo la cabecera (fija al desplazar), igual en todos los menus. |
 | **4.31.1** | Web Instalar / Desinstalar: las acciones de la seleccion (Instalar / Desinstalar, En otros PCs, Anadir a pack, Limpiar) tambien arriba, junto a 'desde un script' y 'Comprobar'. |
 | **4.31.0** | Ocultar ventana PS corregido (ventana real + verificacion + latido con URL absoluta). NetAgent: boton Start y proveedor arriba, acciones con titulos legibles, ordenadas y buscables; opciones avanzadas para crear / editar / duplicar / borrar acciones (exportables; la IA las usa por su descripcion o por lo que ejecutan). |
