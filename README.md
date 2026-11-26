@@ -1,7 +1,5 @@
 # ITToolBox
 
-[![CI](https://github.com/dasehe/ittoolbox/actions/workflows/ci.yml/badge.svg)](https://github.com/dasehe/ittoolbox/actions/workflows/ci.yml)
-
 **Language:** English · [Español (España)](README.es.md)
 
 Toolbox for **Windows** system administrators in **a single PowerShell file** (`ITToolBox.ps1`), with no installation and no dependencies. It manages the software of one or many PCs, keeps it in sync from a shared catalog and can be used from the console, from a **built-in web UI** or in **natural language** with a local AI. The program runs in **English** by default, with **Spanish (Spain)** selectable in Settings.
@@ -59,6 +57,6 @@ Web UI options: `-Port <n>`, `-Lan` (reachable from the local network), `-NoBrow
   - After changing `ITToolBox.ps1`: `./tools/split.ps1` regenerates `src/`.
   - After changing `src/`: `./tools/build.ps1` regenerates `ITToolBox.ps1` (checks that it parses); `./tools/build.ps1 -Check` verifies they match byte for byte.
 - **`tests/`**: `tests/Invoke-Checks.ps1` (fast checks without Pester, also on Linux pwsh) and Pester 5 tests (`Invoke-Pester ./tests`): parsing, pure ASCII, clean delivery, consistent versions, `src/` = script, data / JSON / sync round trips, progress helpers, AI self-test and, on Windows, winget (with `ITB_CATALOG_CHECK=1` every catalog ID is verified).
-- **CI** (GitHub Actions, `windows-latest`, PowerShell 7 and Windows PowerShell 5.1): build `-Check`, Pester and `-UISelfTest` on every push to `main`.
+- **Tests run locally** before every version (`tests/Invoke-Checks.ps1`, Pester). The GitHub Actions workflow (`windows-latest`, PowerShell 7 and 5.1) is disabled; it can be run by hand.
 - **`catalog/ITToolBox_SysAdmin_Apps.json`**: sample catalog for system and network administrators (importable / syncable).
 - **Documentation:** English is the default; every change is documented in both `docs/Documentation.md` and `docs/Documentacion.md` (and both READMEs).
