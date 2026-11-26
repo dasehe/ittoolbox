@@ -74,7 +74,7 @@ El script es ASCII puro.
 ### 3.1c Historial, inventario, tareas programadas y despliegue remoto (4.15.0)
 - **Historial** (`[8]` > `H`, web Datos y sync > *Historial*, IA `show_history`): cada instalacion, desinstalacion, actualizacion, instalacion forzada y accion remota queda en `%LOCALAPPDATA%\ITToolBox\logs\history.jsonl` (fecha, usuario, PC, origen consola/web/IA/tarea, accion, app, resultado, codigo de salida). Filtro, exportar a CSV y borrar (YES). Rota a los 5 MB.
 - **Inventario** (`[8]` > `I`, web Instalar > *Informe de inventario* o Datos y sync > *Inventario*, IA `inventory_report`): instalada o no, version instalada (`winget export --include-versions` o registro) y si hay actualizacion, de cada app del catalogo. Informe CSV + HTML en `%LOCALAPPDATA%\ITToolBox\reports`.
-- **Tareas programadas** (`[9]` > `T`, web Servicios > *Tareas programadas*, IA `schedule_task` / `list_scheduled_tasks` / `delete_scheduled_task`): *UpgradeAll* (winget upgrade --all), *Sync* (catalogo desde el origen por defecto, solo cambios seguros, https) o *Inventory*, diaria o semanal a una hora. Se crean en el Programador de tareas (`\ITToolBox\`) y ejecutan el script oculto con `-RunTask`, como tu usuario, elevado y con la sesion iniciada (no se guarda contrasena). Cada ejecucion deja un log (se guardan 30) y entradas en el historial.
+- **Tareas programadas** (`[9]` > `T`, web Servicios > *Tareas programadas*, IA `schedule_task` / `list_scheduled_tasks` / `delete_scheduled_task`): *UpgradeAll* (winget upgrade --all), *Sync* (catalogo desde el origen por defecto, solo cambios seguros, https) *Inventory* o *Wake* (Wake on LAN de PCs guardados; solo con el rol Orquestador, 4.32.0), diaria o semanal a una hora. Se crean en el Programador de tareas (`\ITToolBox\`) y ejecutan el script oculto con `-RunTask`: como tu usuario, elevado y con la sesion iniciada (no se guarda contrasena), o como **SYSTEM** sin sesion (4.29.0). Cada ejecucion deja un log (se guardan 30) y entradas en el historial.
 - **Despliegue remoto por WinRM** (Instalar / Desinstalar > `R`, web *En otros PCs*, IA `deploy_apps` con riesgo *danger*): instala o desinstala las apps elegidas en otros equipos en paralelo. Comprueba WinRM primero, admite otras credenciales, localiza winget en el destino aunque no este en el PATH, descarga y verifica SHA-256 en cada PC y resuelve las apps GitHub localmente. Resultado por PC y app, y entradas en el historial. Las apps *Script* no se despliegan en remoto.
 
 ### 3.1d Remote Box: modo agente y orquestador (4.16.0; renombrado y ampliado en 4.18.0, menu `[R]`, seccion Tools)
@@ -98,6 +98,8 @@ Dos papeles dentro del mismo script. Las ordenes viajan por **WinRM** (PowerShel
 - **Selector de archivos local (4.20.1):** en la web, los dialogos *Enviar archivos*, *Subir* y *Descargar* tienen **Examinar...** para elegir rutas de ESTE PC (op `local.list`, `Get-ItbLocalList`); se pueden marcar varios archivos / carpetas o elegir la carpeta destino de una descarga.
 - **Gestor de credenciales (4.20.0):** `[C]` / tarjeta *Credenciales* de la web / IA `list_credentials` (nunca devuelve contrasenas). Cada credencial = nombre, usuario, contrasena protegida con **DPAPI** de Windows (solo este usuario en este PC puede usarla), nota y lista de PCs (`*` = todos, incluido este). Fichero `%LOCALAPPDATA%\ITToolBox\fleet\creds.json`. Requiere Windows.
 - **Ejecutar con (4.20.0):** toda accion remota (instalar, scripts, energia, enviar archivos, explorador, probar conexion) acepta `-Auth`: `current` (permisos del propio script, p. ej. admin; por defecto), `ask` (usuario y contrasena en consola), `auto` (la credencial asignada a cada PC; sin asignar = actual) o el nombre de una credencial guardada. Los PCs se agrupan por credencial (`Split-FleetAuth`, `Invoke-FleetAuthSplit`). IA: parametro `credential`.
+- **Estado y credencial por PC (4.29.0):** los PCs que no responden salen en rojo *Sin conexion* (ping / 5985 / 445 / 135); cada PC puede tener su credencial por defecto (`Cred` en `known.json`), que *Ejecutar con* usa por defecto. La exportacion / importacion incluye la seccion *Remote* (PCs, logins sin contrasenas, intervalo; `Merge-FleetImport`).
+- **Defender (4.32.1):** al preparar el agente se anade una exclusion de Microsoft Defender para `%ProgramData%\ITToolBox\Agent` antes de copiar el script (se quita al apagar el modo agente). Si el estado dice que falta el script del agente, revisa *Seguridad de Windows > Historial de proteccion*.
 - **Ayuda WinRM**: el cliente arranca el servicio WinRM y, fuera de dominio, ofrece anadir los destinos a *TrustedHosts*; un fallo explica la causa probable (acceso denegado, nombre, firewall / agente apagado). Guia integrada: `[R]` > `[8]` y tarjeta *Como funciona* de la web.
 - **Modo de inicio "Modo Agente" (4.17.0):** opcion `[4]` de la pantalla de inicio (o *Ajustes > Modo de inicio*, tambien en los ajustes de la web). Activa directamente el modo agente (reutiliza el ambito / grupo guardados; fuera de dominio permite administradores locales remotos, y *Apagar* lo revierte) y muestra el estado: `LISTO` = este PC puede ser descubierto y controlado desde el orquestador. `[R]` refrescar, `[O]` apagar, `[M]` menu principal, `[Q]` salir (el agente sigue en segundo plano).
 
@@ -146,7 +148,7 @@ Agente de red en lenguaje natural sobre un Ollama local o de la LAN, **y herrami
 ### 3.6 Modo IA (menu [A])
 - Menu: `[1]` chat, `[2]` proveedores y modelos, `[3]` instalar / configurar Ollama o LM Studio (winget), `[4]` iniciar Ollama en segundo plano, `[5]` autotest sin modelo.
 - **Proveedores:** Ollama (`/api/*`) y compatibles OpenAI v1 (LM Studio, llama.cpp, vLLM, LocalAI, OpenAI...), locales o en red.
-- **~50 acciones** agrupadas en: core, catalogo, instalar, packs, datos, servicios, scripts, wol, ia, ajustes, ayuda (`help_topic`, `explain_error_code`) y navegacion.
+- **~80 acciones** agrupadas en: core, catalogo, instalar, packs, datos, servicios, scripts, wol, ia, ajustes, ayuda (`help_topic`, `explain_error_code`) y navegacion.
 - **Nombres tolerantes a errores:** si no hay coincidencia, la IA dice que **no la ha encontrado**, ofrece las **coincidencias mas aproximadas** y, como otra opcion, **buscarla** en Winget / Store. No busca ni instala hasta que el usuario elige.
 - **Descripciones (4.14.12):** `list_apps` muestra la descripcion de cada app y su busqueda tambien mira en ella; `app_info` y los resumenes de `add_app` / `edit_app` la muestran, y ambas aceptan `description`. Puedes preguntar *"para que sirve Tftpd64"* o *"que app tengo para medir ancho de banda"*.
 - **Modelo de seguridad:** solo acciones registradas; riesgo `safe` (se ejecuta), `confirm` (plan + s/N) y `danger` (escribir YES). Los nombres los resuelve el **codigo**; la IA nunca inventa IDs. Claves API cifradas con DPAPI.
@@ -271,6 +273,8 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 **Verificar un instalador propio:** `[4]` > editar > `[8]` SHA-256 (pega el del fabricante o `C` para calcularlo); `[9]` coincidencia para desinstalar.
 **Ver el historial / hacer inventario:** `[8]` > `H` / `I`.
 **Actualizar todo cada noche:** `[9]` > `T` > `N` > *UpgradeAll* > diaria > hora.
+**Actualizar ITToolBox en los agentes:** `[R]` > `[U]` > PCs > YES (web: marca los PCs > *Actualizar ITToolBox*).
+**Encender PCs cada manana:** con el rol Orquestador, `[9]` > `T` > `N` > *Wake* > PCs > diaria > hora.
 **Instalar en otros PCs:** `[1]` > marca apps > `R` > equipos (`PC01, PC02` o `@C:\lista.txt`) > YES.
 **Anadir una app de GitHub:** `[4]` > `[3]` > `[3]` GitHub release > `propietario/repo|*x64.msi`.
 **Cambiar la descripcion de una app:** `[4]` > editar > `[7]` (`-` la vacia); en la web, Catalogo > editar > *Descripcion*; o pideselo a la IA.
@@ -290,7 +294,7 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 ### 5.5 Usar la interfaz web
 1. PowerShell como Administrador > `.\ITToolBox.ps1 -UI`, o menu principal `[W]`.
 2. Se abre el navegador con un enlace que lleva una clave de acceso (no lo compartas). Si no se abre, copia el enlace que muestra la consola.
-3. Navega con la barra lateral (o `Ctrl+K`). En Instalar / Desinstalar marca apps con un clic y usa la barra inferior. El boton de terminal de la barra superior abre el menu clasico equivalente a la pagina.
+3. Navega con la barra lateral (o `Ctrl+K`). En Instalar / Desinstalar marca apps con un clic y usa la barra de acciones de la seleccion (arriba, bajo la cabecera; igual en todas las paginas). El boton de terminal de la barra superior abre el menu clasico equivalente a la pagina.
 4. Las tareas muestran su estado en un panel compacto. Si el programa pregunta algo aparece un dialogo con botones (Confirmar, Si / No, opciones, interruptores o un campo de texto); *Cancelar tarea* la termina y *Detalles* muestra la salida de consola.
 5. Ajustes > Apariencia / Comportamiento / Terminal para personalizarla. Ajustes > Inicio del programa = "Abrir la interfaz web" para que arranque siempre asi.
 6. Para salir: boton "Detener la interfaz web" (Servicios o Ajustes) o `[Q]` en la consola; vuelves al menu clasico.
@@ -318,11 +322,12 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 | El sync rechaza apps de tipo `Apt` | Catalogo creado con 4.13.x (Linux): quita esas apps del JSON |
 | "SHA-256 NO COINCIDE" al instalar | El fabricante publico otra version en la misma URL o el archivo fue alterado: verifica el nuevo hash y actualizalo (`[8]`) |
 | Al desinstalar una app Download pregunta entre varios programas | Rellena *Uninstall match* con el nombre exacto o el `{ProductCode}` MSI |
+| Defender bloquea ITToolBox (p. ej. `VirTool:PowerShell/Revwinrez.A`) | Falso positivo por WinRM / tareas SYSTEM: anade una exclusion para la carpeta del script (y en los agentes `%ProgramData%\ITToolBox\Agent`, desde 4.32.1 automatica), restaura el archivo desde el Historial de proteccion y, si quieres, envialo como falso positivo a Microsoft (WDSI) |
 | PCs remotos: Descubrir no encuentra nada | En cada PC: `[R]` > `[7]` > Preparar (modo agente). Deben estar en tu LAN o en las subredes que escribas; el ambito del agente (por defecto su subred) debe incluir tu IP; si usaste *grupo*, escribe el mismo. |
 | Despliegue remoto: "Access denied" | Usuario / contrasena incorrectos o no es administrador alli: usa *otras credenciales* (`DOMINIO\usuario` o `PC\admin`). Fuera de dominio, el agente debe prepararse con la opcion *grupo de trabajo*. |
 | Despliegue remoto: "WinRM not reachable" | Activa PowerShell remoting en el destino (`Enable-PSRemoting -Force` o GPO), firewall de WinRM (5985) y que el equipo resuelva por nombre; en workgroup anade el destino a `TrustedHosts` |
 | Despliegue remoto: "winget not found on this PC" | Instala App Installer en el destino (o usa apps Download / GitHub) |
-| Tarea programada no se ejecuta | Solo corre con tu sesion iniciada; revisa `[9]` > `T` > `L` (log) y que el script siga en la misma ruta |
+| Tarea programada no se ejecuta | Como usuario solo corre con tu sesion iniciada (o creala como SYSTEM); revisa `[9]` > `T` > `L` (log) y que el script siga en la misma ruta |
 | App GitHub: "no file matches" | Ajusta el patron (`|*x64.msi`); el error lista los archivos de la ultima version |
 | LAN: el navegador avisa del certificado | Es autofirmado: compara el SHA-256 con el que muestra la consola y acepta |
 | Tras sincronizar faltan descripciones | El catalogo remoto no las trae: las locales se conservan; las apps nuevas llegan sin ella |
