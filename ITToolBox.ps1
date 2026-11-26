@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.33.0
+    ITToolBox v4.33.1
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -61,6 +61,11 @@
                    Description, Code }
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
+
+    CHANGELOG v4.33.1:
+      CHG   Language labels: English is the default; Spanish is shown as "Spanish (Spain)" / "Espanol (Espana)"
+            in the console language menu and the web language selectors. Documentation in English by default
+            (README.md, docs/Documentation.md) with a Spanish (Spain) version (README.es.md, docs/Documentacion.md).
 
     CHANGELOG v4.33.0:
       DEL   Web UI: "Hide the PowerShell window" removed (it did not work reliably). Gone with it: the user32
@@ -731,7 +736,7 @@ try {
 try { $Host.UI.RawUI.BackgroundColor = "Black" } catch {}
 Clear-Host
 
-$SCRIPT_VERSION    = "4.33.0"
+$SCRIPT_VERSION    = "4.33.1"
 $script:CliArgs    = @($args)                # command line (-UI -Port N -Lan -NoBrowser -UISelfTest), read by Module 16
 $ScriptPath        = $PSCommandPath          # Path to this script (for self-modification)
 $script:AppsConfig = @()                     # App database (in memory)
@@ -15746,8 +15751,8 @@ Path of the translation JSON ||| Ruta del JSON de traduccion
 File not found. ||| Archivo no encontrado.
 Imported {0} string(s). ||| Importadas {0} cadena(s).
 Current language: {0} ||| Idioma actual: {0}
-[1] English (en-US) ||| [1] Ingles (en-US)
-[2] Spanish (es-ES) ||| [2] Espanol (es-ES)
+[1] English (en-US, default) ||| [1] Ingles (en-US, por defecto)
+[2] Spanish (Spain, es-ES) ||| [2] Espanol (Espana, es-ES)
 [3] Other language (translated by the AI) ||| [3] Otro idioma (traducido por la IA)
 [4] Translate the whole program now with the AI ||| [4] Traducir ahora todo el programa con la IA
 [5] Export / import translation file ||| [5] Exportar / importar archivo de traduccion
@@ -16792,7 +16797,7 @@ function Show-LanguageMenu {
         Show-Header
         Show-PageTitle 'LANGUAGE'
         Write-Host ("  Current language: {0}" -f $script:AI_State.Lang) -ForegroundColor Gray
-        Show-PageFooter "[1] English (en-US)`n[2] Spanish (es-ES)`n[3] Other language (translated by the AI)`n[4] Translate the whole program now with the AI`n[5] Export / import translation file`n[V] Back"
+        Show-PageFooter "[1] English (en-US, default)`n[2] Spanish (Spain, es-ES)`n[3] Other language (translated by the AI)`n[4] Translate the whole program now with the AI`n[5] Export / import translation file`n[V] Back"
         switch ((Read-Host).Trim().ToUpper()) {
             '1' { [void](AI-SetLanguage 'en-US') }
             '2' {
@@ -26725,9 +26730,9 @@ PAGES.settings = {
       '<div>' + sw('cfTs', c.termTs, t('Show timestamps'), 'data-c="cfg" data-k="termTs"') + '</div>' +
       '<div class="row"><span style="width:150px">' + esc(t('Text size')) + '</span>' + seg('termFont', [[11.5, 'S'], [12.5, 'M'], [14, 'L'], [15.5, 'XL']], c.termFont) + '</div></div></div>' +
       '<div class="card"><h3>' + ico('globe') + esc(t('Language')) + '</h3><div class="sub">&nbsp;</div><div class="form">' +
-      '<label class="f">' + esc(t('Interface language')) + '<select class="in" id="cfLang"><option value="auto" ' + (c.lang === 'auto' ? 'selected' : '') + '>' + esc(t('Automatic')) + ' (' + esc(ai.lang || 'en-US') + ')</option><option value="en" ' + (c.lang === 'en' ? 'selected' : '') + '>English</option><option value="es" ' + (c.lang === 'es' ? 'selected' : '') + '>Espa\u00f1ol</option></select></label>' +
+      '<label class="f">' + esc(t('Interface language')) + '<select class="in" id="cfLang"><option value="auto" ' + (c.lang === 'auto' ? 'selected' : '') + '>' + esc(t('Automatic')) + ' (' + esc(ai.lang || 'en-US') + ')</option><option value="en" ' + (c.lang === 'en' ? 'selected' : '') + '>English</option><option value="es" ' + (c.lang === 'es' ? 'selected' : '') + '>Espa\u00f1ol (Espa\u00f1a)</option></select></label>' +
       '<div>' + btn(t('Language and translation (classic menu)'), 'menuRun', { sm: 1, ic: 'term', data: 'data-id="Show-LanguageMenu"' }) + '</div>' +
-      '<label class="f">' + esc(t('Program language')) + '<select class="in" id="cfPLang"><option value="en-US" ' + (low(ai.lang).indexOf('en') === 0 ? 'selected' : '') + '>English (en-US)</option><option value="es-ES" ' + (low(ai.lang).indexOf('es') === 0 ? 'selected' : '') + '>Espa\u00f1ol (es-ES)</option>' +
+      '<label class="f">' + esc(t('Program language')) + '<select class="in" id="cfPLang"><option value="en-US" ' + (low(ai.lang).indexOf('en') === 0 ? 'selected' : '') + '>English (en-US)</option><option value="es-ES" ' + (low(ai.lang).indexOf('es') === 0 ? 'selected' : '') + '>Espa\u00f1ol (Espa\u00f1a, es-ES)</option>' +
       (low(ai.lang).indexOf('en') !== 0 && low(ai.lang).indexOf('es') !== 0 && ai.lang ? '<option selected value="' + esc(ai.lang) + '">' + esc(ai.lang) + '</option>' : '') + '</select></label></div></div>' +
       aiProvCard() +
       '<div class="card"><h3>' + ico('play') + esc(t('Program start')) + '</h3><div class="sub">' + esc(t('Program')) + '</div><div class="form"><label class="f">' + esc(t('Program start')) + '<select class="in" id="cfMode">' +

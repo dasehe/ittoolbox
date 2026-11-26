@@ -1,6 +1,8 @@
-# ITToolBox v4.33.0 - Documentacion de producto y manual de usuario
+# ITToolBox v4.33.1 - Documentacion de producto y manual de usuario
 
-> Version documentada: **4.33.0** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
+**Idioma:** [English](Documentation.md) · Español (España)
+
+> Version documentada: **4.33.1** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
 
 ---
 
@@ -20,7 +22,7 @@
 - **IA local:** controla toda la aplicacion hablando (Ollama, LM Studio o cualquier servidor compatible OpenAI, en el PC o en la LAN). La IA solo puede ejecutar acciones registradas, nunca comandos libres. Tolera errores de escritura: si un nombre no esta en el catalogo propone las coincidencias mas cercanas y la busqueda en Winget / MS Store.
 - **NetAgent:** agente de red en lenguaje natural (ping, descubrimiento, nmap, Wi-Fi, DNS, traceroute...).
 - **Seguridad por diseno:** todo codigo remoto se muestra y se aprueba, certificados fijados por huella SHA-256, claves de API cifradas con DPAPI, el script nunca se reescribe si no parsea.
-- **Bilingue:** ingles y espanol, ampliable a otros idiomas con traduccion por IA.
+- **Bilingue:** ingles (por defecto) y espanol (Espana), ampliable a otros idiomas con traduccion por IA.
 
 **Para quien:** administradores de sistemas, equipos de soporte TI, laboratorios y cualquiera que prepare o mantenga muchos PCs Windows.
 
@@ -160,7 +162,7 @@ Agente de red en lenguaje natural sobre un Ollama local o de la LAN, **y herrami
 - Desde el servidor: importar un archivo servido, fijarlo como **origen por defecto**, ejecutar un `.ps1` servido, abrir la carpeta en el Explorador, publicar.
 
 ### 3.8 Ajustes (menu [S])
-`[1]` Idioma (ingles, espanol, otro idioma traducido por la IA, exportar/importar `<datos>/i18n/<idioma>.json`). `[2]` Modo de inicio: Preguntar / **UI Mode** / **Verbose Mode** / **AI Mode**. Cada opcion esta en un solo sitio: sync al inicio y certificados en Datos y sync, arranque del servidor HTTP en Servicios, proveedores de IA en Modo IA.
+`[1]` Idioma (**ingles, por defecto**; **espanol (Espana, es-ES)**; otro idioma traducido por la IA; exportar/importar `<datos>/i18n/<idioma>.json`). `[2]` Modo de inicio: Preguntar / **UI Mode** / **Verbose Mode** / **AI Mode**. Cada opcion esta en un solo sitio: sync al inicio y certificados en Datos y sync, arranque del servidor HTTP en Servicios, proveedores de IA en Modo IA.
 
 ### 3.9 Interfaz web (menu [W], `-UI`)
 - **Arranque:** `.\ITToolBox.ps1 -UI` (opciones `-Port N`, `-Lan`, `-NoBrowser`); tambien menu principal `[W]`, pantalla de inicio (`[1]` UI Mode) o Ajustes > Modo de arranque = UI. Se abre el navegador por defecto (como usuario de escritorio, no elevado). En la consola: `[O]` reabre el navegador, `[Q]` detiene la interfaz y vuelve al menu clasico.
@@ -249,7 +251,8 @@ Catalogo max. 5 MB, 2000 apps, 200 packs, 500 scripts; script individual max. 26
 1. Guarda `ITToolBox.ps1` en una carpeta con escritura (se reescribe a si mismo).
 2. Abre **PowerShell como Administrador** y ejecuta `.\ITToolBox.ps1` (si hace falta, `Set-ExecutionPolicy Bypass -Scope Process`).
 3. Pantalla de inicio con tres opciones: `[1]` **UI Mode** (interfaz web, ENTER), `[2]` **Verbose Mode** (menus de consola) y `[3]` **AI Mode**. Para no verla y entrar siempre en uno: `[S]` > `[2]`.
-4. Si falta winget, el script intenta instalarlo.
+4. El programa arranca en **ingles**. Para espanol (Espana): `[S]` > `[1]` > `[2]`, o en la web Ajustes > *Idioma del programa* / *Idioma de la interfaz*.
+5. Si falta winget, el script intenta instalarlo.
 
 ### 5.2 Menu principal
 Mismo orden y nombres que la barra lateral de la interfaz web:
@@ -350,6 +353,7 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 
 | Version | Cambios principales |
 |---|---|
+| **4.33.1** | Ingles por defecto con la opcion Espanol (Espana) explicita en los menus de idioma; documentacion en ingles (por defecto) y espanol (Espana). |
 | **4.33.0** | Retirado 'Ocultar la ventana de PowerShell' (y su codigo P/Invoke y latido). Refresco del estado de la web ~2x mas rapido con catalogos grandes (conteo de categorias en una pasada, etiquetas de riesgo sin pipelines). |
 | **4.32.1** | Modo agente: al preparar el PC se anade una exclusion de Microsoft Defender para la carpeta del agente ANTES de copiar el script (se quita al apagar el modo agente); el estado avisa si falta el script del agente (posible cuarentena). |
 | **4.32.0** | Remote Box: el orquestador actualiza ITToolBox en los agentes (copia limpia, SHA-256, backup y rollback; consola `[U]`, web, IA `remote_update`, marca de version antigua). Credencial *Manual* (usuario / contrasena al momento) en todas las acciones remotas. Tarea programada Wake on LAN solo con el rol Orquestador. |

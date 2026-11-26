@@ -1851,8 +1851,8 @@ Path of the translation JSON ||| Ruta del JSON de traduccion
 File not found. ||| Archivo no encontrado.
 Imported {0} string(s). ||| Importadas {0} cadena(s).
 Current language: {0} ||| Idioma actual: {0}
-[1] English (en-US) ||| [1] Ingles (en-US)
-[2] Spanish (es-ES) ||| [2] Espanol (es-ES)
+[1] English (en-US, default) ||| [1] Ingles (en-US, por defecto)
+[2] Spanish (Spain, es-ES) ||| [2] Espanol (Espana, es-ES)
 [3] Other language (translated by the AI) ||| [3] Otro idioma (traducido por la IA)
 [4] Translate the whole program now with the AI ||| [4] Traducir ahora todo el programa con la IA
 [5] Export / import translation file ||| [5] Exportar / importar archivo de traduccion
@@ -2897,7 +2897,7 @@ function Show-LanguageMenu {
         Show-Header
         Show-PageTitle 'LANGUAGE'
         Write-Host ("  Current language: {0}" -f $script:AI_State.Lang) -ForegroundColor Gray
-        Show-PageFooter "[1] English (en-US)`n[2] Spanish (es-ES)`n[3] Other language (translated by the AI)`n[4] Translate the whole program now with the AI`n[5] Export / import translation file`n[V] Back"
+        Show-PageFooter "[1] English (en-US, default)`n[2] Spanish (Spain, es-ES)`n[3] Other language (translated by the AI)`n[4] Translate the whole program now with the AI`n[5] Export / import translation file`n[V] Back"
         switch ((Read-Host).Trim().ToUpper()) {
             '1' { [void](AI-SetLanguage 'en-US') }
             '2' {

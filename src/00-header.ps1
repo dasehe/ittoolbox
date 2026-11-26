@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.33.0
+    ITToolBox v4.33.1
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -61,6 +61,11 @@
                    Description, Code }
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
+
+    CHANGELOG v4.33.1:
+      CHG   Language labels: English is the default; Spanish is shown as "Spanish (Spain)" / "Espanol (Espana)"
+            in the console language menu and the web language selectors. Documentation in English by default
+            (README.md, docs/Documentation.md) with a Spanish (Spain) version (README.es.md, docs/Documentacion.md).
 
     CHANGELOG v4.33.0:
       DEL   Web UI: "Hide the PowerShell window" removed (it did not work reliably). Gone with it: the user32

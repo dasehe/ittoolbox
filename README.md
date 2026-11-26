@@ -2,60 +2,63 @@
 
 [![CI](https://github.com/dasehe/ittoolbox/actions/workflows/ci.yml/badge.svg)](https://github.com/dasehe/ittoolbox/actions/workflows/ci.yml)
 
-Caja de herramientas para administradores de sistemas **Windows** en **un único archivo PowerShell** (`ITToolBox.ps1`), sin instalación ni dependencias. Gestiona el software de uno o varios PCs, lo sincroniza desde un catálogo compartido y se puede usar desde la consola, desde una **interfaz web integrada** o en **lenguaje natural** con una IA local.
+**Language:** English · [Español (España)](README.es.md)
 
-**Versión actual:** 4.33.0 · [Documentación completa](docs/Documentacion.md) · [Changelog](CHANGELOG.md)
+Toolbox for **Windows** system administrators in **a single PowerShell file** (`ITToolBox.ps1`), with no installation and no dependencies. It manages the software of one or many PCs, keeps it in sync from a shared catalog and can be used from the console, from a **built-in web UI** or in **natural language** with a local AI. The program runs in **English** by default, with **Spanish (Spain)** selectable in Settings.
 
-## Características
+**Current version:** 4.33.1 · [Full documentation](docs/Documentation.md) ([ES](docs/Documentacion.md)) · [Changelog](CHANGELOG.md)
 
-- **Software:** instalar, desinstalar y actualizar apps (winget, MS Store, instaladores `.exe`/`.msi`/`.msix` y scripts remotos), por selección, categoría o pack; requisitos previos encadenados; verificacion SHA-256 de instaladores.
-- **Catálogo:** apps (con descripción de qué hace cada una), categorías (también vacías) y packs guardados dentro del propio script; búsqueda en winget, plantillas de instalación silenciosa.
-- **Administración:** historial auditable, informe de inventario (CSV/HTML), tareas programadas (como usuario o SYSTEM; actualizar todo, sync, inventario, Wake on LAN) y despliegue remoto por WinRM; apps desde la última release de GitHub.
-- **Remote Box (4.18):** un PC es *Orquestador* o *Agente* (excluyentes). El *agente* se deja listo para recibir órdenes (WinRM + firewall acotado + tarea oculta que responde al descubrimiento); el *orquestador* descubre los PCs, instala apps / packs / scripts, envía archivos, explora y modifica sus carpetas (explorador remoto), obtiene archivos, comprueba las apps instaladas, guarda credenciales por PC (DPAPI) o usa usuario / contraseña manual al momento, controla la energía (encender por Wake on LAN, apagar, reiniciar, programar, cancelar), los añade a Wake on LAN con la MAC detectada y **actualiza ITToolBox en los agentes** (copia limpia verificada con SHA-256, backup y rollback). Menú `[R]`, página web *Remote Box* (Tools), `-EnableAgent` para despliegue masivo.
-- **Sync:** catálogo `AppsDB.json` compartido (URL, Nextcloud, Google Drive, OneDrive, Dropbox, GitHub, carpeta o servidor HTTP propio) con vista previa antes de aplicar.
-- **Exportar / importar:** apps, packs, scripts, Wake on LAN y **ajustes de la app** (interfaz web, proveedores IA, NetAgent, sync, servidor HTTP).
-- **Herramientas:** biblioteca de scripts PowerShell, Wake on LAN con escaneo de red, **NetAgent** (herramientas de red con o sin IA: ping, descubrimiento, nmap, Wi-Fi, DNS...; presets y acciones propias editables).
-- **Modo IA:** controla la aplicación hablando (Ollama, LM Studio o cualquier servidor compatible OpenAI, local o en la LAN). Solo ejecuta acciones registradas, con confirmación según el riesgo.
-- **Interfaz web** (`-UI`): todo el programa en el navegador, con diálogos nativos, **barras de progreso**, **tareas en paralelo** (procesos aparte salvo conflicto), temas y ajustes. Sin instalar nada (.NET HttpListener).
-- **Seguridad:** el código remoto se revisa y aprueba, certificados fijados por huella SHA-256, claves de API cifradas con DPAPI, la interfaz web solo escucha en localhost con clave de acceso.
+## Features
 
-## Requisitos
+- **Software:** install, uninstall and update apps (winget, MS Store, `.exe`/`.msi`/`.msix` installers and remote scripts), by selection, category or pack; chained prerequisites; SHA-256 verification of installers.
+- **Catalog:** apps (with a description of what each one does), categories (also empty) and packs stored inside the script itself; winget search, silent install templates.
+- **Administration:** auditable history, inventory report (CSV/HTML), scheduled tasks (as user or SYSTEM; update all, sync, inventory, Wake on LAN) and remote deployment over WinRM; apps from the latest GitHub release.
+- **Remote Box:** a PC is either *Orchestrator* or *Agent*. The *agent* is prepared to receive orders (WinRM + scoped firewall + hidden task that answers discovery); the *orchestrator* discovers the PCs, installs apps / packs / scripts, sends and gets files, browses and edits their folders (remote explorer), checks installed apps, keeps credentials per PC (DPAPI) or uses a user / password typed on the spot, controls power (Wake on LAN, shut down, restart, schedule, cancel), adds them to Wake on LAN with the detected MAC and **updates ITToolBox on the agents** (clean copy verified with SHA-256, backup and rollback). Menu `[R]`, web page *Remote Box*, `-EnableAgent` for mass deployment.
+- **Sync:** shared `AppsDB.json` catalog (URL, Nextcloud, Google Drive, OneDrive, Dropbox, GitHub, folder or own HTTP server) with a preview before applying.
+- **Export / import:** apps, packs, scripts, Wake on LAN, Remote Box PCs and **app settings** (web UI, AI providers, NetAgent, sync, HTTP server).
+- **Tools:** PowerShell script library, Wake on LAN with network scan, **NetAgent** (network tools with or without AI: ping, discovery, nmap, Wi-Fi, DNS...; presets and editable custom actions).
+- **AI Mode:** drive the application by talking (Ollama, LM Studio or any OpenAI-compatible server, local or on the LAN). It only runs registered actions, with confirmation by risk.
+- **Web UI** (`-UI`): the whole program in the browser, with native dialogs, **progress bars**, **parallel tasks**, themes and settings, English / Español (España). Nothing to install (.NET HttpListener).
+- **Security:** remote code is reviewed and approved, certificates pinned by SHA-256, API keys and credentials encrypted with DPAPI, the web UI listens on localhost only with an access key.
+
+## Requirements
 
 - Windows 10 / 11
-- Windows PowerShell 5.1 o PowerShell 7+
-- Ejecutar como **Administrador**
-- winget (si falta, el script intenta instalarlo)
-- Opcional: Ollama / LM Studio para el Modo IA y el chat de NetAgent
+- Windows PowerShell 5.1 or PowerShell 7+
+- Run as **Administrator**
+- winget (if missing, the script tries to install it)
+- Optional: Ollama / LM Studio for AI Mode and the NetAgent chat
 
-> **Microsoft Defender** puede marcar el script como falso positivo (p. ej. `VirTool:PowerShell/Revwinrez.A`, por WinRM y tareas SYSTEM). Añade una exclusión para su carpeta; en los agentes se crea sola desde 4.32.1. Ver *Solución de problemas* en la documentación.
+> **Microsoft Defender** may flag the script as a false positive (e.g. `VirTool:PowerShell/Revwinrez.A`, because of WinRM and SYSTEM tasks). Add an exclusion for its folder; on agents it is created automatically since 4.32.1. See *Troubleshooting* in the documentation.
 
-## Uso rápido
+## Quick start
 
 ```powershell
-# PowerShell como Administrador, en una carpeta con permiso de escritura
+# PowerShell as Administrator, in a writable folder
 Set-ExecutionPolicy Bypass -Scope Process
-.\ITToolBox.ps1            # pantalla de inicio: UI Mode / Verbose Mode / AI Mode
-.\ITToolBox.ps1 -UI        # abre directamente la interfaz web
+.\ITToolBox.ps1            # start screen: UI Mode / Verbose Mode / AI Mode / Agent Mode
+.\ITToolBox.ps1 -UI        # opens the web UI directly
 ```
 
-Opciones de la interfaz web: `-Port <n>`, `-Lan` (accesible desde la red local), `-NoBrowser`. Autotest: `.\ITToolBox.ps1 -UISelfTest`.
+Web UI options: `-Port <n>`, `-Lan` (reachable from the local network), `-NoBrowser`. Self-test: `.\ITToolBox.ps1 -UISelfTest`. Language: `[S]` > `[1]` (console) or Settings (web).
 
-> El script **se reescribe a sí mismo** para guardar apps, packs, scripts y ajustes: guárdalo en una carpeta con escritura y no muevas los marcadores `# <<NOMBRE_START>>` / `# <<NOMBRE_END>>`. La versión publicada va **limpia de datos**: sincroniza o importa tu catálogo al empezar.
+> The script **rewrites itself** to store apps, packs, scripts and settings: keep it in a writable folder and do not move the `# <<NAME_START>>` / `# <<NAME_END>>` markers. The published version is **clean of data**: sync or import your catalog to start.
 
-## Estructura del repositorio
+## Repository layout
 
-| Archivo | Contenido |
+| File | Content |
 |---|---|
-| `ITToolBox.ps1` | El programa completo (un solo archivo, ASCII puro) |
-| `docs/Documentacion.md` | Brochure, características, especificaciones técnicas, manual de usuario y solución de problemas |
-| `CHANGELOG.md` | Historial detallado de versiones |
+| `ITToolBox.ps1` | The whole program (one file, pure ASCII) |
+| `docs/Documentation.md` / `docs/Documentacion.md` | Brochure, features, technical specification, user manual and troubleshooting (English / Spanish) |
+| `CHANGELOG.md` | Detailed version history |
 
-## Desarrollo
+## Development
 
-- **`ITToolBox.ps1`** es el artefacto que se distribuye (un solo archivo que se reescribe a sí mismo).
-- **`src/`** es la misma fuente partida por módulos (`00-header.ps1`, `01-module-1-...`, ...), para revisar y comparar cambios con comodidad.
-  - Tras cambiar `ITToolBox.ps1`: `./tools/split.ps1` regenera `src/`.
-  - Tras cambiar `src/`: `./tools/build.ps1` regenera `ITToolBox.ps1` (comprueba que parsea); `./tools/build.ps1 -Check` verifica que coinciden byte a byte.
-- **`tests/`**: `tests/Invoke-Checks.ps1` (checks rápidos sin Pester, también en Linux pwsh) y pruebas Pester 5 (`Invoke-Pester ./tests`): parseo, ASCII puro, entrega limpia, versiones coherentes, `src/` = script, ida y vuelta de datos / JSON / sync, ayudas de progreso, autotest de IA y, en Windows, winget (con `ITB_CATALOG_CHECK=1` verifica cada ID del catálogo).
-- **CI** (GitHub Actions, `windows-latest`, PowerShell 7 y Windows PowerShell 5.1): build `-Check`, Pester y `-UISelfTest` en cada push a `main`.
-- **`catalog/ITToolBox_SysAdmin_Apps.json`**: catálogo de ejemplo para administradores de sistemas y redes (importable / sincronizable).
+- **`ITToolBox.ps1`** is the distributed artifact (a single self-rewriting file).
+- **`src/`** is the same source split by module (`00-header.ps1`, `01-module-1-...`, ...), for review and diffs.
+  - After changing `ITToolBox.ps1`: `./tools/split.ps1` regenerates `src/`.
+  - After changing `src/`: `./tools/build.ps1` regenerates `ITToolBox.ps1` (checks that it parses); `./tools/build.ps1 -Check` verifies they match byte for byte.
+- **`tests/`**: `tests/Invoke-Checks.ps1` (fast checks without Pester, also on Linux pwsh) and Pester 5 tests (`Invoke-Pester ./tests`): parsing, pure ASCII, clean delivery, consistent versions, `src/` = script, data / JSON / sync round trips, progress helpers, AI self-test and, on Windows, winget (with `ITB_CATALOG_CHECK=1` every catalog ID is verified).
+- **CI** (GitHub Actions, `windows-latest`, PowerShell 7 and Windows PowerShell 5.1): build `-Check`, Pester and `-UISelfTest` on every push to `main`.
+- **`catalog/ITToolBox_SysAdmin_Apps.json`**: sample catalog for system and network administrators (importable / syncable).
+- **Documentation:** English is the default; every change is documented in both `docs/Documentation.md` and `docs/Documentacion.md` (and both READMEs).

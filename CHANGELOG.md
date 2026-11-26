@@ -3,6 +3,11 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.33.1:
+  CHG   Language labels: English is the default; Spanish is shown as "Spanish (Spain)" / "Espanol (Espana)"
+        in the console language menu and the web language selectors. Documentation in English by default
+        (README.md, docs/Documentation.md) with a Spanish (Spain) version (README.es.md, docs/Documentacion.md).
+
 CHANGELOG v4.33.0:
   DEL   Web UI: "Hide the PowerShell window" removed (it did not work reliably). Gone with it: the user32
         P/Invoke window code (Add-Type with DllImport, a common antivirus trigger), the page heartbeat
