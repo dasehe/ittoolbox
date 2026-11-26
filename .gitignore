@@ -1,9 +1,3 @@
 *.tmp
 *.bak
 ITToolBox.ps1.tmp
-
-# Claude / AI assistant files (kept private, not in the repo)
-CLAUDE.md
-CLAUDE.local.md
-.claude/
-AGENTS.md
