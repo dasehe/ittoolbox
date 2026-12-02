@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.33.1
+    ITToolBox v4.33.2
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -61,6 +61,12 @@
                    Description, Code }
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
+
+    CHANGELOG v4.33.2:
+      CHG   Agent update: the smoke test on the target (a hidden powershell -ExecutionPolicy Bypass run of the
+            new copy before the swap) is removed. Microsoft Defender flagged the script (Trojan:Win32/Powbr.A!MTB,
+            AMSI) and this block was one of the parts that tipped the verdict. SHA-256 + syntax check, .bak and
+            the automatic rollback when the agent does not stay running are unchanged.
 
     CHANGELOG v4.33.1:
       CHG   Language labels: English is the default; Spanish is shown as "Spanish (Spain)" / "Espanol (Espana)"
@@ -736,7 +742,7 @@ try {
 try { $Host.UI.RawUI.BackgroundColor = "Black" } catch {}
 Clear-Host
 
-$SCRIPT_VERSION    = "4.33.1"
+$SCRIPT_VERSION    = "4.33.2"
 $script:CliArgs    = @($args)                # command line (-UI -Port N -Lan -NoBrowser -UISelfTest), read by Module 16
 $ScriptPath        = $PSCommandPath          # Path to this script (for self-modification)
 $script:AppsConfig = @()                     # App database (in memory)
@@ -4899,8 +4905,7 @@ function Receive-FleetFiles {
 # ---- Remote update of the agent (v4.32.0) ------------------------------------------------------
 # The orchestrator pushes a CLEAN copy of this script (every data section reset: no catalog, scripts, keys or
 # settings leave this PC) to the agents. On the target: SHA-256 + syntax check, .bak, swap, restart the SYSTEM
-# task; if the task does not stay Running the previous copy (and task definition) is restored. A smoke test of the new
-# copy runs first, before the running agent is touched.
+# task; if the task does not stay Running the previous copy (and task definition) is restored.
 function Test-FleetOutdated {
     param([string]$Version)
     try { return ([version]"$Version" -lt [version]$SCRIPT_VERSION) } catch { return $false }
@@ -4987,32 +4992,6 @@ $script:RemoteAgentUpdateSb = {
         if ($h -ne $Sha) { throw 'Checksum mismatch: the file was damaged in transit (nothing changed).' }
         $tk = $null; $er = $null; [void][Management.Automation.Language.Parser]::ParseFile($new, [ref]$tk, [ref]$er)
         if ($er -and @($er).Count -gt 0) { throw "The new script does not parse on this PC: $($er[0].Message) (nothing changed)." }
-        # Smoke test BEFORE touching the running agent: start the new copy as an agent for a few seconds in a
-        # scratch folder and on a spare UDP port; it must exit 0 and log its start line.
-        $smoke = Join-Path ([IO.Path]::GetTempPath()) ('itb_smoke_' + [Guid]::NewGuid().ToString('N')); $smokeBad = ''
-        try {
-            [void](New-Item -ItemType Directory -Path $smoke -Force)
-            $sf = Join-Path $smoke 'ITToolBox.ps1'; Copy-Item -LiteralPath $new -Destination $sf -Force
-            $so = Join-Path $smoke 'out.txt'; $se = Join-Path $smoke 'err.txt'
-            $env:ITB_AGENT_DIR = $smoke; $env:ITB_AGENT_PORT = [string](Get-Random -Minimum 49200 -Maximum 49900); $env:ITB_AGENT_MAX = '3'
-            $psx = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-            $sp = Start-Process -FilePath $psx -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $sf + '"'), '-Agent') -WindowStyle Hidden -PassThru -RedirectStandardOutput $so -RedirectStandardError $se
-            if (-not $sp.WaitForExit(90000)) { try { & taskkill.exe /PID $sp.Id /T /F 2>&1 | Out-Null } catch { }; $smokeBad = 'it did not finish its 3-second test run' }
-            elseif ($sp.ExitCode -ne 0) { $smokeBad = "exit code $($sp.ExitCode)" }
-            $slog = Join-Path $smoke 'agent.log'; $lt = ''
-            if (Test-Path -LiteralPath $slog) { $lt = (Get-Content -LiteralPath $slog -Raw -ErrorAction SilentlyContinue) }
-            if (-not $smokeBad -and $lt -notmatch ('agent v' + [regex]::Escape($Ver) + ' started')) { $smokeBad = 'it never wrote its start line' }
-            if (-not $smokeBad -and $lt -match ' error: ([^\r\n]*)') { $smokeBad = "agent error: $($Matches[1])" }
-            if ($smokeBad) {
-                $et = ''; if (Test-Path -LiteralPath $se) { $et = ((Get-Content -LiteralPath $se -Raw -ErrorAction SilentlyContinue) -replace '\s+', ' ').Trim() }
-                if ($et.Length -gt 300) { $et = $et.Substring(0, 300) }
-                if ($et) { $smokeBad += " [$et]" }
-            }
-        } finally {
-            Remove-Item Env:\ITB_AGENT_DIR, Env:\ITB_AGENT_PORT, Env:\ITB_AGENT_MAX -ErrorAction SilentlyContinue
-            Remove-Item -LiteralPath $smoke -Recurse -Force -ErrorAction SilentlyContinue
-        }
-        if ($smokeBad) { throw "The new version does not start as an agent on this PC: $smokeBad (nothing changed)." }
         # Save the current setup (script copy, scheduled task definition, agent.json) so it can be put back as it was
         [void](New-Item -ItemType Directory -Path $rb -Force)
         Copy-Item -LiteralPath $cur -Destination $bak -Force

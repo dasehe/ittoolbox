@@ -3,6 +3,12 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.33.2:
+  CHG   Agent update: the smoke test on the target (a hidden powershell -ExecutionPolicy Bypass run of the
+        new copy before the swap) is removed. Microsoft Defender flagged the script (Trojan:Win32/Powbr.A!MTB,
+        AMSI) and this block was one of the parts that tipped the verdict. SHA-256 + syntax check, .bak and
+        the automatic rollback when the agent does not stay running are unchanged.
+
 CHANGELOG v4.33.1:
   CHG   Language labels: English is the default; Spanish is shown as "Spanish (Spain)" / "Espanol (Espana)"
         in the console language menu and the web language selectors. Documentation in English by default

@@ -4,7 +4,7 @@
 
 Toolbox for **Windows** system administrators in **a single PowerShell file** (`ITToolBox.ps1`), with no installation and no dependencies. It manages the software of one or many PCs, keeps it in sync from a shared catalog and can be used from the console, from a **built-in web UI** or in **natural language** with a local AI. The program runs in **English** by default, with **Spanish (Spain)** selectable in Settings.
 
-**Current version:** 4.33.1 · [Full documentation](docs/Documentation.md) ([ES](docs/Documentacion.md)) · [Changelog](CHANGELOG.md)
+**Current version:** 4.33.2 · [Full documentation](docs/Documentation.md) ([ES](docs/Documentacion.md)) · [Changelog](CHANGELOG.md)
 
 ## Features
 
@@ -27,7 +27,7 @@ Toolbox for **Windows** system administrators in **a single PowerShell file** (`
 - winget (if missing, the script tries to install it)
 - Optional: Ollama / LM Studio for AI Mode and the NetAgent chat
 
-> **Microsoft Defender** may flag the script as a false positive (e.g. `VirTool:PowerShell/Revwinrez.A`, because of WinRM and SYSTEM tasks). Add an exclusion for its folder; on agents it is created automatically since 4.32.1. See *Troubleshooting* in the documentation.
+> **Microsoft Defender** may flag the script as a false positive (e.g. `VirTool:PowerShell/Revwinrez.A`, `Trojan:Win32/Powbr.A!MTB`, because of WinRM and SYSTEM tasks). Add an exclusion for its folder; on agents it is created automatically since 4.32.1. See *Troubleshooting* in the documentation.
 
 ## Quick start
 

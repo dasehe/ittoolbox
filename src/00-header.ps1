@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.33.1
+    ITToolBox v4.33.2
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -61,6 +61,12 @@
                    Description, Code }
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
+
+    CHANGELOG v4.33.2:
+      CHG   Agent update: the smoke test on the target (a hidden powershell -ExecutionPolicy Bypass run of the
+            new copy before the swap) is removed. Microsoft Defender flagged the script (Trojan:Win32/Powbr.A!MTB,
+            AMSI) and this block was one of the parts that tipped the verdict. SHA-256 + syntax check, .bak and
+            the automatic rollback when the agent does not stay running are unchanged.
 
     CHANGELOG v4.33.1:
       CHG   Language labels: English is the default; Spanish is shown as "Spanish (Spain)" / "Espanol (Espana)"

@@ -1,8 +1,8 @@
-# ITToolBox v4.33.1 - Product documentation and user manual
+# ITToolBox v4.33.2 - Product documentation and user manual
 
 **Language:** English · [Español (España)](Documentacion.md)
 
-> Documented version: **4.33.1** (script `ITToolBox.ps1` on GitHub `dasehe/ittoolbox`). This document is updated with every new version.
+> Documented version: **4.33.2** (script `ITToolBox.ps1` on GitHub `dasehe/ittoolbox`). This document is updated with every new version.
 
 ---
 
@@ -45,7 +45,7 @@
 
 The script is pure ASCII.
 
-> **Microsoft Defender** may flag the script as a false positive (e.g. `VirTool:PowerShell/Revwinrez.A`, because of WinRM and SYSTEM tasks). See *Troubleshooting*.
+> **Microsoft Defender** may flag the script as a false positive (e.g. `VirTool:PowerShell/Revwinrez.A`, `Trojan:Win32/Powbr.A!MTB`, because of WinRM and SYSTEM tasks). See *Troubleshooting*.
 
 ---
 
@@ -101,7 +101,7 @@ Two roles inside the same script. Orders travel over **WinRM** (PowerShell remot
 - **Run with (4.20.0):** every remote action accepts `-Auth`: `current` (the script's own permissions; default), `ask` (user and password in the console), `auto` (the credential assigned to each PC; none = current) or the name of a saved credential. PCs are grouped by credential (`Split-FleetAuth`, `Invoke-FleetAuthSplit`). AI: `credential` parameter.
 - **Manual credential (4.32.0):** *Run with* on the web offers *Manual: type user and password now* (user / password fields; sent as `manual:<b64>:<b64>` over the local API, `Resolve-FleetAuthFor`, never stored); console `[A]` or `[M]`; the remote explorer asks for it too.
 - **Status and credential per PC (4.29.0):** PCs that do not answer are shown in red *Offline* (ping / 5985 / 445 / 135); each PC can have its default credential (`Cred` in `known.json`). Export / import includes the *Remote* section (PCs, logins without passwords, interval; `Merge-FleetImport`).
-- **Update ITToolBox on the agents (4.32.0):** `[U]` / web *Update ITToolBox* (bulk bar; the card marks versions older than the orchestrator with an arrow) / AI `remote_update`. `Update-FleetAgents`: `Get-ItbCleanScriptText` builds a CLEAN copy of this script (APPSCONFIG, CATEGORIES, LISTS, SYNCCONFIG, SCRIPTS, WOL, AI and NETAGENT sections at their defaults: no catalog, scripts, keys or settings leave this PC), `New-ItbUpdatePackage` writes it to a temp file with SHA-256, it is sent over WinRM to `ProgramData\ITToolBox\Agent\update` and `$script:RemoteAgentUpdateSb` (on the agent) checks SHA-256 and syntax, runs a smoke test (starts the new copy as an agent for 3 s in a temp folder and free port, without touching the running agent), saves `ITToolBox.ps1.bak`, the task definition (`rollback\task.xml`) and `agent.json`, stops the SYSTEM task and `-Agent` processes, swaps the file, starts the task and checks that it keeps running and that the new version logs its start in `agent.log`; on failure it restores everything and checks it works again. Same version = skipped; newer version on the agent = refused unless *Force*. Afterwards it confirms with the UDP beacon. Result per PC in the history.
+- **Update ITToolBox on the agents (4.32.0):** `[U]` / web *Update ITToolBox* (bulk bar; the card marks versions older than the orchestrator with an arrow) / AI `remote_update`. `Update-FleetAgents`: `Get-ItbCleanScriptText` builds a CLEAN copy of this script (APPSCONFIG, CATEGORIES, LISTS, SYNCCONFIG, SCRIPTS, WOL, AI and NETAGENT sections at their defaults: no catalog, scripts, keys or settings leave this PC), `New-ItbUpdatePackage` writes it to a temp file with SHA-256, it is sent over WinRM to `ProgramData\ITToolBox\Agent\update` and `$script:RemoteAgentUpdateSb` (on the agent) checks SHA-256 and syntax, saves `ITToolBox.ps1.bak`, the task definition (`rollback\task.xml`) and `agent.json`, stops the SYSTEM task and `-Agent` processes, swaps the file, starts the task and checks that it keeps running and that the new version logs its start in `agent.log`; on failure it restores everything and checks it works again. Same version = skipped; newer version on the agent = refused unless *Force*. Afterwards it confirms with the UDP beacon. Result per PC in the history.
 - **Scheduled Wake on LAN task (4.32.0):** `Wake` type in *Scheduled tasks* (console, web, AI `schedule_task` with `computers`), only with the Orchestrator role. `Get-ItbWakeList` resolves MAC / broadcast when the task is created (`-WakeList "PC=MAC@bcast;..."`), so it also works as SYSTEM; no PCs = every known PC with a MAC.
 - **Defender (4.32.1):** preparing the agent adds a Microsoft Defender exclusion for `%ProgramData%\ITToolBox\Agent` before copying the script (removed when agent mode is turned off). If the status says the agent script is missing, check *Windows Security > Protection history*.
 - **WinRM help:** the client starts the WinRM service and, outside a domain, offers to add the targets to *TrustedHosts*; a failure explains the likely cause (access denied, name, firewall / agent off). Built-in guide: `[R]` > `[8]` and the *How it works* card on the web.
@@ -240,7 +240,7 @@ Catalog max. 5 MB, 2000 apps, 200 packs, 500 scripts; single script max. 262144 
 - AI: no free execution, confirmation by risk level, names resolved by code.
 - Local audit history (`history.jsonl`) of every software action, including remote ones and scheduled tasks.
 - Remote deployment: WinRM with your account's Kerberos, a saved credential or one typed on the spot (never stored); YES / *danger* confirmation.
-- Agent updates: clean copy (no user data), SHA-256 + syntax check on the target, smoke test, backup and automatic rollback.
+- Agent updates: clean copy (no user data), SHA-256 + syntax check on the target, backup and automatic rollback.
 - Web UI: 127.0.0.1 only by default; on the LAN, HTTPS with its own certificate; random one-time key in the link -> HttpOnly SameSite=Strict cookie; POST with a custom header and Origin check; Host check (DNS rebinding); strict Content-Security-Policy, no external resources; texts always escaped.
 
 ---
@@ -319,7 +319,7 @@ Conventions: in lists, **number** = tick / untick, **T** = all, action letter = 
 |---|---|
 | "Winget not detected" | Install *App Installer* from Microsoft Store or let the script try |
 | "The script ... requires elevation" | Open PowerShell as Administrator |
-| Defender blocks ITToolBox (e.g. `VirTool:PowerShell/Revwinrez.A`) | False positive caused by WinRM / SYSTEM tasks: add an exclusion for the script folder (on agents `%ProgramData%\ITToolBox\Agent`, automatic since 4.32.1), restore the file from Protection history and, optionally, submit it to Microsoft as a false positive (WDSI) |
+| Defender blocks ITToolBox (e.g. `VirTool:PowerShell/Revwinrez.A`, `Trojan:Win32/Powbr.A!MTB` "This script contains malicious content") | False positive caused by WinRM / SYSTEM tasks: add an exclusion for the script folder (on agents `%ProgramData%\ITToolBox\Agent`, automatic since 4.32.1), restore the file from Protection history and, optionally, submit it to Microsoft as a false positive (WDSI) |
 | An app fails with a code other than 0 | `0x8A15002B` / `0x8A150061` = already installed; use `F` to force |
 | `Script path unavailable` | Run the file from disk in a writable folder (not through a pipe / stdin) |
 | Sync says it is not JSON | The link is not downloadable: share the file as "Anyone with the link" |
@@ -348,6 +348,7 @@ Conventions: in lists, **number** = tick / untick, **T** = all, action letter = 
 
 | Version | Main changes |
 |---|---|
+| **4.33.2** | Agent update without the smoke test on the target (it helped trigger the Defender false positive `Trojan:Win32/Powbr.A!MTB`); SHA-256, syntax check, backup and rollback unchanged. |
 | **4.33.1** | English by default with Spanish (Spain) option made explicit in the language menus; documentation in English (default) and Spanish (Spain). |
 | **4.33.0** | "Hide the PowerShell window" removed (with its P/Invoke code and heartbeat). Web state refresh ~2x faster with large catalogs. |
 | **4.32.1** | Agent mode: Defender exclusion for the agent folder before copying the script (removed when agent mode is turned off); status warns if the agent script is missing. |

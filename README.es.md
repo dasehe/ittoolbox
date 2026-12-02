@@ -4,7 +4,7 @@ Caja de herramientas para administradores de sistemas **Windows** en **un único
 
 **Idioma:** [English](README.md) · Español (España)
 
-**Versión actual:** 4.33.1 · [Documentación completa](docs/Documentacion.md) ([EN](docs/Documentation.md)) · [Changelog](CHANGELOG.md)
+**Versión actual:** 4.33.2 · [Documentación completa](docs/Documentacion.md) ([EN](docs/Documentation.md)) · [Changelog](CHANGELOG.md)
 
 ## Características
 
@@ -27,7 +27,7 @@ Caja de herramientas para administradores de sistemas **Windows** en **un único
 - winget (si falta, el script intenta instalarlo)
 - Opcional: Ollama / LM Studio para el Modo IA y el chat de NetAgent
 
-> **Microsoft Defender** puede marcar el script como falso positivo (p. ej. `VirTool:PowerShell/Revwinrez.A`, por WinRM y tareas SYSTEM). Añade una exclusión para su carpeta; en los agentes se crea sola desde 4.32.1. Ver *Solución de problemas* en la documentación.
+> **Microsoft Defender** puede marcar el script como falso positivo (p. ej. `VirTool:PowerShell/Revwinrez.A`, `Trojan:Win32/Powbr.A!MTB`, por WinRM y tareas SYSTEM). Añade una exclusión para su carpeta; en los agentes se crea sola desde 4.32.1. Ver *Solución de problemas* en la documentación.
 
 ## Uso rápido
 
