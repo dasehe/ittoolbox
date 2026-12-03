@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.33.2
+    ITToolBox v4.34.0
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -61,6 +61,17 @@
                    Description, Code }
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
+
+    CHANGELOG v4.34.0:
+      CHG   NetAgent is now an on-demand module: its code moved from ITToolBox.ps1 to
+            modules/ITToolBox.NetAgent.ps1. The first time NetAgent is opened (console menu [7], web page,
+            AI actions netagent_list / netagent_run, call_function on NA-*) ITToolBox loads it from the
+            "modules" folder next to the script or from the local cache, or downloads it from the GitHub tag
+            of its own version (v<version>). It is loaded ONLY if its SHA-256 matches the value built into
+            ITToolBox.ps1; otherwise NetAgent does not open and the reason is shown. The web page shows
+            "Loading the NetAgent module..." with the download in the task panel, then opens as before.
+            NetAgent settings, custom actions and presets stay in ITToolBox.ps1 (same NETAGENT block).
+            ITToolBox.ps1 is about 220 KB smaller. tools/build.ps1 also builds the module and its checksum.
 
     CHANGELOG v4.33.2:
       CHG   Agent update: the smoke test on the target (a hidden powershell -ExecutionPolicy Bypass run of the

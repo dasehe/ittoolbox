@@ -627,6 +627,7 @@ function Invoke-SettingsImport {
                 foreach ($k in 'Url', 'Model', 'MaxSteps', 'HistoryTurns', 'Detail', 'Iface') { if ($n.Config.Contains($k) -and $null -ne $n.Config[$k]) { $script:NA_State.Config[$k] = $n.Config[$k] } }
                 if ([string]$script:NA_State.Config.Url -notmatch '^https?://[^\s]+$') { $script:NA_State.Config.Url = 'http://localhost:11434' }
             }
+            if (@($custom).Count -gt 0 -and -not (Use-NetAgent -Quiet)) { Write-Host " NetAgent custom actions skipped: $($script:NA_LoadError)" -ForegroundColor Yellow; $custom = @() }
             foreach ($c in $custom) {
                 try { $v = NA-ValidateAction $c; $script:NA_State.Custom = @(@($script:NA_State.Custom) | Where-Object { $_ -and $_['name'] -ne $v['name'] }) + @($v) }
                 catch { Write-Host " NetAgent action skipped ($($c['name'])): $($_.Exception.Message)" -ForegroundColor Yellow }
@@ -1159,6 +1160,7 @@ function Show-DataSyncMenu {
 }
 
 function Show-NetAgentMenu {
+    if (-not (Use-NetAgent)) { [void](Read-Host "  Press Enter to continue"); return }
     do {
         Show-Header
         Show-PageTitle "NETAGENT"

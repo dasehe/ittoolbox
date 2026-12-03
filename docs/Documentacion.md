@@ -1,8 +1,8 @@
-# ITToolBox v4.33.2 - Documentacion de producto y manual de usuario
+# ITToolBox v4.34.0 - Documentacion de producto y manual de usuario
 
 **Idioma:** [English](Documentation.md) · Español (España)
 
-> Version documentada: **4.33.2** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
+> Version documentada: **4.34.0** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
 
 ---
 
@@ -134,6 +134,7 @@ Dos papeles dentro del mismo script. Las ordenes viajan por **WinRM** (PowerShel
 
 ### 3.5 NetAgent (menu [7])
 Agente de red en lenguaje natural sobre un Ollama local o de la LAN, **y herramienta de red usable sin IA**. `[1]` acciones rapidas y presets (sin IA), `[2]` agente con IA, `[3]` autotest sin conexion.
+- **Modulo bajo demanda (4.34.0):** el codigo de NetAgent es `modules/ITToolBox.NetAgent.ps1`, no forma parte de `ITToolBox.ps1`. La primera vez que se abre NetAgent (consola, web, IA) se toma de una carpeta `modules` junto al script, de la cache (`<carpeta de datos>\modules\ITToolBox.NetAgent-<version>.ps1`) o se descarga de `https://raw.githubusercontent.com/dasehe/ittoolbox/v<version>/modules/ITToolBox.NetAgent.ps1`, y solo se carga si su SHA-256 coincide con el que lleva el script (`$script:NA_ModuleSha256`). La pagina web muestra *Cargando el modulo NetAgent...* y la descarga en el panel de tareas, y despues se abre como siempre. Los ajustes, acciones propias y presets siguen guardados en el script (bloque NETAGENT).
 - **Sin IA (4.30.0):** `Invoke-NetAgent -NoAI` / `[1]`; dentro del chat de IA, `/rapido`. Lista numerada de acciones por grupos (Red local, Wi-Fi, Descubrimiento, Diagnostico, DNS, Conexiones y seguridad, Archivos, Otras); pregunta los parametros uno a uno con su valor por defecto (`!` cancela) y confirma las acciones `[!]` segun su riesgo. **Presets** = accion + valores: vienen 6 predefinidos (Mi Wi-Fi, Hay internet?, IPs publicas, equipos vivos, ping 8.8.8.8, resolver google.com) y puedes guardar los tuyos (`P<n>` ejecuta, `E` cambia los valores al vuelo, `D<n>` borra los propios). Se guardan en `NA_State.Presets` y viajan con la exportacion de ajustes (grupo NetAgent). Web: pagina NetAgent con lista de acciones, presets y formulario (ops `netagent.plan` / `netagent.run` / `netagent.preset`; vista previa y confirmacion antes de acciones con riesgo).
 - **Opciones avanzadas (4.31.0):** consola `[7]` > `[4]` (o `[A]` en el menu rapido) y web NetAgent > *Advanced options*: **crear, modificar, duplicar y borrar acciones** (titulo, descripcion, riesgo, interprete powershell / cmd, comando con marcadores `{nombre}` que pasan a ser parametros, tiempo maximo y parametros `nombre | tipo | required/optional | descripcion`). Las integradas de tipo comando se editan por completo (se guarda una copia modificada con el mismo nombre; *Restore original* la quita); las de codigo nativo se duplican para cambiar titulo, descripcion, riesgo o parametros; borrar una integrada se puede deshacer (*Bring back deleted built-ins*). Todo se guarda en la app y viaja con la exportacion / importacion de ajustes (grupo NetAgent: `Custom`, `Deleted`, `Presets`). Las acciones se muestran con **titulo legible** (no el nombre interno), por grupos, ordenadas y con buscador. Una accion sin descripcion se describe por lo que ejecuta, y la IA (`netagent_list` / `netagent_run`, y el chat de NetAgent) deduce si es lo que el usuario necesita.
 - **Pagina web NetAgent (4.31.0):** arriba el boton **Start NetAgent**, *Advanced options*, autotest y el proveedor / modelo; debajo, acciones y presets.
@@ -325,6 +326,7 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 | El sync rechaza apps de tipo `Apt` | Catalogo creado con 4.13.x (Linux): quita esas apps del JSON |
 | "SHA-256 NO COINCIDE" al instalar | El fabricante publico otra version en la misma URL o el archivo fue alterado: verifica el nuevo hash y actualizalo (`[8]`) |
 | Al desinstalar una app Download pregunta entre varios programas | Rellena *Uninstall match* con el nombre exacto o el `{ProductCode}` MSI |
+| NetAgent no se abre: *NetAgent module not available* | Sin acceso a GitHub (o un proxy bloquea raw.githubusercontent.com): copia `modules/ITToolBox.NetAgent.ps1` de la misma version en una carpeta `modules` junto a `ITToolBox.ps1`. *Integrity check failed*: el archivo no es el de esta version; vuelve a descargarlo de la etiqueta `v<version>` |
 | Defender bloquea ITToolBox (p. ej. `VirTool:PowerShell/Revwinrez.A`, `Trojan:Win32/Powbr.A!MTB` "Este script contiene contenido malintencionado") | Falso positivo por WinRM / tareas SYSTEM: anade una exclusion para la carpeta del script (y en los agentes `%ProgramData%\ITToolBox\Agent`, desde 4.32.1 automatica), restaura el archivo desde el Historial de proteccion y, si quieres, envialo como falso positivo a Microsoft (WDSI) |
 | PCs remotos: Descubrir no encuentra nada | En cada PC: `[R]` > `[7]` > Preparar (modo agente). Deben estar en tu LAN o en las subredes que escribas; el ambito del agente (por defecto su subred) debe incluir tu IP; si usaste *grupo*, escribe el mismo. |
 | Despliegue remoto: "Access denied" | Usuario / contrasena incorrectos o no es administrador alli: usa *otras credenciales* (`DOMINIO\usuario` o `PC\admin`). Fuera de dominio, el agente debe prepararse con la opcion *grupo de trabajo*. |
@@ -353,6 +355,7 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 
 | Version | Cambios principales |
 |---|---|
+| **4.34.0** | NetAgent pasa a ser un modulo bajo demanda (`modules/ITToolBox.NetAgent.ps1`): se descarga de la etiqueta de GitHub de la version la primera vez que se usa, se comprueba su SHA-256 y se carga integrado en ITToolBox; los ajustes siguen en el script. |
 | **4.33.2** | Actualizacion de agentes sin la prueba previa en el destino (contribuia al falso positivo de Defender `Trojan:Win32/Powbr.A!MTB`); SHA-256, sintaxis, backup y rollback sin cambios. |
 | **4.33.1** | Ingles por defecto con la opcion Espanol (Espana) explicita en los menus de idioma; documentacion en ingles (por defecto) y espanol (Espana). |
 | **4.33.0** | Retirado 'Ocultar la ventana de PowerShell' (y su codigo P/Invoke y latido). Refresco del estado de la web ~2x mas rapido con catalogos grandes (conteo de categorias en una pasada, etiquetas de riesgo sin pipelines). |

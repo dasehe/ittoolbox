@@ -256,9 +256,11 @@ function UI-BuildState {
     } @{ lang = 'en-US'; providers = @() }
     $o.netagent = UI-Try {
         if ($null -eq $script:NA_State) { NA-LoadState }
+        # the module is loaded on demand (netagent.load): until then only the saved settings are known
+        if (-not $script:NA_Loaded) { return [ordered]@{ loaded = $false; error = [string]$script:NA_LoadError; url = [string]$script:NA_State.Config.Url; model = [string]$script:NA_State.Config.Model; actions = @(); presets = @(); deleted = @($script:NA_State.Deleted).Count } }
         $cat = NA-WebCatalog
-        [ordered]@{ url = [string]$script:NA_State.Config.Url; model = [string]$script:NA_State.Config.Model; actions = $cat.actions; presets = $cat.presets; deleted = @($script:NA_State.Deleted).Count }
-    } @{ url = ''; model = ''; actions = @(); presets = @(); deleted = 0 }
+        [ordered]@{ loaded = $true; error = ''; url = [string]$script:NA_State.Config.Url; model = [string]$script:NA_State.Config.Model; actions = $cat.actions; presets = $cat.presets; deleted = @($script:NA_State.Deleted).Count }
+    } @{ loaded = $false; error = ''; url = ''; model = ''; actions = @(); presets = @(); deleted = 0 }
     $o.actions = @(UI-Try {
         if ($null -eq $script:AI_Actions) { AI-BuildActions }
         foreach ($k in @($script:AI_Actions.Keys)) {
@@ -603,6 +605,8 @@ function UI-OpenBrowser {
 
 # ---- operations (the only things the browser can ask for) ------------------------------------
 # Job = $true : runs as a task (log + prompts in the browser). Mut = $true : state republished after it.
+# Web ops that need the on-demand NetAgent module (Module 14d) load it first or fail with the reason.
+function UI-NeedNetAgent { if (-not (Use-NetAgent -Quiet)) { throw $script:NA_LoadError } }
 function UI-Op { param([string]$Name, [bool]$Job, [bool]$Mut, [string]$Title, [scriptblock]$Do) $script:UI_Ops[$Name] = @{ Name = $Name; Job = $Job; Mut = $Mut; Title = $Title; Do = $Do } }
 
 function UI-BuildOps {
@@ -1558,6 +1562,7 @@ function UI-BuildOps {
     }
     UI-Op 'netagent.plan' $false $false 'NetAgent plan' {
         param($a)
+        UI-NeedNetAgent
         $c = NA-WebCatalog
         $name = [string]$a.name
         if (-not $script:NA_Actions.Contains($name)) { throw "Unknown action '$name'." }
@@ -1570,6 +1575,7 @@ function UI-BuildOps {
     }
     UI-Op 'netagent.run' $true $true 'NetAgent' {
         param($a)
+        UI-NeedNetAgent
         [void](NA-WebCatalog)
         $name = [string]$a.name
         if (-not $script:NA_Actions.Contains($name)) { throw "Unknown action '$name'." }
@@ -1582,6 +1588,7 @@ function UI-BuildOps {
     }
     UI-Op 'netagent.preset' $false $true 'NetAgent preset' {
         param($a)
+        UI-NeedNetAgent
         [void](NA-WebCatalog)
         if ([string]$a.mode -eq 'delete') { NA-PresetDelete (UI-Str $a.name 40); UI-Result 1; return }
         $av = [ordered]@{}; if ($a.args -is [System.Collections.IDictionary]) { foreach ($k in @($a.args.Keys)) { $av[[string]$k] = $a.args[$k] } }
@@ -1590,6 +1597,7 @@ function UI-BuildOps {
     }
     UI-Op 'netagent.action' $false $true 'NetAgent action' {
         param($a)
+        UI-NeedNetAgent
         [void](NA-WebCatalog)
         $m = [string]$a.mode
         $res = ''
@@ -1603,7 +1611,12 @@ function UI-BuildOps {
         }
         UI-Result @{ ok = $true; name = [string]$res }
     }
-    UI-Op 'netagent.selftest' $true $false 'NetAgent self-test' { param($a) [void](Invoke-NetAgent -SelfTest) }
+    UI-Op 'netagent.selftest' $true $false 'NetAgent self-test' { param($a) UI-NeedNetAgent; [void](Invoke-NetAgent -SelfTest) }
+    UI-Op 'netagent.load' $true $false 'NetAgent module' {
+        param($a)
+        if (-not (Use-NetAgent)) { throw $script:NA_LoadError }
+        Write-Host "  NetAgent module ready: $($script:NA_ModulePath)" -ForegroundColor Green
+    }
 
     # ---------------- Web UI itself ----------------
     UI-Op 'ui.saveConfig' $false $false 'Interface' { param($a) UI-SavePrefs $a.cfg; UI-Result 1 }
@@ -2893,6 +2906,8 @@ var ES = {
   'Press "Check installed" to list only the apps installed on this PC.': 'Pulsa "Comprobar instaladas" para ver solo las apps instaladas en este equipo.',
   'Show the Actions page (advanced)': 'Mostrar la p\u00e1gina Acciones (avanzado)', 'Advanced': 'Avanzado', 'Language and translation (classic menu)': 'Idioma y traducci\u00f3n (men\u00fa cl\u00e1sico)',
   'Natural-language network agent on a local or LAN Ollama: ping sweep, discovery, nmap, public IPs, Wi-Fi access points, DNS, traceroute...': 'Agente de red en lenguaje natural con Ollama local o en la LAN: barrido ping, descubrimiento, nmap, IPs p\u00fablicas, puntos de acceso Wi-Fi, DNS, traceroute...',
+  'Loading the module': 'Cargando el modulo', 'The NetAgent module could not be loaded.': 'No se pudo cargar el modulo NetAgent.', 'Retry': 'Reintentar',
+  'Loading the NetAgent module (downloaded from GitHub the first time, SHA-256 checked)...': 'Cargando el modulo NetAgent (se descarga de GitHub la primera vez y se comprueba su SHA-256)...',
   'Open NetAgent': 'Abrir NetAgent', 'Self-test': 'Autotest', 'Offline checks, no Ollama needed.': 'Comprobaciones sin conexi\u00f3n; no necesita Ollama.',
   'NetAgent runs in the task panel: type your requests there; /salir closes it.': 'NetAgent se ejecuta en el panel de tareas: escribe all\u00ed tus peticiones; /salir lo cierra.', 'Classic console': 'Consola cl\u00e1sica',
   'Data and sync': 'Datos y sync', 'Services': 'Servicios', 'Settings': 'Ajustes',
@@ -5161,9 +5176,23 @@ function naListHtml(act, cur) {
     }).join('');
   }).join('');
 }
+function naLoad() {
+  S.naLoadFailed = false; S.naLoading = true; render(true);
+  job('netagent.load', {}, 'NetAgent - ' + t('Loading the module'), { silent: false }).then(function (r) {
+    S.naLoading = false; S.naLoadFailed = !(r && r.state === 'done'); render(true);
+  }, function () { S.naLoading = false; S.naLoadFailed = true; render(true); });
+}
+A.naLoad = function () { naLoad(); };
 PAGES.netagent = {
   render: function () {
-    var na = st().netagent || {}, cur = naDef(S.f.naAct), pres = naPres();
+    var na = st().netagent || {};
+    if (na.loaded === false) {
+      if (!S.naLoading && !S.naLoadFailed) { S.naLoading = true; setTimeout(naLoad, 0); }
+      var msg = S.naLoadFailed ? '<div class="c-err">' + esc(t('The NetAgent module could not be loaded.') + (na.error ? ' ' + na.error : '')) + '</div><div class="btns mt">' + btn(t('Retry'), 'naLoad', { kind: 'pri', ic: 'play' }) + '</div>'
+        : '<div style="display:flex;gap:10px;align-items:center"><div class="spin"></div><span>' + esc(t('Loading the NetAgent module (downloaded from GitHub the first time, SHA-256 checked)...')) + '</span></div>';
+      return '<div class="card"><h3>' + ico('wifi') + 'NetAgent</h3>' + msg + '</div>';
+    }
+    var cur = naDef(S.f.naAct), pres = naPres();
     var top = '<div class="grid g2" style="align-items:start"><div class="card"><h3>' + ico('wifi') + 'NetAgent</h3><div class="sub">' + esc(t('Network tools without AI: pick an action or a preset, fill the form and run it. The AI chat is optional.')) + '</div>' +
       '<div class="btns">' + btn(t('Start NetAgent'), 'menuRun', { kind: 'pri', ic: 'play', data: 'data-id="Invoke-NetAgent"' }) + btn(t('Advanced options'), 'naAdv', { ic: 'gear' }) + btn(t('Self-test'), 'naTest', { ic: 'check' }) + '</div></div>' + naLlmCard() + '</div>';
     if (S.f.naAdv) { return hdr('NetAgent', '', '') + top + naAdvHtml(); }

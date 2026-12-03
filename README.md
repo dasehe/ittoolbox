@@ -4,7 +4,7 @@
 
 Toolbox for **Windows** system administrators in **a single PowerShell file** (`ITToolBox.ps1`), with no installation and no dependencies. It manages the software of one or many PCs, keeps it in sync from a shared catalog and can be used from the console, from a **built-in web UI** or in **natural language** with a local AI. The program runs in **English** by default, with **Spanish (Spain)** selectable in Settings.
 
-**Current version:** 4.33.2 · [Full documentation](docs/Documentation.md) ([ES](docs/Documentacion.md)) · [Changelog](CHANGELOG.md)
+**Current version:** 4.34.0 · [Full documentation](docs/Documentation.md) ([ES](docs/Documentacion.md)) · [Changelog](CHANGELOG.md)
 
 ## Features
 
@@ -47,6 +47,7 @@ Web UI options: `-Port <n>`, `-Lan` (reachable from the local network), `-NoBrow
 | File | Content |
 |---|---|
 | `ITToolBox.ps1` | The whole program (one file, pure ASCII) |
+| `modules/ITToolBox.NetAgent.ps1` | NetAgent module, downloaded on demand (SHA-256 checked) the first time NetAgent is opened; copy it to a `modules` folder next to the script for offline use |
 | `docs/Documentation.md` / `docs/Documentacion.md` | Brochure, features, technical specification, user manual and troubleshooting (English / Spanish) |
 | `CHANGELOG.md` | Detailed version history |
 
@@ -56,6 +57,7 @@ Web UI options: `-Port <n>`, `-Lan` (reachable from the local network), `-NoBrow
 - **`src/`** is the same source split by module (`00-header.ps1`, `01-module-1-...`, ...), for review and diffs.
   - After changing `ITToolBox.ps1`: `./tools/split.ps1` regenerates `src/`.
   - After changing `src/`: `./tools/build.ps1` regenerates `ITToolBox.ps1` (checks that it parses); `./tools/build.ps1 -Check` verifies they match byte for byte.
+  - **`modules/netagent/`** is the NetAgent source: `./tools/build.ps1` builds `modules/ITToolBox.NetAgent.ps1` and writes its SHA-256 into `src/` (`$script:NA_ModuleSha256`). Each version is published with a `v<version>` tag, which is where the script downloads the module from.
 - **`tests/`**: `tests/Invoke-Checks.ps1` (fast checks without Pester, also on Linux pwsh) and Pester 5 tests (`Invoke-Pester ./tests`): parsing, pure ASCII, clean delivery, consistent versions, `src/` = script, data / JSON / sync round trips, progress helpers, AI self-test and, on Windows, winget (with `ITB_CATALOG_CHECK=1` every catalog ID is verified).
 - **Tests run locally** before every version (`tests/Invoke-Checks.ps1`, Pester). The GitHub Actions workflow (`windows-latest`, PowerShell 7 and 5.1) is disabled; it can be run by hand.
 - **`catalog/ITToolBox_SysAdmin_Apps.json`**: sample catalog for system and network administrators (importable / syncable).

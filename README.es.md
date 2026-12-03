@@ -4,7 +4,7 @@ Caja de herramientas para administradores de sistemas **Windows** en **un único
 
 **Idioma:** [English](README.md) · Español (España)
 
-**Versión actual:** 4.33.2 · [Documentación completa](docs/Documentacion.md) ([EN](docs/Documentation.md)) · [Changelog](CHANGELOG.md)
+**Versión actual:** 4.34.0 · [Documentación completa](docs/Documentacion.md) ([EN](docs/Documentation.md)) · [Changelog](CHANGELOG.md)
 
 ## Características
 
@@ -47,6 +47,7 @@ Opciones de la interfaz web: `-Port <n>`, `-Lan` (accesible desde la red local),
 | Archivo | Contenido |
 |---|---|
 | `ITToolBox.ps1` | El programa completo (un solo archivo, ASCII puro) |
+| `modules/ITToolBox.NetAgent.ps1` | Módulo NetAgent, se descarga bajo demanda (con comprobación SHA-256) la primera vez que se abre NetAgent; cópialo a una carpeta `modules` junto al script para usarlo sin conexión |
 | `docs/Documentacion.md` / `docs/Documentation.md` | Brochure, características, especificaciones técnicas, manual de usuario y solución de problemas (español / inglés) |
 | `CHANGELOG.md` | Historial detallado de versiones |
 
@@ -56,6 +57,7 @@ Opciones de la interfaz web: `-Port <n>`, `-Lan` (accesible desde la red local),
 - **`src/`** es la misma fuente partida por módulos (`00-header.ps1`, `01-module-1-...`, ...), para revisar y comparar cambios con comodidad.
   - Tras cambiar `ITToolBox.ps1`: `./tools/split.ps1` regenera `src/`.
   - Tras cambiar `src/`: `./tools/build.ps1` regenera `ITToolBox.ps1` (comprueba que parsea); `./tools/build.ps1 -Check` verifica que coinciden byte a byte.
+  - **`modules/netagent/`** es la fuente de NetAgent: `./tools/build.ps1` genera `modules/ITToolBox.NetAgent.ps1` y escribe su SHA-256 en `src/` (`$script:NA_ModuleSha256`). Cada versión se publica con una etiqueta `v<versión>`, que es de donde el script descarga el módulo.
 - **`tests/`**: `tests/Invoke-Checks.ps1` (checks rápidos sin Pester, también en Linux pwsh) y pruebas Pester 5 (`Invoke-Pester ./tests`): parseo, ASCII puro, entrega limpia, versiones coherentes, `src/` = script, ida y vuelta de datos / JSON / sync, ayudas de progreso, autotest de IA y, en Windows, winget (con `ITB_CATALOG_CHECK=1` verifica cada ID del catálogo).
 - **Las pruebas se hacen en local** antes de cada version (`tests/Invoke-Checks.ps1`, Pester). El workflow de GitHub Actions (`windows-latest`, PowerShell 7 y 5.1) esta desactivado; se puede lanzar a mano.
 - **Documentación:** el inglés es el idioma por defecto; cada cambio se documenta en `docs/Documentation.md` y `docs/Documentacion.md` (y en ambos README).

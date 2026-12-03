@@ -3581,6 +3581,7 @@ function AI-BuildActions {
     # ---------------- NetAgent bridge and generic function call ----------------
     AI-Def 'netagent_list' 'netagent' 'safe' 'Lists ALL the NetAgent actions (built-in and the ones the user created or modified: ping, discovery, Wi-Fi AP, DNS, ports, traceroute, firewall, custom commands...) with title, description and parameters, and the saved presets. If an action has no description, the text shows what it runs: infer from it whether it is what the user needs. Use it before netagent_run.' ([ordered]@{ filter = (AI-PS 'Optional word to filter by (e.g. wifi, dns, port)') }) @() {
         param($a, $ctx)
+        if (-not (Use-NetAgent -Quiet)) { return "ERROR: $($script:NA_LoadError)" }
         $c = NA-WebCatalog
         $f = ([string]$a.filter).ToLowerInvariant()
         $rows = @()
@@ -3596,11 +3597,13 @@ function AI-BuildActions {
 
     AI-Def 'netagent_run' 'netagent' 'confirm' 'Runs ANY NetAgent action (network diagnostics, discovery, Wi-Fi AP / BSSID info, DNS, ports, traceroute, firewall, files...) or a saved preset, with the same engine and safeguards as NetAgent. Use netagent_list to see names and parameters.' ([ordered]@{ action = (AI-PS 'NetAgent action name (e.g. wifi_info, ping_host, port_scan)'); preset = (AI-PS 'Alternative: name of a saved preset'); args = (AI-PA 'Parameters as key=value, one per item (e.g. host=8.8.8.8)') }) @() {
         param($a, $ctx)
+        if (-not (Use-NetAgent -Quiet)) { return "ERROR: $($script:NA_LoadError)" }
         $script:NA_AutoYes = $true
         try { $r = NA-Dispatch $ctx.Name $ctx.Args } finally { $script:NA_AutoYes = $false }
         return [string]$r
     } {
         param($a)
+        if (-not (Use-NetAgent -Quiet)) { return @{ Error = $script:NA_LoadError } }
         [void](NA-WebCatalog)
         $name = [string]$a.action; $av = [ordered]@{}
         if ($a.preset) {
@@ -3632,6 +3635,7 @@ function AI-BuildActions {
         if (-not (AI-HasScriptFile)) { return @{ Error = 'Cannot read the script file.' } }
         $sp0 = $(if ($ScriptPath) { $ScriptPath } else { $PSCommandPath })
         $src = [IO.File]::ReadAllText($sp0)
+        if ($fn -like 'NA-*' -and (Use-NetAgent -Quiet)) { $src += "`n" + [IO.File]::ReadAllText($script:NA_ModulePath) }
         if ($src -notmatch ('(?m)^function\s+' + [regex]::Escape($fn) + '\b')) { return @{ Error = "'$fn' is not a function of ITToolBox. Use find_in_script." } }
         if (-not (Get-Command $fn -CommandType Function -ErrorAction SilentlyContinue)) { return @{ Error = "'$fn' is not available in this session." } }
         $splat = @{}
@@ -3649,6 +3653,7 @@ function AI-BuildActions {
         $words = @(([string]$a.query).ToLowerInvariant() -split '[^\p{L}\d\-]+' | Where-Object { $_.Length -ge 3 })
         if ($words.Count -eq 0) { return 'ERROR: empty query.' }
         $src = @(Get-Content -LiteralPath $ScriptPath -Encoding UTF8)
+        if ($script:NA_Loaded -and $script:NA_ModulePath) { $src += @(Get-Content -LiteralPath $script:NA_ModulePath -Encoding UTF8) }
         $hits = @()
         for ($i = 0; $i -lt $src.Count; $i++) {
             if ($src[$i] -match '^function\s+([\w\-]+)') {

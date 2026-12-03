@@ -53,6 +53,10 @@ New-Item -ItemType Directory -Path $tmpDir | Out-Null
 $lib = Join-Path $tmpDir 'ITToolBox_lib.ps1'
 [System.IO.File]::WriteAllText($lib, ($text.Substring(0, $cut.Index) -replace '(?m)^#Requires -RunAsAdministrator', ''), (New-Object System.Text.UTF8Encoding($false)))
 . $lib
+# NetAgent module (loaded on demand by the script; here straight from the repo copy, same scope)
+$modPath = Join-Path (Join-Path (Split-Path $path) 'modules') 'ITToolBox.NetAgent.ps1'
+$modText = if (Test-Path -LiteralPath $modPath) { [System.IO.File]::ReadAllText($modPath) } else { '' }
+if ($modText) { . $modPath; $script:NA_Loaded = $true; $script:NA_ModulePath = $modPath; $text += "`n" + $modText }
 function Show-Header { }
 function Wait-KeyPress { }
 function Get-ItbRoot { return (Join-Path $tmpDir 'data') }
@@ -344,6 +348,46 @@ Check 'agent start screen: [O] turns agent mode off and does not switch it on ag
     $r -eq 'menu' -and $script:en -eq 1 -and $script:on -eq $false -and ($script:dis -join ',') -eq 'rm=True'
 }
 
+Check 'netagent module: built, ASCII, parses, checksum built into the script' {
+    if (-not $modText) { throw 'modules/ITToolBox.NetAgent.ps1 not found' }
+    $t = $null; $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($modPath, [ref]$t, [ref]$e)
+    $sha = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($modPath))).Replace('-', '')
+    $main = [System.IO.File]::ReadAllText($path)
+    (@($e).Count -eq 0) -and (@([IO.File]::ReadAllBytes($modPath) | Where-Object { $_ -gt 127 }).Count -eq 0) -and $main.Contains("`$script:NA_ModuleSha256 = '$sha'") -and
+    ($main -notmatch '(?m)^function NA-Dispatch\b') -and ($modText -match '(?m)^function NA-Dispatch\b') -and $main.Contains('/v$SCRIPT_VERSION/modules/')
+}
+Check 'netagent module: on-demand loader (local copy, cache, mocked download, bad checksum refused)' {
+    $exe = (Get-Process -Id $PID).Path
+    $d = Join-Path $tmpDir 'naload'; New-Item -ItemType Directory -Path $d -Force | Out-Null
+    $child = Join-Path $d 'child.ps1'
+    $body = @'
+param($Lib, $Mod, $Mode, $Root)
+$ErrorActionPreference = 'Continue'
+. $Lib
+function Get-ItbRoot { return $Root }
+function Show-Message { param($m, $t) }
+$ScriptPath = Join-Path $Root 'ITToolBox.ps1'
+if ($Mode -eq 'local') { New-Item -ItemType Directory -Path (Join-Path $Root 'modules') -Force | Out-Null; Copy-Item $Mod (Join-Path $Root 'modules\ITToolBox.NetAgent.ps1') }
+$script:IwrSrc = $(if ($Mode -eq 'bad') { $b = Join-Path $Root 'bad.ps1'; [IO.File]::WriteAllText($b, ([IO.File]::ReadAllText($Mod) + "`n# tampered`n")); $b } else { $Mod })
+function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing, $TimeoutSec, $ErrorAction) $script:IwrUri = $Uri; Copy-Item -LiteralPath $script:IwrSrc -Destination $OutFile }
+function Probe { return [bool](Get-Command NA-WebCatalog -CommandType Function -ErrorAction SilentlyContinue) }
+$ok = Use-NetAgent -Quiet
+$cache = Get-NetAgentModuleCache
+"RESULT=" + (@($ok, (Probe), [bool]$script:IwrUri, (Test-Path -LiteralPath $cache), ($script:IwrUri -like "*/v$SCRIPT_VERSION/modules/ITToolBox.NetAgent.ps1"), ($script:NA_LoadError -match 'integrity')) -join ',')
+'@
+    [IO.File]::WriteAllText($child, $body)
+    $r = @{}
+    foreach ($m in 'local', 'download', 'bad') {
+        $root = Join-Path $d $m; New-Item -ItemType Directory -Path $root -Force | Out-Null
+        $o = & $exe -NoProfile -NonInteractive -File $child -Lib $lib -Mod $modPath -Mode $m -Root $root 2>&1 | Out-String
+        $r[$m] = [regex]::Match($o, 'RESULT=(\S+)').Groups[1].Value
+    }
+    # ok, functions in script scope, download used, cache written, tag URL, integrity error
+    if ($r.local -ne 'True,True,False,False,False,False') { throw "local: $($r.local)" }
+    if ($r.download -ne 'True,True,True,True,True,False') { throw "download: $($r.download)" }
+    if ($r.bad -ne 'False,False,True,False,True,True') { throw "bad checksum: $($r.bad)" }
+    $true
+}
 Check 'netagent wifi panel: connected AP, same-SSID BSSIDs, security level' {
     $mk = { param($b, $ap, $band, $ch, $pct, $conn, $ssid) [ordered]@{ conectado = $conn; ssid = $ssid; bssid = $b; ap = $ap; banda = $band; canal = $ch; frecuencia_mhz = 5180; senal_pct = $pct; senal_dbm_aprox = [int]($pct / 2 - 100); estandar = '802.11ax'; seguridad = 'WPA3-Personal'; fabricante = $null; mac_virtual = $null; util_canal = $null; clientes = $null } }
     $aps = @((& $mk 'AA:BB:CC:00:00:01' 'AP1' '5 GHz' 36 80 '*' 'Corp'), (& $mk 'AA:BB:CC:00:00:02' 'AP2' '5 GHz' 44 40 '' 'Corp'), (& $mk 'DD:EE:FF:00:00:09' 'AP3' '2.4 GHz' 6 70 '' 'Vecino'))

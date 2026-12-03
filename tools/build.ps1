@@ -1,8 +1,11 @@
 <#
 .SYNOPSIS
-    Builds ITToolBox.ps1 from src/*.ps1 (concatenation in file-name order, byte for byte).
+    Builds ITToolBox.ps1 from src/*.ps1 (concatenation in file-name order, byte for byte) and the
+    NetAgent module modules/ITToolBox.NetAgent.ps1 from modules/netagent/*.ps1. The SHA-256 of the
+    module is written into src/ ($script:NA_ModuleSha256) before ITToolBox.ps1 is joined.
 .PARAMETER Check
-    Do not write: verify that src/ produces exactly the current ITToolBox.ps1 (used by CI).
+    Do not write: verify that src/ and modules/netagent/ produce exactly the current ITToolBox.ps1
+    and module, and that the checksum in src/ is the module's.
 .EXAMPLE
     ./tools/build.ps1          # rebuild ITToolBox.ps1 after editing src/
     ./tools/build.ps1 -Check   # exit 1 if src/ and ITToolBox.ps1 differ
@@ -10,9 +13,55 @@
 param(
     [switch]$Check,
     [string]$SrcDir = (Join-Path $PSScriptRoot '..\src'),
-    [string]$Target = (Join-Path $PSScriptRoot '..\ITToolBox.ps1')
+    [string]$Target = (Join-Path $PSScriptRoot '..\ITToolBox.ps1'),
+    [string]$ModSrcDir = (Join-Path $PSScriptRoot '..\modules\netagent'),
+    [string]$ModTarget = (Join-Path $PSScriptRoot '..\modules\ITToolBox.NetAgent.ps1')
 )
 $ErrorActionPreference = 'Stop'
+function Join-Parts([string]$Dir, [string]$What) {
+    $ps = @(Get-ChildItem (Resolve-Path $Dir) -Filter '*.ps1' | Sort-Object Name)
+    if ($ps.Count -eq 0) { throw "No $What files" }
+    $m = New-Object IO.MemoryStream
+    foreach ($p in $ps) { $b = [IO.File]::ReadAllBytes($p.FullName); $m.Write($b, 0, $b.Length) }
+    return , $m.ToArray()
+}
+function Test-Parse([byte[]]$Bytes, [string]$What) {
+    $t = [IO.Path]::GetTempFileName() + '.ps1'
+    [IO.File]::WriteAllBytes($t, $Bytes)
+    $k = $null; $e = $null
+    [void][System.Management.Automation.Language.Parser]::ParseFile($t, [ref]$k, [ref]$e)
+    Remove-Item $t -Force
+    if ($e.Count -gt 0) { $e | Select-Object -First 5 | ForEach-Object { Write-Host "  line $($_.Extent.StartLineNumber): $($_.Message)" }; throw "$What has $($e.Count) parse error(s)" }
+    if (@($Bytes | Where-Object { $_ -gt 127 }).Count -gt 0) { throw "$What is not pure ASCII" }
+}
+function Test-Same([byte[]]$A, [string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return $false }
+    $c = [IO.File]::ReadAllBytes((Resolve-Path $Path))
+    if ($c.Length -ne $A.Length) { return $false }
+    for ($i = 0; $i -lt $c.Length; $i++) { if ($c[$i] -ne $A[$i]) { return $false } }
+    return $true
+}
+
+# 1) NetAgent module and its checksum in src/
+$mod = Join-Parts $ModSrcDir 'modules/netagent/*.ps1'
+Test-Parse $mod 'NetAgent module'
+$sha = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($mod)).Replace('-', '')
+$shaRx = "(?m)^\`$script:NA_ModuleSha256 = '[0-9A-F]*'"
+$shaLine = "`$script:NA_ModuleSha256 = '$sha'"
+$naSrc = @(Get-ChildItem (Resolve-Path $SrcDir) -Filter '*.ps1' | Where-Object { [IO.File]::ReadAllText($_.FullName) -match $shaRx })
+if ($naSrc.Count -ne 1) { throw "Expected exactly one src file with `$script:NA_ModuleSha256 (found $($naSrc.Count))" }
+$naTxt = [IO.File]::ReadAllText($naSrc[0].FullName, [Text.Encoding]::ASCII)
+if ($Check) {
+    if (-not $naTxt.Contains($shaLine)) { Write-Host "The NetAgent checksum in src/ is not the module's ($sha): run tools/build.ps1."; exit 1 }
+    if (-not (Test-Same $mod $ModTarget)) { Write-Host "modules/netagent/ does not build $ModTarget exactly: run tools/build.ps1."; exit 1 }
+} else {
+    $new = [regex]::Replace($naTxt, $shaRx, $shaLine.Replace('$', '$$'))
+    if ($new -ne $naTxt) { [IO.File]::WriteAllBytes($naSrc[0].FullName, [Text.Encoding]::ASCII.GetBytes($new)) }
+    [IO.File]::WriteAllBytes($ModTarget, $mod)
+    Write-Host ("Built {0} ({1} bytes, SHA-256 {2})" -f $ModTarget, $mod.Length, $sha)
+}
+
+# 2) ITToolBox.ps1
 $parts = @(Get-ChildItem (Resolve-Path $SrcDir) -Filter '*.ps1' | Sort-Object Name)
 if ($parts.Count -eq 0) { throw "No src/*.ps1 files" }
 $ms = New-Object IO.MemoryStream
