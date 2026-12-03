@@ -12,8 +12,8 @@ $script:NA_ModuleApi = 1
 # MODULO NA-1: INTERFAZ (paneles etiquetados en consola)
 # ============================================================================
 $script:NA_B = @{ TL = [string][char]0x256D; TR = [string][char]0x256E; BL = [string][char]0x2570; BR = [string][char]0x256F; H = [string][char]0x2500; V = [string][char]0x2502; X = [string][char]0x253C; L = [string][char]0x251C; R = [string][char]0x2524; T = [string][char]0x252C; U = [string][char]0x2534; TL2 = [string][char]0x250C; TR2 = [string][char]0x2510; BL2 = [string][char]0x2514; BR2 = [string][char]0x2518 }
-$script:NA_Short = @{ conectado = '*'; frecuencia_mhz = 'MHz'; senal_pct = '%'; senal_dbm_aprox = 'dBm'; estandar = 'Std'; util_canal = 'Util'; clientes = 'Cli'; canal = 'Ca'; banda = 'Banda'; fabricante = 'Fab.'; seguridad = 'Seg.'; ssid = 'SSID'; bssid = 'BSSID'; ap = 'AP'; ip = 'IP'; mac = 'MAC'; ms = 'ms'; cidr = 'CIDR'; hostname = 'Nombre'; interface = 'Interfaz'; prefix = 'Prefijo'; local_ip = 'IP local'; interfaz = 'Interfaz'; descripcion = 'Descripcion' }
-$script:NA_Label = @{ access_points = 'Puntos de acceso (BSSID)'; connected = 'Conectado a'; networks = 'Redes'; hosts_up = 'Equipos activos'; scanned = 'Direcciones escaneadas'; unique_ips = 'IPs unicas'; public_ipv4 = 'IP publica IPv4'; public_ipv6 = 'IP publica IPv6'; by_interface = 'Por interfaz'; interfaces = 'Interfaces'; interfaz_seleccionada = 'Interfaz seleccionada'; bssid_ap = 'BSSID del AP'; frecuencia_mhz = 'Frecuencia (MHz)'; senal_pct = 'Senal (%)'; senal_dbm_aprox = 'Senal (dBm aprox.)'; velocidad_rx_mbps = 'Velocidad RX (Mbps)'; velocidad_tx_mbps = 'Velocidad TX (Mbps)'; mac_adaptador = 'MAC del adaptador'; fabricante_ap = 'Fabricante del AP'; mac_virtual = 'MAC virtual'; estandar = 'Estandar'; autenticacion = 'Autenticacion'; local_ip = 'IP local' }
+$script:NA_Short = @{ conectado = '*'; frecuencia_mhz = 'MHz'; senal_pct = '%'; senal_dbm_aprox = 'dBm'; estandar = 'Std'; util_canal = 'Util'; clientes = 'Cli'; canal = 'Ch'; banda = 'Band'; fabricante = 'Vendor'; seguridad = 'Sec.'; ssid = 'SSID'; bssid = 'BSSID'; ap = 'AP'; ip = 'IP'; mac = 'MAC'; ms = 'ms'; cidr = 'CIDR'; hostname = 'Name'; interface = 'Interface'; prefix = 'Prefix'; local_ip = 'Local IP'; interfaz = 'Interface'; descripcion = 'Description'; nombre = 'Name'; estado = 'Status'; tipo = 'Type'; riesgo = 'Risk'; accion = 'Action'; herramienta = 'Tool'; licencia = 'License'; puerto = 'Port'; servicio = 'Service'; red = 'Network'; ruta = 'Path'; hoja = 'Sheet'; fila = 'Row'; filas = 'Rows'; columnas = 'Columns'; archivo = 'File'; activo = 'Active'; perfil = 'Profile'; calidad = 'Quality'; cifrado = 'Cipher'; autenticacion = 'Auth'; generacion = 'Gen'; confianza = 'Confidence'; motivo = 'Reason'; origen = 'Source'; consola = 'Console'; nota = 'Note'; comando = 'Command'; criterio = 'Criterion'; ubicacion = 'Location'; modelo = 'Model' }
+$script:NA_Label = @{ access_points = 'Access points (BSSID)'; connected = 'Connected to'; networks = 'Networks'; hosts_up = 'Hosts up'; scanned = 'Addresses scanned'; unique_ips = 'Unique IPs'; public_ipv4 = 'Public IPv4'; public_ipv6 = 'Public IPv6'; by_interface = 'By interface'; interfaces = 'Interfaces'; interfaz_seleccionada = 'Selected interface'; bssid_ap = 'AP BSSID'; frecuencia_mhz = 'Frequency (MHz)'; senal_pct = 'Signal (%)'; senal_dbm_aprox = 'Signal (approx. dBm)'; velocidad_rx_mbps = 'RX rate (Mbps)'; velocidad_tx_mbps = 'TX rate (Mbps)'; mac_adaptador = 'Adapter MAC'; fabricante_ap = 'AP vendor'; mac_virtual = 'Virtual MAC'; estandar = 'Standard'; autenticacion = 'Authentication'; local_ip = 'Local IP'; interfaz = 'Interface'; conectado = 'Connected'; banda = 'Band'; canal = 'Channel'; fabricante = 'Vendor'; fabricante_probable = 'Likely vendor'; seguridad = 'Security'; nivel_seguridad = 'Security level'; cifrado = 'Cipher'; calidad = 'Quality'; generacion = 'Generation'; perfil = 'Profile'; estado = 'Status'; nombre = 'Name'; descripcion = 'Description'; util_canal = 'Channel utilization'; clientes = 'Clients'; ap_conectado = 'Connected AP'; ap_grupo = 'AP group'; ap_meraki = 'AP in Meraki'; aps_cocanal = 'Co-channel APs'; aps_mismo_ssid = 'APs of the same SSID'; bssid_mismo_ssid = 'BSSIDs of the same SSID'; bssid_coincidentes = 'Matching BSSIDs'; bssid_comparado = 'BSSID compared'; bssid_comparados = 'BSSIDs compared'; mac_comparada = 'MAC compared'; confianza = 'Confidence'; criterio = 'Criterion'; motivo = 'Reason'; nota = 'Note'; origen = 'Source'; consola = 'Console'; consola_probable = 'Likely console'; organizacion = 'Organization'; archivo = 'File'; archivos = 'Files'; hoja = 'Sheet'; fila = 'Row'; filas = 'Rows'; filas_totales = 'Total rows'; columnas = 'Columns'; columna_tipo = 'Column types'; consulta = 'Query'; total_coincidencias = 'Total matches'; etiqueta_interna = 'Internal label'; diagnostico_archivo = 'File diagnostics'; ejemplo_macs_en_archivo = 'Sample MACs in the file'; desde = 'From'; ruta = 'Path'; puerto = 'Port'; servicio = 'Service'; red = 'Network'; ubicacion = 'Location'; modelo = 'Model'; serial = 'Serial' }
 
 function NA-Width {
     $w = 0
@@ -150,7 +150,7 @@ function NA-CellColor([string]$Col, [string]$V, [string]$Default = 'Gray') {
         '^puerto$' { return 'Green' }
         '^tipo$' { if ($v -like 'Wi-Fi*') { return 'Cyan' }; return 'Green' }
         '^riesgo$' { if ($v -eq 'safe') { return 'Green' }; return 'Yellow' }
-        '^estado$' { if ($v -like 'no *') { return 'Red' }; if ($v -like 'instalada*') { return 'Green' }; return $Default }
+        '^estado$' { if ($v -like 'not *') { return 'Red' }; if ($v -like 'installed*') { return 'Green' }; return $Default }
         '^(hosts_up|public_ipv4|public_ipv6|unique_ips)$' { return 'Green' }
         '^(interfaz|ssid|name)$' { return 'White' }
         default { return $Default }
@@ -269,12 +269,12 @@ function NA-Render($Res) {
         if ($Res.Contains('access_points') -and $Res.Contains('connected')) { return ,(NA-WifiRenderLines $Res) }
         if ($Res.Contains('stdout') -and $Res.Contains('exit_code')) {
             $o = @(([string]$Res['stdout']) -split "\r?\n")
-            if ($o.Count -eq 1 -and $o[0] -eq '') { $o = @('(sin salida)') }
+            if ($o.Count -eq 1 -and $o[0] -eq '') { $o = @('(no output)') }
             foreach ($l in ($o | Select-Object -First 200)) { [void]$lines.Add($l) }
-            if ($o.Count -gt 200) { [void]$lines.Add((NA-LineOf @((NA-Seg "... ($($o.Count - 200) lineas mas)" 'DarkGray')))) }
+            if ($o.Count -gt 200) { [void]$lines.Add((NA-LineOf @((NA-Seg "... ($($o.Count - 200) more lines)" 'DarkGray')))) }
             if ($Res['stderr']) { foreach ($l in (([string]$Res['stderr']) -split "\r?\n")) { [void]$lines.Add((NA-LineOf @((NA-Seg $l 'Red')))) } }
             $col = 'Green'; if ($Res['exit_code'] -ne 0) { $col = 'Red' }
-            [void]$lines.Add((NA-LineOf @((NA-Seg 'codigo de salida: ' 'DarkCyan'), (NA-Seg ([string]$Res['exit_code']) $col))))
+            [void]$lines.Add((NA-LineOf @((NA-Seg 'exit code: ' 'DarkCyan'), (NA-Seg ([string]$Res['exit_code']) $col))))
             return ,$lines.ToArray()
         }
         $scalars = [ordered]@{}; $dicts = New-Object System.Collections.ArrayList; $tables = New-Object System.Collections.ArrayList; $notes = @()
@@ -296,17 +296,17 @@ function NA-Render($Res) {
             $hosts = @($Res['hosts'])
             [void]$lines.Add('')
             if ($hosts.Count -gt 0) {
-                [void]$lines.Add((NA-LineOf @((NA-Seg "Dispositivos ($($hosts.Count))" 'Yellow'))))
+                [void]$lines.Add((NA-LineOf @((NA-Seg "Devices ($($hosts.Count))" 'Yellow'))))
                 $hrows = @($hosts | ForEach-Object { $h = [ordered]@{}; foreach ($k in $_.Keys) { if ($k -ne 'ports') { $h[$k] = $_[$k] } }; $h })
                 foreach ($l in (NA-ColTable $hrows @())) { [void]$lines.Add($l) }
                 $prow = @()
                 foreach ($h in $hosts) { foreach ($p in @($h['ports'])) { if ($p) { $prow += [ordered]@{ ip = $h['ip']; puerto = "$($p['port'])/$($p['proto'])"; servicio = $p['service']; version = $p['version'] } } } }
                 if ($prow.Count -gt 0) {
                     [void]$lines.Add('')
-                    [void]$lines.Add((NA-LineOf @((NA-Seg "Puertos abiertos ($($prow.Count))" 'Yellow'))))
+                    [void]$lines.Add((NA-LineOf @((NA-Seg "Open ports ($($prow.Count))" 'Yellow'))))
                     foreach ($l in (NA-ColTable $prow @())) { [void]$lines.Add($l) }
                 }
-            } else { [void]$lines.Add((NA-LineOf @((NA-Seg '(ningun dispositivo)' 'DarkGray')))) }
+            } else { [void]$lines.Add((NA-LineOf @((NA-Seg '(no devices)' 'DarkGray')))) }
         }
         foreach ($t in $tables) {
             [void]$lines.Add('')
@@ -323,7 +323,7 @@ function NA-Render($Res) {
 }
 
 function NA-ResultPanel($Name, $Res, $Secs) {
-    $t = "RESULTADO de $Name"
+    $t = "RESULT of $Name"
     if ($null -ne $Secs) { $t += ' - {0:N1}s' -f $Secs }
     NA-Panel $t (NA-Render $Res) 'Magenta'
 }
@@ -334,7 +334,10 @@ function NA-ResultPanel($Name, $Res, $Secs) {
 $script:NA_Procs = New-Object System.Collections.ArrayList
 $script:NA_Abort = $false
 
-function NA-Emit([string]$Text) { Write-Host ('  > ejecuta: ' + $Text) -ForegroundColor Yellow }
+# Translates a module text into the UI language (English source; ITToolBox dictionaries) when a language is active.
+function NA-Tx([string]$Text) { if ($script:AI_TrActive -and $Text) { try { return (AI-Tr $Text) } catch { } }; return $Text }
+
+function NA-Emit([string]$Text) { Write-Host ('  > running: ' + (NA-Tx $Text)) -ForegroundColor Yellow }
 
 function NA-CheckCancel {
     try {
@@ -363,7 +366,7 @@ function NA-QuoteArg([string]$a) {
 
 function NA-RunProc {
     param([string]$File, [string[]]$ArgList = @(), [string]$RawArgs = $null, [int]$TimeoutSec = 120, [string]$Encoding = 'utf-8')
-    if ($script:NA_Abort) { throw 'Cancelado por el usuario' }
+    if ($script:NA_Abort) { throw 'Cancelled by the user' }
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $File
     if (-not [string]::IsNullOrEmpty($RawArgs)) { $psi.Arguments = $RawArgs } else { $psi.Arguments = (@($ArgList) | ForEach-Object { NA-QuoteArg $_ }) -join ' ' }
@@ -387,8 +390,8 @@ function NA-RunProc {
         while (-not $p.HasExited) {
             Start-Sleep -Milliseconds 120
             Show-BusyTick $bl $t0
-            if ($sw.Elapsed.TotalSeconds -gt $TimeoutSec) { NA-KillTree $p; throw "Tiempo agotado ($TimeoutSec s)" }
-            if (NA-CheckCancel) { NA-KillTree $p; throw 'Cancelado por el usuario' }
+            if ($sw.Elapsed.TotalSeconds -gt $TimeoutSec) { NA-KillTree $p; throw "Timed out ($TimeoutSec s)" }
+            if (NA-CheckCancel) { NA-KillTree $p; throw 'Cancelled by the user' }
         }
         $p.WaitForExit()
         return [pscustomobject]@{ ExitCode = $p.ExitCode; StdOut = [string]$so.Result; StdErr = [string]$se.Result }
@@ -430,12 +433,12 @@ function NA-MaskOf([int]$prefix) {
 }
 function NA-ParseCidr([string]$text) {
     $t = $text.Trim()
-    if (-not ($t -match '^(\d{1,3}(?:\.\d{1,3}){3})(?:/(\d{1,2}))?$')) { throw "'$text' no es una IP/CIDR valida (ej. 192.168.1.0/24)" }
+    if (-not ($t -match '^(\d{1,3}(?:\.\d{1,3}){3})(?:/(\d{1,2}))?$')) { throw "'$text' is not a valid IP/CIDR (e.g. 192.168.1.0/24)" }
     $ip = $Matches[1]
     $prefix = 32
     if ($Matches[2]) { $prefix = [int]$Matches[2] }
-    if ($prefix -gt 32) { throw "Prefijo invalido en '$text'" }
-    try { [void][Net.IPAddress]::Parse($ip) } catch { throw "'$text' no es una IP valida" }
+    if ($prefix -gt 32) { throw "Invalid prefix in '$text'" }
+    try { [void][Net.IPAddress]::Parse($ip) } catch { throw "'$text' is not a valid IP" }
     $net = (NA-IpToUInt $ip) -band (NA-MaskOf $prefix)
     return @{ Net = [uint64]$net; Prefix = $prefix; Cidr = ('{0}/{1}' -f (NA-UIntToIp $net), $prefix); Size = [uint64]([math]::Pow(2, 32 - $prefix)) }
 }
@@ -514,7 +517,7 @@ function NA-IfaceList {
 
 function NA-Fn-ListInterfaces {
     $sel = [string]$script:NA_State.Config.Iface
-    if (-not $sel) { $sel = '(todas)' }
+    if (-not $sel) { $sel = '(all)' }
     return [ordered]@{ interfaz_seleccionada = $sel; interfaces = @(NA-IfaceList) }
 }
 
@@ -523,8 +526,8 @@ function NA-SelectIface([string]$Query) {
     $all = @(NA-IfaceList)
     if (-not $q -or $q -match '^(0|todas?|all|cualquiera|auto)$') {
         $script:NA_State.Config.Iface = ''; NA-SaveState
-        NA-Info 'Interfaz: todas las interfaces activas.' 'Green'
-        return 'Interfaz seleccionada: todas las interfaces activas.'
+        NA-Info 'Interface: all active interfaces.' 'Green'
+        return 'Selected interface: all active interfaces.'
     }
     $hit = $null
     $n = 0
@@ -535,12 +538,12 @@ function NA-SelectIface([string]$Query) {
         $isE = ($q -match '^(ethernet|cable|lan)$')
         $c = @($all | Where-Object { $_['interfaz'] -like "*$q*" -or $_['descripcion'] -like "*$q*" -or ($isW -and $_['tipo'] -eq 'Wi-Fi') -or ($isE -and $_['tipo'] -ne 'Wi-Fi') })
         if ($c.Count -eq 1) { $hit = $c[0] }
-        elseif ($c.Count -gt 1) { $msg = "'$q' es ambiguo: " + (($c | ForEach-Object { $_['interfaz'] }) -join ', '); NA-Info $msg 'Yellow'; return $msg }
+        elseif ($c.Count -gt 1) { $msg = "'$q' is ambiguous: " + (($c | ForEach-Object { $_['interfaz'] }) -join ', '); NA-Info $msg 'Yellow'; return $msg }
     }
-    if (-not $hit) { $msg = "No existe la interfaz '$q'. Activas: " + ((@($all | ForEach-Object { $_['interfaz'] })) -join ', '); NA-Info $msg 'Yellow'; return $msg }
+    if (-not $hit) { $msg = "No interface '$q'. Active: " + ((@($all | ForEach-Object { $_['interfaz'] })) -join ', '); NA-Info $msg 'Yellow'; return $msg }
     $script:NA_State.Config.Iface = [string]$hit['interfaz']; NA-SaveState
-    NA-Info "Interfaz: $($hit['interfaz']) ($($hit['ip']))" 'Green'
-    return "Interfaz seleccionada: $($hit['interfaz']) ($($hit['ip'])). Las acciones de red usaran solo esta interfaz."
+    NA-Info "Interface: $($hit['interfaz']) ($($hit['ip']))" 'Green'
+    return "Selected interface: $($hit['interfaz']) ($($hit['ip'])). Network actions will use only this interface."
 }
 
 function NA-Targets($network) {
@@ -549,7 +552,7 @@ function NA-Targets($network) {
     $pairs = New-Object System.Collections.ArrayList
     if ($script:NA_Auto -contains ([string]$network).Trim().ToLower()) {
         foreach ($n in @(NA-LocalNets)) { [void]$pairs.Add(@($n.cidr, $n.ip)) }
-        if ($pairs.Count -eq 0) { $why = ''; if ($script:NA_State.Config.Iface) { $why = " en la interfaz '$($script:NA_State.Config.Iface)' (usa /interfaz para cambiarla)" }; throw ('No se detecto ninguna red local activa' + $why) }
+        if ($pairs.Count -eq 0) { $why = ''; if ($script:NA_State.Config.Iface) { $why = " on interface '$($script:NA_State.Config.Iface)' (use /interface to change it)" }; throw ('No active local network detected' + $why) }
     } else {
         foreach ($t in (([string]$network).Trim() -split '[,\s]+')) { if ($t) { [void]$pairs.Add(@($t, $null)) } }
     }
@@ -558,7 +561,7 @@ function NA-Targets($network) {
         if ($c.Size -gt $script:NA_WarnSweep) {
             $est = [int][Math]::Ceiling($c.Size / 500.0)
             if ($est -ge 120) { $tx = '{0} min' -f [Math]::Ceiling($est / 60.0) } else { $tx = "$est s" }
-            $msg = "Red $($c.Cidr) con $($c.Size) direcciones: puede tardar ~$tx o mas. Ctrl+C cancela."
+            $msg = "Network $($c.Cidr) with $($c.Size) addresses: may take ~$tx or more. Ctrl+C cancels."
             Write-Host "  ! $msg" -ForegroundColor Yellow
         }
         $dup = $false
@@ -608,7 +611,7 @@ function NA-PingMany([string[]]$Ips, [int]$TimeoutMs) {
         if ($t.Status -eq 'RanToCompletion' -and $t.Result.Status -eq 'Success') { $alive[$Ips[$i]] = [int]$t.Result.RoundtripTime }
     }
     foreach ($p in $pings) { try { $p.Dispose() } catch {} }
-    if ($script:NA_Abort) { throw 'Cancelado por el usuario' }
+    if ($script:NA_Abort) { throw 'Cancelled by the user' }
     return $alive
 }
 
@@ -630,7 +633,7 @@ function NA-PingNet($n, [int]$TimeoutMs) {
         foreach ($k in $r.Keys) { $alive[$k] = $r[$k] }
         $done += $ips.Count
         Show-Progress -Activity ("Ping sweep {0}" -f $n.Cidr) -Status ("{0}/{1} addresses, {2} alive" -f $done, $total, $alive.Count) -Percent ([int]($done * 100 / [Math]::Max(1, $total))) -Id 4
-        if ($big -and (Test-ItbConsole)) { Write-Host ("`r  progreso: {0}/{1} direcciones, {2} activas   " -f $done, $total, $alive.Count) -NoNewline -ForegroundColor DarkGray }
+        if ($big -and (Test-ItbConsole)) { Write-Host ("`r  progress: {0}/{1} addresses, {2} alive   " -f $done, $total, $alive.Count) -NoNewline -ForegroundColor DarkGray }
     }
     Complete-Progress -Id 4
     if ($big -and (Test-ItbConsole)) { Write-Host '' }
@@ -685,7 +688,7 @@ function NA-FindNmap {
 
 function NA-RunNmap([string[]]$NmapArgs, [int]$TimeoutSec = 1800) {
     $exe = NA-FindNmap
-    if (-not $exe) { throw 'nmap no esta instalado. Di "instala nmap" o ejecuta: winget install Insecure.Nmap' }
+    if (-not $exe) { throw 'nmap is not installed. Say "install nmap" or run: winget install Insecure.Nmap' }
     $all = @($NmapArgs) + @('-oX', '-')
     NA-Emit ($exe + ' ' + ($all -join ' '))
     return NA-RunProc -File $exe -ArgList $all -TimeoutSec $TimeoutSec
@@ -695,7 +698,7 @@ function NA-NmapHosts($Run) {
     $txt = [string]$Run.StdOut
     $i = $txt.IndexOf('<?xml')
     if ($i -lt 0) { $i = $txt.IndexOf('<nmaprun') }
-    if ($i -lt 0) { $m = ($Run.StdErr + $Run.StdOut).Trim(); if (-not $m) { $m = 'nmap fallo sin mensaje' }; throw $m.Substring(0, [Math]::Min(500, $m.Length)) }
+    if ($i -lt 0) { $m = ($Run.StdErr + $Run.StdOut).Trim(); if (-not $m) { $m = 'nmap failed without a message' }; throw $m.Substring(0, [Math]::Min(500, $m.Length)) }
     $xml = [xml]$txt.Substring($i)
     $hosts = New-Object System.Collections.ArrayList
     foreach ($h in @($xml.nmaprun.host)) {
@@ -733,7 +736,7 @@ function NA-Fn-DiscoverNetwork {
         $method = 'nmap -sn'
     } else {
         $hosts = @((NA-Fn-PingSweep -network $network)['hosts'])
-        $method = 'ping + ARP (di "instala nmap" para mas detalle)'
+        $method = 'ping + ARP (say "install nmap" for more detail)'
     }
     return [ordered]@{ method = $method; networks = $targets; hosts_up = $hosts.Count; notes = @($t.Notes); hosts = @(NA-SortHosts $hosts) }
 }
@@ -749,7 +752,7 @@ function NA-Fn-ScanNetworkDetailed {
     $run = NA-RunNmap ($a + $targets)
     if ($run.StdOut.IndexOf('<nmaprun') -lt 0 -and $os_detection -and ($run.StdErr -match 'root|privilege')) {
         $a = @('-sV', '--version-intensity', '2', '-T4', '--top-ports', [string]$top_ports)
-        [void]$notes.Add('Sin permisos de administrador: se omitio la deteccion de SO (-O). Ejecuta PowerShell como administrador.')
+        [void]$notes.Add('No administrator rights: OS detection (-O) was skipped. Run PowerShell as administrator.')
         $run = NA-RunNmap ($a + $targets)
     }
     $hosts = @(NA-NmapHosts $run)
@@ -777,7 +780,7 @@ function NA-TcpScan([string]$TargetHost, [int[]]$Ports) {
         try { [void][System.Threading.Tasks.Task]::WaitAll([System.Threading.Tasks.Task[]]$tasks.ToArray(), 700) } catch {}
         for ($i = 0; $i -lt $chunk.Count; $i++) { if ($clients[$i].Connected) { [void]$open.Add($chunk[$i]) } }
         foreach ($c in $clients) { try { $c.Close() } catch {} }
-        if (NA-CheckCancel) { throw 'Cancelado por el usuario' }
+        if (NA-CheckCancel) { throw 'Cancelled by the user' }
     }
     return $open.ToArray()
 }
@@ -790,17 +793,17 @@ function NA-Fn-PortScan {
         return [ordered]@{ method = 'nmap -sV'; target = $target; hosts = @(NA-NmapHosts $run) }
     }
     $pl = @(NA-ParsePorts $ports)
-    if ($pl.Count -gt 5000) { throw 'Demasiados puertos para el escaneo sin nmap (max. 5000)' }
-    NA-Emit ("conexion TCP a {0} ({1} puertos)" -f $target.Trim(), $pl.Count)
+    if ($pl.Count -gt 5000) { throw 'Too many ports for a scan without nmap (max. 5000)' }
+    NA-Emit ("TCP connection to {0} ({1} ports)" -f $target.Trim(), $pl.Count)
     $found = @(NA-TcpScan $target.Trim() $pl | ForEach-Object { [ordered]@{ port = [int]$_; proto = 'tcp'; service = $null; version = $null } })
-    return [ordered]@{ method = 'connect TCP (sin nmap)'; target = $target; hosts = @([ordered]@{ ip = $target.Trim(); ports = $found }) }
+    return [ordered]@{ method = 'TCP connect (no nmap)'; target = $target; hosts = @([ordered]@{ ip = $target.Trim(); ports = $found }) }
 }
 
 # ---- IP publica
 function NA-FetchIps {
     $v4 = @('https://api.ipify.org', 'https://ipv4.icanhazip.com', 'https://ifconfig.me/ip')
     $v6 = @('https://api64.ipify.org', 'https://ipv6.icanhazip.com')
-    NA-Emit ('HTTPS GET a ' + (($v4 + $v6) -join ', '))
+    NA-Emit ('HTTPS GET to ' + (($v4 + $v6) -join ', '))
     try { Add-Type -AssemblyName System.Net.Http -ErrorAction Stop } catch {}
     $c = New-Object System.Net.Http.HttpClient
     $c.Timeout = [TimeSpan]::FromSeconds(5)
@@ -840,7 +843,7 @@ function NA-Fn-PublicIp {
     }
     $uniq = @(@($r.v4, $r.v6) + @($by | ForEach-Object { $_['public_ip'] }) | Where-Object { $_ } | Sort-Object -Unique)
     return [ordered]@{ public_ipv4 = $r.v4; public_ipv6 = $r.v6; by_interface = $by.ToArray(); unique_ips = $uniq
-        note = 'Si tienes varias WAN (balanceo/failover), solo se ven las que usa cada interfaz de este equipo.' }
+        note = 'If you have several WANs (load balancing/failover), only those used by each interface of this PC are shown.' }
 }
 
 function NA-IsAdmin {
@@ -1022,15 +1025,15 @@ function NA-SigBar($Pct, [int]$Len = 10) {
 function NA-SecLevel([string]$Auth, [string]$Cipher) {
     $a = (NA-Norm $Auth); $c = (NA-Norm $Cipher)
     if (-not $a) { return [pscustomobject]@{ Text = ''; Color = 'DarkGray' } }
-    if ($a -match 'wpa3') { return [pscustomobject]@{ Text = 'Muy buena (WPA3)'; Color = 'Green' } }
-    if ($a -match 'wpa2' -and $c -match 'tkip') { return [pscustomobject]@{ Text = 'Mejorable (WPA2 con TKIP)'; Color = 'Yellow' } }
+    if ($a -match 'wpa3') { return [pscustomobject]@{ Text = 'Very good (WPA3)'; Color = 'Green' } }
+    if ($a -match 'wpa2' -and $c -match 'tkip') { return [pscustomobject]@{ Text = 'Could be better (WPA2 with TKIP)'; Color = 'Yellow' } }
     if ($a -match 'wpa2') {
-        $t = 'Buena (WPA2-Personal / AES)'; if ($a -match 'enterprise|empresa|802\.1x') { $t = 'Buena (WPA2-Enterprise)' }
+        $t = 'Good (WPA2-Personal / AES)'; if ($a -match 'enterprise|empresa|802\.1x') { $t = 'Good (WPA2-Enterprise)' }
         return [pscustomobject]@{ Text = $t; Color = 'Green' }
     }
-    if ($a -match 'wpa') { return [pscustomobject]@{ Text = 'Antigua (WPA): evitar'; Color = 'Yellow' } }
-    if ($a -match 'wep|compartida|shared') { return [pscustomobject]@{ Text = 'INSEGURA (WEP)'; Color = 'Red' } }
-    if ($a -match 'open|abiert' -or $c -match 'none|ninguno') { return [pscustomobject]@{ Text = 'SIN CIFRADO (red abierta)'; Color = 'Red' } }
+    if ($a -match 'wpa') { return [pscustomobject]@{ Text = 'Old (WPA): avoid'; Color = 'Yellow' } }
+    if ($a -match 'wep|compartida|shared') { return [pscustomobject]@{ Text = 'INSECURE (WEP)'; Color = 'Red' } }
+    if ($a -match 'open|abiert' -or $c -match 'none|ninguno') { return [pscustomobject]@{ Text = 'NO ENCRYPTION (open network)'; Color = 'Red' } }
     return [pscustomobject]@{ Text = $Auth; Color = 'Gray' }
 }
 function NA-WifiShortGen([string]$Radio, [string]$Band) {
@@ -1043,30 +1046,30 @@ function NA-WifiRenderLines($Res) {
     $c = $Res['connected']
     $aps = @($Res['access_points'])
     if ($c) {
-        [void]$L.Add((NA-LineOf @((NA-Seg 'CONECTADO AHORA' 'Yellow'))))
-        [void]$L.Add((NA-LineOf @((NA-Seg '  Red (SSID)      ' 'DarkCyan'), (NA-Seg ([string]$c['ssid']) 'White'))))
+        [void]$L.Add((NA-LineOf @((NA-Seg 'CONNECTED NOW' 'Yellow'))))
+        [void]$L.Add((NA-LineOf @((NA-Seg '  Network (SSID)      ' 'DarkCyan'), (NA-Seg ([string]$c['ssid']) 'White'))))
         $apTxt = ''; if ($c['ap']) { $apTxt = '  (' + $c['ap'] + ')' }
-        [void]$L.Add((NA-LineOf @((NA-Seg '  MAC emision AP  ' 'DarkCyan'), (NA-Seg ([string]$c['bssid_ap']).ToUpper() 'Cyan'), (NA-Seg $apTxt 'White'), (NA-Seg '   <- BSSID: la MAC concreta que emite' 'DarkGray'))))
-        if ($c['fabricante_ap']) { [void]$L.Add((NA-LineOf @((NA-Seg '  Fabricante AP   ' 'DarkCyan'), (NA-Seg ([string]$c['fabricante_ap']) 'Gray')))) }
-        elseif ($c['mac_virtual']) { [void]$L.Add((NA-LineOf @((NA-Seg '  Fabricante AP   ' 'DarkCyan'), (NA-Seg '(MAC virtual / multi-SSID: no se puede deducir)' 'DarkGray')))) }
-        $ch = ''; if ($c['canal']) { $ch = "canal $($c['canal'])" }; if ($c['frecuencia_mhz']) { $ch += " ($($c['frecuencia_mhz']) MHz)" }
-        [void]$L.Add((NA-LineOf @((NA-Seg '  Banda / canal   ' 'DarkCyan'), (NA-Seg (("{0}  {1}" -f $c['banda'], $ch).Trim()) 'White'))))
+        [void]$L.Add((NA-LineOf @((NA-Seg '  AP radio MAC  ' 'DarkCyan'), (NA-Seg ([string]$c['bssid_ap']).ToUpper() 'Cyan'), (NA-Seg $apTxt 'White'), (NA-Seg '   <- BSSID: the exact MAC that broadcasts' 'DarkGray'))))
+        if ($c['fabricante_ap']) { [void]$L.Add((NA-LineOf @((NA-Seg '  AP vendor   ' 'DarkCyan'), (NA-Seg ([string]$c['fabricante_ap']) 'Gray')))) }
+        elseif ($c['mac_virtual']) { [void]$L.Add((NA-LineOf @((NA-Seg '  AP vendor   ' 'DarkCyan'), (NA-Seg '(virtual MAC / multi-SSID: cannot be inferred)' 'DarkGray')))) }
+        $ch = ''; if ($c['canal']) { $ch = "channel $($c['canal'])" }; if ($c['frecuencia_mhz']) { $ch += " ($($c['frecuencia_mhz']) MHz)" }
+        [void]$L.Add((NA-LineOf @((NA-Seg '  Band / channel   ' 'DarkCyan'), (NA-Seg (("{0}  {1}" -f $c['banda'], $ch).Trim()) 'White'))))
         $gen = $c['generacion']; if (-not $gen) { $gen = $c['estandar'] }
-        if ($gen) { [void]$L.Add((NA-LineOf @((NA-Seg '  Estandar        ' 'DarkCyan'), (NA-Seg ([string]$gen) 'White')))) }
+        if ($gen) { [void]$L.Add((NA-LineOf @((NA-Seg '  Standard        ' 'DarkCyan'), (NA-Seg ([string]$gen) 'White')))) }
         $sc = NA-SigColor $c['senal_pct']
-        [void]$L.Add((NA-LineOf @((NA-Seg '  Senal           ' 'DarkCyan'), (NA-Seg (NA-SigBar $c['senal_pct']) $sc), (NA-Seg (' {0}%  ~{1} dBm  {2}' -f $c['senal_pct'], $c['senal_dbm_aprox'], $c['calidad']) $sc))))
-        [void]$L.Add((NA-LineOf @((NA-Seg '  Velocidad       ' 'DarkCyan'), (NA-Seg ("bajada {0} Mbps  /  subida {1} Mbps" -f $c['velocidad_rx_mbps'], $c['velocidad_tx_mbps']) 'White'))))
+        [void]$L.Add((NA-LineOf @((NA-Seg '  Signal           ' 'DarkCyan'), (NA-Seg (NA-SigBar $c['senal_pct']) $sc), (NA-Seg (' {0}%  ~{1} dBm  {2}' -f $c['senal_pct'], $c['senal_dbm_aprox'], $c['calidad']) $sc))))
+        [void]$L.Add((NA-LineOf @((NA-Seg '  Speed       ' 'DarkCyan'), (NA-Seg ("down {0} Mbps  /  up {1} Mbps" -f $c['velocidad_rx_mbps'], $c['velocidad_tx_mbps']) 'White'))))
         $sl = NA-SecLevel ([string]$c['autenticacion']) ([string]$c['cifrado'])
-        [void]$L.Add((NA-LineOf @((NA-Seg '  Seguridad       ' 'DarkCyan'), (NA-Seg ("{0} / {1}" -f $c['autenticacion'], $c['cifrado']) 'White'), (NA-Seg ('   ' + $sl.Text) $sl.Color))))
-        [void]$L.Add((NA-LineOf @((NA-Seg '  Adaptador       ' 'DarkCyan'), (NA-Seg ("{0}  MAC {1}" -f $c['interfaz'], $c['mac_adaptador']) 'Gray'))))
-        if ($c['perfil']) { [void]$L.Add((NA-LineOf @((NA-Seg '  Perfil          ' 'DarkCyan'), (NA-Seg ([string]$c['perfil']) 'Gray')))) }
+        [void]$L.Add((NA-LineOf @((NA-Seg '  Security       ' 'DarkCyan'), (NA-Seg ("{0} / {1}" -f $c['autenticacion'], $c['cifrado']) 'White'), (NA-Seg ('   ' + $sl.Text) $sl.Color))))
+        [void]$L.Add((NA-LineOf @((NA-Seg '  Adapter       ' 'DarkCyan'), (NA-Seg ("{0}  MAC {1}" -f $c['interfaz'], $c['mac_adaptador']) 'Gray'))))
+        if ($c['perfil']) { [void]$L.Add((NA-LineOf @((NA-Seg '  Profile          ' 'DarkCyan'), (NA-Seg ([string]$c['perfil']) 'Gray')))) }
         if ($null -ne $c['bssid_mismo_ssid']) {
             [void]$L.Add('')
             $n = [int]$c['bssid_mismo_ssid']; $m = [int]$c['aps_mismo_ssid']
-            $txt = "Este SSID emite en $n BSSID (~$m AP fisico(s)): la lista de abajo marca cual es el tuyo."
-            if ($n -le 1) { $txt = 'Este SSID solo se ve en 1 BSSID.' }
+            $txt = "This SSID broadcasts on $n BSSID (~$m physical AP(s)): the list below marks yours."
+            if ($n -le 1) { $txt = 'This SSID is seen on only 1 BSSID.' }
             [void]$L.Add((NA-LineOf @((NA-Seg $txt 'Gray'))))
-            if ([int]$c['aps_cocanal'] -gt 0) { [void]$L.Add((NA-LineOf @((NA-Seg ("Atencion: {0} AP(s) de otras redes comparten tu banda y canal (posible interferencia co-canal)." -f $c['aps_cocanal']) 'Yellow')))) }
+            if ([int]$c['aps_cocanal'] -gt 0) { [void]$L.Add((NA-LineOf @((NA-Seg ("Warning: {0} AP(s) of other networks share your band and channel (possible co-channel interference)." -f $c['aps_cocanal']) 'Yellow')))) }
         }
     }
     if ($c -and $aps.Count -gt 0) {
@@ -1074,8 +1077,8 @@ function NA-WifiRenderLines($Res) {
         $other = @($aps | Where-Object { $_['ssid'] -ne $c['ssid'] })
         $cpct = $c['senal_pct']
         [void]$L.Add('')
-        [void]$L.Add((NA-LineOf @((NA-Seg ("MISMO SSID '{0}': todos los BSSID visibles ({1})" -f $c['ssid'], $mine.Count) 'Yellow'))))
-        [void]$L.Add((NA-LineOf @((NA-Seg '    BSSID (MAC emision) AP   Banda   Can Senal                  Est.   vs tu AP' 'DarkGray'))))
+        [void]$L.Add((NA-LineOf @((NA-Seg ("SAME SSID '{0}': all visible BSSIDs ({1})" -f $c['ssid'], $mine.Count) 'Yellow'))))
+        [void]$L.Add((NA-LineOf @((NA-Seg '    BSSID (radio MAC)   AP   Band    Ch  Signal                 Std.   vs your AP' 'DarkGray'))))
         foreach ($a in ($mine | Sort-Object { -[int]$(if ($null -ne $_['senal_pct']) { $_['senal_pct'] } else { 0 }) })) {
             $isMe = ($a['conectado'] -eq '*')
             $d = ''
@@ -1085,27 +1088,27 @@ function NA-WifiRenderLines($Res) {
             $line = ("{0}{1,-17} {2,-4} {3,-7} {4,3} " -f $mk, ([string]$a['bssid']), [string]$a['ap'], [string]$a['banda'], [string]$a['canal'])
             $est = NA-WifiShortGen ([string]$a['estandar']) ([string]$a['banda'])
             $tail = '  {0,-6} {1}' -f $est, $d
-            $tc = 'DarkGray'; if ($isMe) { $tail = '  {0,-6} <- CONECTADO' -f $est; $tc = 'Cyan' }
+            $tc = 'DarkGray'; if ($isMe) { $tail = '  {0,-6} <- CONNECTED' -f $est; $tc = 'Cyan' }
             $db = ''; if ($null -ne $a['senal_dbm_aprox']) { $db = "$($a['senal_dbm_aprox'])dB" }
             [void]$L.Add((NA-LineOf @((NA-Seg $line $rowc), (NA-Seg (NA-SigBar $a['senal_pct'] 8) (NA-SigColor $a['senal_pct'])), (NA-Seg (' {0,5}' -f $db) 'DarkGray'), (NA-Seg $tail $tc))))
         }
         $better = @($mine | Where-Object { $_['conectado'] -ne '*' -and $null -ne $_['senal_pct'] -and $null -ne $cpct -and ([int]$_['senal_pct'] - [int]$cpct) -ge 15 -and $_['banda'] -eq $c['banda'] })
         if ($better.Count -gt 0) {
             $b = $better | Sort-Object { -[int]$_['senal_pct'] } | Select-Object -First 1
-            [void]$L.Add((NA-LineOf @((NA-Seg ("Hay un BSSID de tu mismo SSID y banda con bastante mas senal: {0} ({1}, canal {2}). Posible cliente pegado a un AP lejano." -f ([string]$b['bssid']).ToUpper(), $b['ap'], $b['canal']) 'Yellow'))))
+            [void]$L.Add((NA-LineOf @((NA-Seg ("There is a BSSID of your same SSID and band with much more signal: {0} ({1}, channel {2}). Possible client stuck to a distant AP." -f ([string]$b['bssid']).ToUpper(), $b['ap'], $b['canal']) 'Yellow'))))
         }
         if ($other.Count -gt 0) {
             [void]$L.Add('')
-            [void]$L.Add((NA-LineOf @((NA-Seg ("OTRAS REDES VISIBLES ({0} BSSID)" -f $other.Count) 'Yellow'))))
-            [void]$L.Add((NA-LineOf @((NA-Seg '    SSID                 BSSID (MAC emision) Banda   Can Senal' 'DarkGray'))))
+            [void]$L.Add((NA-LineOf @((NA-Seg ("OTHER VISIBLE NETWORKS ({0} BSSID)" -f $other.Count) 'Yellow'))))
+            [void]$L.Add((NA-LineOf @((NA-Seg '    SSID                 BSSID (radio MAC)   Band    Ch  Signal' 'DarkGray'))))
             foreach ($a in ($other | Select-Object -First 40)) {
                 $ss = [string]$a['ssid']; if ($ss.Length -gt 20) { $ss = $ss.Substring(0, 20) }
                 [void]$L.Add((NA-LineOf @((NA-Seg ("    {0,-20} {1,-17} {2,-7} {3,3} " -f $ss, [string]$a['bssid'], [string]$a['banda'], [string]$a['canal']) 'Gray'), (NA-Seg (NA-SigBar $a['senal_pct'] 8) (NA-SigColor $a['senal_pct'])), (NA-Seg (' {0}%' -f $a['senal_pct']) 'DarkGray'))))
             }
-            if ($other.Count -gt 40) { [void]$L.Add((NA-LineOf @((NA-Seg ("... ({0} mas)" -f ($other.Count - 40)) 'DarkGray')))) }
+            if ($other.Count -gt 40) { [void]$L.Add((NA-LineOf @((NA-Seg ("... ({0} more)" -f ($other.Count - 40)) 'DarkGray')))) }
         }
     } elseif ($aps.Count -gt 0) {
-        [void]$L.Add((NA-LineOf @((NA-Seg ("REDES VISIBLES ({0} BSSID)" -f $aps.Count) 'Yellow'))))
+        [void]$L.Add((NA-LineOf @((NA-Seg ("VISIBLE NETWORKS ({0} BSSID)" -f $aps.Count) 'Yellow'))))
         foreach ($a in $aps) { [void]$L.Add((NA-LineOf @((NA-Seg ("    {0,-20} {1,-17} {2,-7} {3,3} {4}%" -f ([string]$a['ssid']), [string]$a['bssid'], [string]$a['banda'], [string]$a['canal'], $a['senal_pct']) 'Gray')))) }
     }
     $notes = @($Res['notes'] | Where-Object { $_ })
@@ -1151,18 +1154,18 @@ function NA-WifiRescan($Guids) {
 
 function NA-Fn-WifiInfo {
     param([bool]$scan = $true)
-    if ([Environment]::OSVersion.Platform -ne 'Win32NT') { throw 'wifi_info usa netsh y solo funciona en Windows' }
+    if ([Environment]::OSVersion.Platform -ne 'Win32NT') { throw 'wifi_info uses netsh and only works on Windows' }
     $raw = NA-Netsh 'wlan show interfaces'
     $ifs = @(NA-ParseIfaces $raw)
     if ($ifs.Count -eq 0) {
-        if ($raw -match 'ubicaci|location') { throw 'Windows exige permiso de ubicacion: Configuracion > Privacidad y seguridad > Ubicacion (activa el servicio y "Permitir que las aplicaciones de escritorio accedan").' }
-        $t = $raw.Trim(); throw ('No hay adaptador Wi-Fi activo: ' + $t.Substring(0, [Math]::Min(200, $t.Length)))
+        if ($raw -match 'ubicaci|location') { throw 'Windows requires location permission: Settings > Privacy & security > Location (turn the service on and "Let desktop apps access your location").' }
+        $t = $raw.Trim(); throw ('No active Wi-Fi adapter: ' + $t.Substring(0, [Math]::Min(200, $t.Length)))
     }
     $notes = New-Object System.Collections.ArrayList
     $selIf = [string]$script:NA_State.Config.Iface
     if ($selIf) {
         $m = @($ifs | Where-Object { $_['interface'] -eq $selIf })
-        if ($m.Count -gt 0) { $ifs = $m } else { [void]$notes.Add("La interfaz seleccionada ($selIf) no es Wi-Fi: se muestran los adaptadores Wi-Fi.") }
+        if ($m.Count -gt 0) { $ifs = $m } else { [void]$notes.Add("The selected interface ($selIf) is not Wi-Fi: the Wi-Fi adapters are shown.") }
     }
     $cur = $ifs | Where-Object { ((NA-Norm $_['state']) -in @('connected', 'conectado')) -and $_['ssid'] } | Select-Object -First 1
     if (-not $cur) { $cur = $ifs | Where-Object { $_['ssid'] -and $_['bssid'] } | Select-Object -First 1 }
@@ -1175,19 +1178,19 @@ function NA-Fn-WifiInfo {
             velocidad_rx_mbps = (NA-Num $cur['rx']); velocidad_tx_mbps = (NA-Num $cur['tx']); perfil = $cur['profile']; interfaz = $cur['interface']
             mac_adaptador = $mac; fabricante_ap = $e['fabricante']; mac_virtual = $e['mac_virtual'] }
     } else {
-        [void]$notes.Add('El adaptador Wi-Fi no esta conectado a ningun AP.')
-        foreach ($i in $ifs) { [void]$notes.Add(("Diagnostico: interfaz '{0}' estado='{1}' ssid='{2}' bssid='{3}'" -f $i['interface'], $i['state'], $i['ssid'], $i['bssid'])) }
+        [void]$notes.Add('The Wi-Fi adapter is not connected to any AP.')
+        foreach ($i in $ifs) { [void]$notes.Add(("Diagnostics: interface '{0}' state='{1}' ssid='{2}' bssid='{3}'" -f $i['interface'], $i['state'], $i['ssid'], $i['bssid'])) }
     }
     $aps = @()
     if ($scan) {
         $guids = @($ifs | ForEach-Object { $_['guid'] } | Where-Object { $_ })
         if ($guids.Count -gt 0) {
-            NA-Emit 'WlanScan (refresca la lista de APs, ~4 s)'
-            if (-not (NA-WifiRescan $guids)) { [void]$notes.Add('No se pudo forzar un nuevo escaneo Wi-Fi; la lista puede ser una cache antigua.') }
+            NA-Emit 'WlanScan (refreshes the AP list, ~4 s)'
+            if (-not (NA-WifiRescan $guids)) { [void]$notes.Add('Could not force a new Wi-Fi scan; the list may be an old cache.') }
         }
         $raw2 = NA-Netsh 'wlan show networks mode=bssid'
         $parsed = @(NA-ParseNets $raw2)
-        if ($parsed.Count -eq 0 -and $raw2 -match 'ubicaci|location') { [void]$notes.Add('Windows no devuelve la lista de APs sin permiso de ubicacion (Configuracion > Privacidad y seguridad > Ubicacion).') }
+        if ($parsed.Count -eq 0 -and $raw2 -match 'ubicaci|location') { [void]$notes.Add('Windows does not return the AP list without location permission (Settings > Privacy & security > Location).') }
         $cb = $null; if ($cur) { $cb = $cur['bssid'] }
         $aps = @($parsed | ForEach-Object { NA-WifiEnrich $_ $cb })
         $best = @{}
@@ -1203,7 +1206,7 @@ function NA-Fn-WifiInfo {
         $aps = @($aps | Sort-Object { if ($_['ap']) { [int]($_['ap'].Substring(2)) } else { 9999 } }, { [string]$_['banda'] }, { [string]$_['ssid'] })
         if ($aps.Count -gt 0) {
             $nss = @($aps | ForEach-Object { $_['ssid'] } | Sort-Object -Unique).Count
-            [void]$notes.Add("$($aps.Count) BSSID visibles de $nss SSID; ~$($groups.Count) APs fisicos probables. AP1 = el de mayor senal; agrupo BSSID por MAC base (MAC virtual: octetos 4-5 + primer digito del 6; resto: 5 primeros octetos). Es una heuristica.")
+            [void]$notes.Add("$($aps.Count) visible BSSIDs of $nss SSID; ~$($groups.Count) likely physical APs. AP1 = the strongest; BSSIDs grouped by base MAC (virtual MAC: octets 4-5 + first digit of the 6th; others: first 5 octets). It is a heuristic.")
         }
     }
     if ($connected) {
@@ -1226,12 +1229,12 @@ function NA-Fn-WifiInfo {
 # ============================================================================
 function NA-DefaultTools {
     return @(
-        @{ id = 'nmap'; name = 'Nmap'; description = 'Escaner de red: descubrimiento de hosts, puertos, servicios y SO.'; check = @('nmap')
-           paths = @('C:\Program Files (x86)\Nmap\nmap.exe', 'C:\Program Files\Nmap\nmap.exe'); winget = 'Insecure.Nmap'; license = 'Nmap Public Source License (libre y gratuita, codigo abierto)' },
-        @{ id = 'tshark'; name = 'Wireshark (tshark)'; description = 'Captura y analisis de paquetes por linea de comandos.'; check = @('tshark')
-           paths = @('C:\Program Files\Wireshark\tshark.exe'); winget = 'WiresharkFoundation.Wireshark'; license = 'GPL-2.0 (software libre)' },
-        @{ id = 'iperf3'; name = 'iperf3'; description = 'Medicion de ancho de banda entre dos equipos.'; check = @('iperf3')
-           paths = @(); winget = 'ar51an.iPerf3'; license = 'BSD-3-Clause (software libre)' }
+        @{ id = 'nmap'; name = 'Nmap'; description = 'Network scanner: host, port, service and OS discovery.'; check = @('nmap')
+           paths = @('C:\Program Files (x86)\Nmap\nmap.exe', 'C:\Program Files\Nmap\nmap.exe'); winget = 'Insecure.Nmap'; license = 'Nmap Public Source License (free, open source)' },
+        @{ id = 'tshark'; name = 'Wireshark (tshark)'; description = 'Command-line packet capture and analysis.'; check = @('tshark')
+           paths = @('C:\Program Files\Wireshark\tshark.exe'); winget = 'WiresharkFoundation.Wireshark'; license = 'GPL-2.0 (free software)' },
+        @{ id = 'iperf3'; name = 'iperf3'; description = 'Bandwidth measurement between two computers.'; check = @('iperf3')
+           paths = @(); winget = 'ar51an.iPerf3'; license = 'BSD-3-Clause (free software)' }
     )
 }
 
@@ -1249,7 +1252,7 @@ function NA-ResolveTool($ident) {
         foreach ($n in @($t['id'], $t['winget'], $t['name'])) { if ($n -and ([string]$n -ieq $k)) { return $t } }
     }
     if ($k -match '^[A-Za-z0-9][A-Za-z0-9\-_]*(\.[A-Za-z0-9][A-Za-z0-9\-_+]*)+$') {
-        return @{ id = $k; name = $k; winget = $k; check = @(); paths = @(); dynamic = $true; description = 'Paquete de winget' }
+        return @{ id = $k; name = $k; winget = $k; check = @(); paths = @(); dynamic = $true; description = 'winget package' }
     }
     return $null
 }
@@ -1274,7 +1277,7 @@ function NA-FindTool($t) {
     if ($t['dynamic'] -and (NA-WingetOk)) {
         try {
             $r = NA-RunProc -File (NA-WingetPath) -ArgList @('list', '--id', $t['winget'], '--exact', '--accept-source-agreements') -TimeoutSec 60
-            if ($r.ExitCode -eq 0 -and $r.StdOut -match [regex]::Escape($t['winget'])) { return '(instalado con winget)' }
+            if ($r.ExitCode -eq 0 -and $r.StdOut -match [regex]::Escape($t['winget'])) { return '(installed with winget)' }
         } catch {}
     }
     return $null
@@ -1284,7 +1287,7 @@ function NA-LicenseCheck($t) {
     if (-not $t['dynamic']) { $l = $t['license']; if (-not $l) { $l = 'libre' }; return @{ Ok = $true; Text = $l } }
     try {
         $r = NA-RunProc -File (NA-WingetPath) -ArgList @('show', '--id', $t['winget'], '--exact', '--source', 'winget', '--accept-source-agreements') -TimeoutSec 60
-    } catch { return @{ Ok = $false; Text = "no se pudo consultar ($($_.Exception.Message))" } }
+    } catch { return @{ Ok = $false; Text = "could not query ($($_.Exception.Message))" } }
     $m = [regex]::Match($r.StdOut, '(?im)^\s*(?:License|Licencia)\s*:\s*(.+)$')
     $lic = 'desconocida'
     if ($m.Success) { $lic = $m.Groups[1].Value.Trim() }
@@ -1297,7 +1300,7 @@ function NA-InstallCmdLine($t) {
 }
 
 function NA-InstallTool($t) {
-    if (-not (NA-WingetOk)) { return @{ Ok = $false; Msg = 'winget no esta disponible (instala "App Installer" desde Microsoft Store o instala la herramienta a mano).' } }
+    if (-not (NA-WingetOk)) { return @{ Ok = $false; Msg = 'winget is not available (install "App Installer" from the Microsoft Store or install the tool manually).' } }
     $script:NA_Abort = $false
     NA-Emit ('winget ' + ((NA-InstallCmdLine $t) -join ' '))
     $variants = @((NA-InstallCmdLine $t),
@@ -1316,8 +1319,8 @@ function NA-InstallTool($t) {
     $lines = @($all -split "\r?\n" | Where-Object { $_.Trim() -and $_ -notmatch '^\s*(-\w?,?--|--)\w' })
     $m = (($lines | Select-Object -First 6) -join ' | ')
     if ($m.Length -gt 500) { $m = $m.Substring(0, 500) }
-    if (-not $m) { $m = 'La instalacion no termino correctamente.' }
-    $m = "winget codigo $($r.ExitCode): $m"
+    if (-not $m) { $m = 'The installation did not finish correctly.' }
+    $m = "winget code $($r.ExitCode): $m"
     return @{ Ok = $false; Msg = $m }
 }
 
@@ -1331,14 +1334,14 @@ function NA-MissingTools($a) {
 function NA-OfferInstall($t, [string]$NeededBy, [bool]$Hard = $true) {
     $lic = NA-LicenseCheck $t
     $lines = @("$($t['name']) - $($t['description'])")
-    if ($NeededBy) { $kind = 'opcional'; if ($Hard) { $kind = 'obligatoria' }; $lines += "La necesita: $NeededBy ($kind)" }
-    $lines += "Licencia: $($lic.Text)"
-    $lines += 'Origen: winget, repositorio comunitario oficial de Microsoft (solo software libre)'
-    $lines += ('Comando: winget ' + ((NA-InstallCmdLine $t) -join ' '))
-    NA-Panel 'FALTA UNA HERRAMIENTA' $lines 'Yellow'
-    if (-not $lic.Ok) { NA-Info 'Solo instalo software libre; instalalo manualmente si lo deseas.' 'Yellow'; return $false }
-    if (-not (NA-Confirm 'Instalar ahora automaticamente?' $true)) { return $false }
-    NA-Info "Instalando $($t['name'])..." 'DarkGray'
+    if ($NeededBy) { $kind = 'optional'; if ($Hard) { $kind = 'obligatoria' }; $lines += "Needed by: $NeededBy ($kind)" }
+    $lines += "License: $($lic.Text)"
+    $lines += 'Source: winget, Microsoft''s official community repository (free software only)'
+    $lines += ('Command: winget ' + ((NA-InstallCmdLine $t) -join ' '))
+    NA-Panel 'A TOOL IS MISSING' $lines 'Yellow'
+    if (-not $lic.Ok) { NA-Info 'I only install free software; install it manually if you wish.' 'Yellow'; return $false }
+    if (-not (NA-Confirm 'Install it now automatically?' $true)) { return $false }
+    NA-Info "Installing $($t['name'])..." 'DarkGray'
     $r = NA-InstallTool $t
     $col = 'Red'; if ($r.Ok) { $col = 'Green' }
     NA-Info $r.Msg $col
@@ -1348,17 +1351,17 @@ function NA-OfferInstall($t, [string]$NeededBy, [bool]$Hard = $true) {
 function NA-InstallByName([string]$Name) {
     $t = NA-ResolveTool $Name
     if (-not $t) {
-        if (-not (NA-WingetOk)) { return 'winget no esta disponible; no puedo buscar ni instalar paquetes.' }
-        if ($Name -match '[^\w .+-]') { return 'Nombre de paquete no valido.' }
+        if (-not (NA-WingetOk)) { return 'winget is not available; I cannot search for or install packages.' }
+        if ($Name -match '[^\w .+-]') { return 'Invalid package name.' }
         $r = NA-RunProc -File (NA-WingetPath) -ArgList @('search', $Name, '--source', 'winget', '--accept-source-agreements') -TimeoutSec 60
         foreach ($l in @(($r.StdOut.Trim() -split "\r?\n") | Select-Object -First 25)) { Write-Host $l }
-        $id = NA-Ask 'Id exacto del paquete a instalar (Enter = cancelar): '
+        $id = NA-Ask 'Exact ID of the package to install (Enter = cancel): '
         if ($id) { $t = NA-ResolveTool $id }
-        if (-not $t) { return 'Instalacion cancelada: no se eligio ningun paquete.' }
+        if (-not $t) { return 'Installation cancelled: no package was chosen.' }
     }
-    if (NA-FindTool $t) { NA-Info "$($t['name']) ya esta instalado." 'Green'; return "$($t['name']) ya estaba instalado." }
+    if (NA-FindTool $t) { NA-Info "$($t['name']) is already installed." 'Green'; return "$($t['name']) ya estaba instalado." }
     if (NA-OfferInstall $t $null $true) { return "$($t['name']) instalado." }
-    return "$($t['name']) NO se instalo."
+    return "$($t['name']) was NOT installed."
 }
 
 function NA-InferRequires($spec) {
@@ -1391,119 +1394,119 @@ function NA-Schema($props, [string[]]$req = @()) {
 }
 
 function NA-DefaultActions {
-    $net = NA-Prop 'string' 'Red en CIDR, p.ej. 192.168.1.0/24. Omitir para la red local detectada.'
+    $net = NA-Prop 'string' 'Network in CIDR, e.g. 192.168.1.0/24. Omit it for the detected local network.'
     $l = New-Object System.Collections.ArrayList
     [void]$l.Add([ordered]@{ name = 'local_networks'; type = 'builtin'; function = 'NA-Fn-LocalNetworks'; risk = 'safe'; parameters = (NA-Schema $null)
-        description = 'Muestra las interfaces de red activas del equipo con su IP, mascara y red CIDR (red local).' })
+        description = 'Shows this PC''s active network interfaces with their IP, mask and CIDR network (local network).' })
     [void]$l.Add([ordered]@{ name = 'public_ip'; type = 'builtin'; function = 'NA-Fn-PublicIp'; risk = 'safe'; parameters = (NA-Schema $null)
-        description = 'Obtiene la IP o IPs publicas (IPv4 e IPv6) con las que sales a Internet.' })
+        description = 'Gets the public IP or IPs (IPv4 and IPv6) you use to reach the Internet.' })
     [void]$l.Add([ordered]@{ name = 'ping_sweep'; type = 'builtin'; function = 'NA-Fn-PingSweep'; risk = 'safe'; guard_targets = $true
-        parameters = (NA-Schema ([ordered]@{ network = $net; timeout_ms = (NA-Prop 'integer' 'Timeout por host en ms (defecto 800)') }))
-        description = 'Hace ping a todos los hosts de una red o rango CIDR (por defecto toda la red local) y lista los que responden con latencia, MAC y nombre.' })
+        parameters = (NA-Schema ([ordered]@{ network = $net; timeout_ms = (NA-Prop 'integer' 'Timeout per host in ms (default 800)') }))
+        description = 'Pings every host of a network or CIDR range (by default the whole local network) and lists the ones that answer, with latency, MAC and name.' })
     [void]$l.Add([ordered]@{ name = 'discover_network'; type = 'builtin'; function = 'NA-Fn-DiscoverNetwork'; risk = 'safe'; guard_targets = $true
         optional_requires = @('nmap'); parameters = (NA-Schema ([ordered]@{ network = $net }))
-        description = 'Descubre los dispositivos activos de la red (IP, MAC, fabricante, nombre de host) usando nmap -sn, o ping+ARP si no hay nmap.' })
+        description = 'Discovers the active devices on the network (IP, MAC, vendor, host name) using nmap -sn, or ping+ARP without nmap.' })
     [void]$l.Add([ordered]@{ name = 'scan_network_detailed'; type = 'builtin'; function = 'NA-Fn-ScanNetworkDetailed'; risk = 'confirm'; guard_targets = $true
         requires = @('nmap')
-        parameters = (NA-Schema ([ordered]@{ network = $net; top_ports = (NA-Prop 'integer' 'Numero de puertos mas comunes a escanear (defecto 100)'); os_detection = (NA-Prop 'boolean' 'Detectar sistema operativo (requiere administrador). Defecto true.') }))
-        description = 'Escaneo completo con nmap de todos los dispositivos de la red: puertos abiertos, servicios y versiones, sistema operativo, MAC y fabricante. Tarda varios minutos.' })
+        parameters = (NA-Schema ([ordered]@{ network = $net; top_ports = (NA-Prop 'integer' 'Number of most common ports to scan (default 100)'); os_detection = (NA-Prop 'boolean' 'Detect the operating system (needs administrator). Default true.') }))
+        description = 'Full nmap scan of every device on the network: open ports, services and versions, operating system, MAC and vendor. Takes several minutes.' })
     [void]$l.Add([ordered]@{ name = 'port_scan'; type = 'builtin'; function = 'NA-Fn-PortScan'; risk = 'confirm'; guard_targets = $true
         optional_requires = @('nmap')
-        parameters = (NA-Schema ([ordered]@{ target = (NA-Prop 'string' 'IP o nombre del host a escanear'); ports = (NA-Prop 'string' 'Puertos, p.ej. 1-1024 o 22,80,443 (defecto 1-1024)') }) @('target'))
-        description = 'Escanea los puertos de un host concreto e identifica servicios y versiones (nmap si esta instalado).' })
+        parameters = (NA-Schema ([ordered]@{ target = (NA-Prop 'string' 'IP or name of the host to scan'); ports = (NA-Prop 'string' 'Ports, e.g. 1-1024 or 22,80,443 (default 1-1024)') }) @('target'))
+        description = 'Scans the ports of a given host and identifies services and versions (nmap if installed).' })
     [void]$l.Add([ordered]@{ name = 'arp_table'; type = 'builtin'; function = 'NA-Fn-ArpTable'; risk = 'safe'; parameters = (NA-Schema $null)
-        description = 'Muestra la tabla ARP del equipo (IP y MAC de los vecinos recientes).' })
+        description = 'Shows this PC''s ARP table (IP and MAC of recent neighbors).' })
     [void]$l.Add([ordered]@{ name = 'wifi_info'; type = 'builtin'; function = 'NA-Fn-WifiInfo'; risk = 'safe'
-        parameters = (NA-Schema ([ordered]@{ scan = (NA-Prop 'boolean' 'Incluir la lista de APs visibles (defecto true)') }))
-        description = 'Wi-Fi: a que AP estas conectado (SSID, BSSID/MAC del AP, banda, canal, frecuencia, senal, estandar, seguridad, velocidades) y lista todos los APs/BSSID visibles para distinguir varios emitiendo a la vez. Solo Windows.' })
+        parameters = (NA-Schema ([ordered]@{ scan = (NA-Prop 'boolean' 'Include the list of visible APs (default true)') }))
+        description = 'Wi-Fi: which AP you are connected to (SSID, AP BSSID/MAC, band, channel, frequency, signal, standard, security, speeds) and lists every visible AP/BSSID to tell apart several broadcasting at once. Windows only.' })
     [void]$l.Add([ordered]@{ name = 'list_interfaces'; type = 'builtin'; function = 'NA-Fn-ListInterfaces'; risk = 'safe'; parameters = (NA-Schema $null)
-        description = 'Lista las interfaces de red activas (nombre, tipo Wi-Fi/Ethernet, IP) y cual esta seleccionada para las pruebas.' })
+        description = 'Lists the active network interfaces (name, Wi-Fi/Ethernet type, IP) and which one is selected for the tests.' })
     [void]$l.Add([ordered]@{ name = 'check_tools'; type = 'builtin'; function = 'NA-Fn-CheckTools'; risk = 'safe'; parameters = (NA-Schema $null)
-        description = 'Comprueba que herramientas estan disponibles (nmap, PowerShell, permisos de administrador).' })
+        description = 'Checks which tools are available (nmap, PowerShell, administrator rights).' })
     [void]$l.Add([ordered]@{ name = 'traceroute'; type = 'command'; shell = 'cmd'; command = 'tracert -d -h 20 {host}'; risk = 'safe'; timeout = 180
-        parameters = (NA-Schema ([ordered]@{ host = (NA-Prop 'string' 'IP o nombre de host destino') }) @('host'))
-        description = 'Traza la ruta de red hasta un host (tracert).' })
+        parameters = (NA-Schema ([ordered]@{ host = (NA-Prop 'string' 'Destination IP or host name') }) @('host'))
+        description = 'Traces the network route to a host (tracert).' })
     [void]$l.Add([ordered]@{ name = 'dns_lookup'; type = 'command'; shell = 'powershell'; risk = 'safe'
         command = 'Resolve-DnsName -Name {name} | Format-Table -AutoSize | Out-String -Width 200'
-        parameters = (NA-Schema ([ordered]@{ name = (NA-Prop 'string' 'Nombre de dominio a resolver') }) @('name'))
-        description = 'Resuelve un nombre DNS (registros A/AAAA por defecto).' })
+        parameters = (NA-Schema ([ordered]@{ name = (NA-Prop 'string' 'Domain name to resolve') }) @('name'))
+        description = 'Resolves a DNS name (A/AAAA records by default).' })
     [void]$l.Add([ordered]@{ name = 'ipconfig_all'; type = 'command'; shell = 'cmd'; command = 'ipconfig /all'; risk = 'safe'; parameters = (NA-Schema $null)
-        description = 'Muestra la configuracion IP completa del equipo (adaptadores, gateway, DNS, DHCP).' })
+        description = 'Shows this PC''s full IP configuration (adapters, gateway, DNS, DHCP).' })
     [void]$l.Add([ordered]@{ name = 'listening_ports'; type = 'command'; shell = 'powershell'; risk = 'safe'; parameters = (NA-Schema $null)
         command = 'Get-NetTCPConnection -State Listen | Sort-Object LocalPort | Select-Object LocalAddress,LocalPort,OwningProcess,@{n=''Process'';e={(Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).ProcessName}} | Format-Table -AutoSize | Out-String -Width 200'
-        description = 'Lista los puertos TCP en escucha en este equipo con el proceso propietario.' })
+        description = 'Lists the TCP ports listening on this PC with the owning process.' })
     [void]$l.Add([ordered]@{ name = 'test_port'; type = 'command'; shell = 'powershell'; risk = 'safe'
         command = 'Test-NetConnection -ComputerName {host} -Port {port} -WarningAction SilentlyContinue | Format-List ComputerName,RemoteAddress,RemotePort,TcpTestSucceeded | Out-String -Width 200'
-        parameters = (NA-Schema ([ordered]@{ host = (NA-Prop 'string' 'IP o nombre del host'); port = (NA-Prop 'integer' 'Puerto TCP') }) @('host', 'port'))
-        description = 'Comprueba si un puerto TCP concreto esta abierto en un host (Test-NetConnection).' })
-    $h = NA-Prop 'string' 'IP o nombre de host'
+        parameters = (NA-Schema ([ordered]@{ host = (NA-Prop 'string' 'IP or name of the host'); port = (NA-Prop 'integer' 'TCP port') }) @('host', 'port'))
+        description = 'Checks whether a given TCP port is open on a host (Test-NetConnection).' })
+    $h = NA-Prop 'string' 'IP or host name'
     [void]$l.Add([ordered]@{ name = 'ping_host'; type = 'command'; shell = 'cmd'; command = 'ping -n 4 {host}'; risk = 'safe'; timeout = 60
         parameters = (NA-Schema ([ordered]@{ host = $h }) @('host'))
-        description = 'Hace ping (4 paquetes) a un host y muestra perdida y latencia.' })
+        description = 'Pings a host (4 packets) and shows loss and latency.' })
     [void]$l.Add([ordered]@{ name = 'path_mtu'; type = 'command'; shell = 'powershell'; risk = 'safe'; timeout = 90
-        command = '$m=0; foreach($s in 1472,1452,1400,1372,1300,1200,1000,576){ $r=& ping.exe -n 1 -f -l $s {host} 2>&1 | Out-String; if($r -match "TTL="){ $m=$s+28; break } }; if($m){ "MTU de ruta aprox: $m (payload $($m-28))" } else { "No se pudo determinar (host no responde o bloquea ICMP)" }'
+        command = '$m=0; foreach($s in 1472,1452,1400,1372,1300,1200,1000,576){ $r=& ping.exe -n 1 -f -l $s {host} 2>&1 | Out-String; if($r -match "TTL="){ $m=$s+28; break } }; if($m){ "Approx. path MTU: $m (payload $($m-28))" } else { "Could not determine it (the host does not answer or blocks ICMP)" }'
         parameters = (NA-Schema ([ordered]@{ host = $h }) @('host'))
-        description = 'Estima el MTU de la ruta hacia un host con ping sin fragmentar.' })
+        description = 'Estimates the path MTU to a host with non-fragmenting pings.' })
     [void]$l.Add([ordered]@{ name = 'active_connections'; type = 'command'; shell = 'powershell'; risk = 'safe'; parameters = (NA-Schema $null)
         command = 'Get-NetTCPConnection -State Established | Sort-Object RemoteAddress | Select-Object LocalAddress,LocalPort,RemoteAddress,RemotePort,@{n=''Process'';e={(Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).ProcessName}} | Format-Table -AutoSize | Out-String -Width 200'
-        description = 'Lista las conexiones TCP establecidas del equipo con el proceso que las abre.' })
+        description = 'Lists this PC''s established TCP connections with the process that opened them.' })
     [void]$l.Add([ordered]@{ name = 'routing_table'; type = 'command'; shell = 'cmd'; command = 'route print -4'; risk = 'safe'; parameters = (NA-Schema $null)
-        description = 'Muestra la tabla de rutas IPv4 (gateway por defecto, rutas estaticas).' })
+        description = 'Shows the IPv4 routing table (default gateway, static routes).' })
     [void]$l.Add([ordered]@{ name = 'gateway_check'; type = 'command'; shell = 'powershell'; risk = 'safe'; parameters = (NA-Schema $null); timeout = 60
         command = 'Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Sort-Object RouteMetric | ForEach-Object { $g=$_.NextHop; $p=Test-Connection -ComputerName $g -Count 2 -ErrorAction SilentlyContinue; [pscustomobject]@{Interface=(Get-NetAdapter -InterfaceIndex $_.ifIndex -ErrorAction SilentlyContinue).Name;Gateway=$g;Metric=$_.RouteMetric;Responde=[bool]$p;'' ms''=if($p){[int](($p|Measure-Object ResponseTime -Average).Average)}else{''-''}} } | Format-Table -AutoSize | Out-String -Width 200'
-        description = 'Comprueba los gateways por defecto: interfaz, metrica y si responden a ping.' })
+        description = 'Checks the default gateways: interface, metric and whether they answer ping.' })
     [void]$l.Add([ordered]@{ name = 'dns_servers'; type = 'command'; shell = 'powershell'; risk = 'safe'; parameters = (NA-Schema $null)
         command = 'Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object { $_.ServerAddresses } | Select-Object InterfaceAlias,@{n=''DNS'';e={$_.ServerAddresses -join '', ''}} | Format-Table -AutoSize | Out-String -Width 200'
-        description = 'Muestra los servidores DNS configurados en cada interfaz.' })
+        description = 'Shows the DNS servers configured on each interface.' })
     [void]$l.Add([ordered]@{ name = 'dns_lookup_server'; type = 'command'; shell = 'powershell'; risk = 'safe'
         command = 'Resolve-DnsName -Name {name} -Server {server} | Format-Table -AutoSize | Out-String -Width 200'
-        parameters = (NA-Schema ([ordered]@{ name = (NA-Prop 'string' 'Dominio a resolver'); server = (NA-Prop 'string' 'IP del servidor DNS a usar, p.ej. 1.1.1.1') }) @('name', 'server'))
-        description = 'Resuelve un dominio contra un servidor DNS concreto (para comparar resoluciones).' })
+        parameters = (NA-Schema ([ordered]@{ name = (NA-Prop 'string' 'Domain to resolve'); server = (NA-Prop 'string' 'IP of the DNS server to use, e.g. 1.1.1.1') }) @('name', 'server'))
+        description = 'Resolves a domain against a given DNS server (to compare resolutions).' })
     [void]$l.Add([ordered]@{ name = 'reverse_dns'; type = 'command'; shell = 'powershell'; risk = 'safe'
         command = 'Resolve-DnsName -Name {ip} -Type PTR | Format-Table -AutoSize | Out-String -Width 200'
-        parameters = (NA-Schema ([ordered]@{ ip = (NA-Prop 'string' 'Direccion IP') }) @('ip'))
-        description = 'Resolucion DNS inversa (PTR) de una IP.' })
+        parameters = (NA-Schema ([ordered]@{ ip = (NA-Prop 'string' 'IP address') }) @('ip'))
+        description = 'Reverse DNS lookup (PTR) of an IP.' })
     [void]$l.Add([ordered]@{ name = 'http_check'; type = 'command'; shell = 'powershell'; risk = 'safe'; timeout = 40
-        command = '$sw=[Diagnostics.Stopwatch]::StartNew(); try { $r=Invoke-WebRequest -Uri {url} -Method Head -UseBasicParsing -TimeoutSec 20; "Estado: $($r.StatusCode) $($r.StatusDescription)  Tiempo: $($sw.ElapsedMilliseconds) ms"; "Servidor: $($r.Headers[''Server''])" } catch { "Error: $($_.Exception.Message)  Tiempo: $($sw.ElapsedMilliseconds) ms" }'
-        parameters = (NA-Schema ([ordered]@{ url = (NA-Prop 'string' 'URL completa, p.ej. https://example.com') }) @('url'))
-        description = 'Comprueba si una URL web responde (codigo HTTP, tiempo, servidor).' })
+        command = '$sw=[Diagnostics.Stopwatch]::StartNew(); try { $r=Invoke-WebRequest -Uri {url} -Method Head -UseBasicParsing -TimeoutSec 20; "Status: $($r.StatusCode) $($r.StatusDescription)  Time: $($sw.ElapsedMilliseconds) ms"; "Server: $($r.Headers[''Server''])" } catch { "Error: $($_.Exception.Message)  Time: $($sw.ElapsedMilliseconds) ms" }'
+        parameters = (NA-Schema ([ordered]@{ url = (NA-Prop 'string' 'Full URL, e.g. https://example.com') }) @('url'))
+        description = 'Checks whether a web URL answers (HTTP code, time, server).' })
     [void]$l.Add([ordered]@{ name = 'internet_check'; type = 'command'; shell = 'powershell'; risk = 'safe'; parameters = (NA-Schema $null); timeout = 60
         command = 'foreach($x in @(@(''1.1.1.1'',443),@(''8.8.8.8'',53))){ $c=New-Object Net.Sockets.TcpClient; $ok=$false; try { $a=$c.BeginConnect($x[0],$x[1],$null,$null); $ok=$a.AsyncWaitHandle.WaitOne(2500) -and $c.Connected } catch {}; $c.Close(); ($x[0].PadRight(10) + ''TCP/'' + $x[1] + '': '' + $(if($ok){''OK''}else{''FALLA''})) }; try { $d=Resolve-DnsName example.com -Type A -ErrorAction Stop | Where-Object IPAddress | Select-Object -First 1; ''DNS       example.com -> '' + $d.IPAddress + '': OK'' } catch { ''DNS       FALLA: '' + $_.Exception.Message }'
-        description = 'Diagnostico rapido de Internet: conectividad TCP a IPs publicas y resolucion DNS.' })
+        description = 'Quick Internet check: TCP connectivity to public IPs and DNS resolution.' })
     [void]$l.Add([ordered]@{ name = 'adapters_status'; type = 'command'; shell = 'powershell'; risk = 'safe'; parameters = (NA-Schema $null)
         command = 'Get-NetAdapter | Select-Object Name,Status,LinkSpeed,MacAddress,InterfaceDescription | Format-Table -AutoSize | Out-String -Width 220'
-        description = 'Lista todos los adaptadores de red: estado, velocidad de enlace y MAC.' })
+        description = 'Lists every network adapter: status, link speed and MAC.' })
     [void]$l.Add([ordered]@{ name = 'adapter_traffic'; type = 'command'; shell = 'powershell'; risk = 'safe'; parameters = (NA-Schema $null)
         command = 'Get-NetAdapterStatistics | Select-Object Name,@{n=''RX_MB'';e={[math]::Round($_.ReceivedBytes/1MB,1)}},@{n=''TX_MB'';e={[math]::Round($_.SentBytes/1MB,1)}},ReceivedUnicastPackets,SentUnicastPackets | Format-Table -AutoSize | Out-String -Width 200'
-        description = 'Trafico acumulado (MB y paquetes recibidos/enviados) por adaptador.' })
+        description = 'Accumulated traffic (MB and packets received/sent) per adapter.' })
     [void]$l.Add([ordered]@{ name = 'firewall_status'; type = 'command'; shell = 'powershell'; risk = 'safe'; parameters = (NA-Schema $null)
         command = 'Get-NetFirewallProfile | Select-Object Name,Enabled,DefaultInboundAction,DefaultOutboundAction | Format-Table -AutoSize | Out-String -Width 200'
-        description = 'Estado del Firewall de Windows por perfil (dominio, privado, publico).' })
+        description = 'Windows Firewall status per profile (domain, private, public).' })
     [void]$l.Add([ordered]@{ name = 'wifi_profiles'; type = 'command'; shell = 'cmd'; command = 'netsh wlan show profiles'; risk = 'safe'; parameters = (NA-Schema $null)
-        description = 'Lista las redes Wi-Fi guardadas en este equipo.' })
+        description = 'Lists the Wi-Fi networks saved on this PC.' })
     [void]$l.Add([ordered]@{ name = 'smb_shares'; type = 'command'; shell = 'powershell'; risk = 'safe'; parameters = (NA-Schema $null)
         command = 'Get-SmbShare | Select-Object Name,Path,Description | Format-Table -AutoSize | Out-String -Width 200'
-        description = 'Lista los recursos compartidos SMB de este equipo.' })
+        description = 'Lists this PC''s SMB shares.' })
     [void]$l.Add([ordered]@{ name = 'wake_on_lan'; type = 'command'; shell = 'powershell'; risk = 'confirm'
         command = '$mac=("{mac}" -replace "[-:]","");$b=[byte[]](,0xFF*6)+([byte[]]($mac -split "(?<=\G..)(?=.)" | ForEach-Object {[Convert]::ToByte($_,16)})*16);$u=New-Object Net.Sockets.UdpClient;$u.EnableBroadcast=$true;[void]$u.Send($b,$b.Length,"255.255.255.255",9);$u.Close();"Paquete magic enviado a {mac}"'
-        parameters = (NA-Schema ([ordered]@{ mac = (NA-Prop 'string' 'MAC del equipo, p.ej. AA-BB-CC-DD-EE-FF') }) @('mac'))
-        description = 'Envia un paquete Wake-on-LAN (magic packet) a una MAC.' })
+        parameters = (NA-Schema ([ordered]@{ mac = (NA-Prop 'string' 'MAC of the computer, e.g. AA-BB-CC-DD-EE-FF') }) @('mac'))
+        description = 'Sends a Wake-on-LAN packet (magic packet) to a MAC.' })
     [void]$l.Add([ordered]@{ name = 'flush_dns'; type = 'command'; shell = 'cmd'; command = 'ipconfig /flushdns'; risk = 'confirm'; parameters = (NA-Schema $null)
-        description = 'Vacia la cache DNS local.' })
+        description = 'Flushes the local DNS cache.' })
     [void]$l.Add([ordered]@{ name = 'list_files'; type = 'builtin'; function = 'NA-Fn-ListFiles'; risk = 'safe'; parameters = (NA-Schema $null)
-        description = 'Lista los archivos de referencia que el usuario cargo (listados, inventarios, excel, csv, txt...) con sus hojas y columnas.' })
+        description = 'Lists the reference files the user loaded (lists, inventories, excel, csv, txt...) with their sheets and columns.' })
     [void]$l.Add([ordered]@{ name = 'read_file'; type = 'builtin'; function = 'NA-Fn-ReadFile'; risk = 'safe'
-        parameters = (NA-Schema ([ordered]@{ file = (NA-Prop 'string' 'Nombre (o parte) del archivo'); sheet = (NA-Prop 'string' 'Hoja (opcional)'); start = (NA-Prop 'integer' 'Primera fila a leer (defecto 1)'); count = (NA-Prop 'integer' 'Numero de filas (defecto 20, max 60)') }) @('file'))
-        description = 'Lee filas de un archivo de referencia cargado (columnas y valores) para entender su estructura o ver su contenido.' })
+        parameters = (NA-Schema ([ordered]@{ file = (NA-Prop 'string' 'Name (or part) of the file'); sheet = (NA-Prop 'string' 'Sheet (optional)'); start = (NA-Prop 'integer' 'First row to read (default 1)'); count = (NA-Prop 'integer' 'Number of rows (default 20, max 60)') }) @('file'))
+        description = 'Reads rows of a loaded reference file (columns and values) to understand its structure or see its content.' })
     [void]$l.Add([ordered]@{ name = 'search_files'; type = 'builtin'; function = 'NA-Fn-SearchFiles'; risk = 'safe'
-        parameters = (NA-Schema ([ordered]@{ query = (NA-Prop 'string' 'Palabras, nombre, IP, SSID o MAC a buscar (las MAC se comparan sin importar el formato)'); file = (NA-Prop 'string' 'Limitar a un archivo (opcional)'); max_rows = (NA-Prop 'integer' 'Maximo de filas (defecto 15)') }) @('query'))
-        description = 'Busca texto, IP, nombre o MAC en los archivos de referencia cargados y devuelve las filas completas con todas sus columnas.' })
+        parameters = (NA-Schema ([ordered]@{ query = (NA-Prop 'string' 'Words, name, IP, SSID or MAC to look for (MACs are compared whatever their format)'); file = (NA-Prop 'string' 'Limit to one file (optional)'); max_rows = (NA-Prop 'integer' 'Maximum rows (default 15)') }) @('query'))
+        description = 'Looks for text, IP, name or MAC in the loaded reference files and returns the full rows with all their columns.' })
     [void]$l.Add([ordered]@{ name = 'lookup_connected_ap'; type = 'builtin'; function = 'NA-Fn-LookupConnectedAp'; risk = 'safe'
-        parameters = (NA-Schema ([ordered]@{ scan = (NA-Prop 'boolean' 'Hacer un escaneo Wi-Fi nuevo (defecto true)') }))
-        description = 'Averigua a que AP Wi-Fi esta conectado el equipo (escanea) y lo busca en el listado/archivo de APs que cargo el usuario cruzando por MAC/BSSID; devuelve la fila del listado con nombre, ubicacion, IP, etc. Usala para "a que AP de mi listado estoy conectado".' })
+        parameters = (NA-Schema ([ordered]@{ scan = (NA-Prop 'boolean' 'Do a new Wi-Fi scan (default true)') }))
+        description = 'Finds out which Wi-Fi AP this PC is connected to (scans) and looks it up in the AP list/file the user loaded, matching by MAC/BSSID; returns the row of the list with name, location, IP, etc. Use it for "which AP from my list am I connected to".' })
     [void]$l.Add([ordered]@{ name = 'meraki_find_ap'; type = 'builtin'; function = 'NA-Fn-MerakiFindAp'; risk = 'safe'
-        parameters = (NA-Schema ([ordered]@{ scan = (NA-Prop 'boolean' 'Hacer un escaneo Wi-Fi nuevo (defecto true)') }))
-        description = 'Identifica el AP Wi-Fi al que esta conectado el equipo consultando la API de Meraki Dashboard por BSSID: devuelve nombre, serial y red del AP en Meraki. Requiere API key (el usuario la da con /meraki).' })
+        parameters = (NA-Schema ([ordered]@{ scan = (NA-Prop 'boolean' 'Do a new Wi-Fi scan (default true)') }))
+        description = 'Identifies the Wi-Fi AP this PC is connected to by querying the Meraki Dashboard API by BSSID: returns name, serial and network of the AP in Meraki. Needs an API key (the user gives it with /meraki).' })
     return $l.ToArray()
 }
 
@@ -1520,7 +1523,7 @@ function NA-LoadActions {
     }
     foreach ($c in @($script:NA_State.Custom)) {
         if (-not $c) { continue }
-        try { $acts[$c['name']] = NA-ValidateAction $c } catch { Write-Host "[NetAgent] accion ignorada ($($c['name'])): $($_.Exception.Message)" -ForegroundColor Yellow }
+        try { $acts[$c['name']] = NA-ValidateAction $c } catch { Write-Host "[NetAgent] action ignored ($($c['name'])): $($_.Exception.Message)" -ForegroundColor Yellow }
     }
     $script:NA_Actions = $acts
 }
@@ -1542,21 +1545,21 @@ function NA-EnsureParams($a) {
 }
 
 function NA-ValidateAction($a) {
-    if (-not $a['name']) { throw "Falta 'name'" }
+    if (-not $a['name']) { throw "Missing 'name'" }
     if ($null -eq $a['description']) { $a['description'] = '' }
-    if (([string]$a['name']) -cnotmatch $script:NA_NameRe -or $script:NA_Reserved -contains $a['name']) { throw 'Nombre invalido (minusculas, numeros y _; 3-41 caracteres)' }
+    if (([string]$a['name']) -cnotmatch $script:NA_NameRe -or $script:NA_Reserved -contains $a['name']) { throw 'Invalid name (lowercase, digits and _; 3-41 characters)' }
     if ($a['type'] -eq 'builtin') {
-        if (-not (Get-Command ([string]$a['function']) -ErrorAction SilentlyContinue)) { throw "Funcion nativa desconocida: $($a['function'])" }
+        if (-not (Get-Command ([string]$a['function']) -ErrorAction SilentlyContinue)) { throw "Unknown built-in function: $($a['function'])" }
     } elseif ($a['type'] -eq 'command') {
-        if (-not $a['command']) { throw "Falta 'command'" }
+        if (-not $a['command']) { throw "Missing 'command'" }
         if (-not $a['shell']) { $a['shell'] = 'powershell' }
-        if ($a['shell'] -notin @('powershell', 'cmd')) { throw "'shell' debe ser powershell o cmd" }
-    } else { throw "'type' debe ser 'builtin' o 'command'" }
+        if ($a['shell'] -notin @('powershell', 'cmd')) { throw "'shell' must be powershell or cmd" }
+    } else { throw "'type' must be 'builtin' or 'command'" }
     foreach ($key in 'requires', 'optional_requires') {
-        if ($a.Contains($key)) { foreach ($x in @($a[$key])) { if (-not (($x -is [string]) -and (NA-ResolveTool $x))) { throw "'$key' debe contener herramientas validas (id del catalogo o id de winget)" } } }
+        if ($a.Contains($key)) { foreach ($x in @($a[$key])) { if (-not (($x -is [string]) -and (NA-ResolveTool $x))) { throw "'$key' must contain valid tools (catalog id or winget id)" } } }
     }
     $a = NA-EnsureParams $a
-    foreach ($ph in (NA-Placeholders ([string]$a['command']))) { if (-not $a['parameters']['properties'].Contains($ph)) { throw "El comando usa {$ph} pero no esta en parameters" } }
+    foreach ($ph in (NA-Placeholders ([string]$a['command']))) { if (-not $a['parameters']['properties'].Contains($ph)) { throw "The command uses {$ph} but it is not in parameters" } }
     if (-not $a['risk']) { $a['risk'] = 'confirm' }
     if (-not $a['timeout']) { $a['timeout'] = 120 }
     return $a
@@ -1584,7 +1587,7 @@ function NA-CleanArgs($a, $argsIn) {
         }
     }
     $missing = @(@($a['parameters']['required']) | Where-Object { $_ -and -not $clean.Contains($_) })
-    if ($missing.Count -gt 0) { throw ('Faltan parametros: ' + ($missing -join ', ')) }
+    if ($missing.Count -gt 0) { throw ('Missing parameters: ' + ($missing -join ', ')) }
     return $clean
 }
 
@@ -1595,7 +1598,7 @@ function NA-RenderCommand($a, $clean) {
         $v = ''
         if ($clean -and $clean.Contains($k)) { $v = [string]$clean[$k] } elseif ($props[$k]['default']) { $v = [string]$props[$k]['default'] }
         $v = $v.Trim()
-        if ($v -match $script:NA_Forbidden) { throw "Valor no permitido en '$k' (caracteres especiales de shell): $v" }
+        if ($v -match $script:NA_Forbidden) { throw "Value not allowed in '$k' (shell special characters): $v" }
         $vals[$k] = $v
     }
     $ev = [System.Text.RegularExpressions.MatchEvaluator]({ param($m) if ($vals.ContainsKey($m.Groups[1].Value)) { $vals[$m.Groups[1].Value] } else { $m.Value } }.GetNewClosure())
@@ -1607,7 +1610,7 @@ function NA-Preview($a, $argsIn) {
         $clean = NA-CleanArgs $a $argsIn
         if ($a['type'] -eq 'builtin') { return ($a['function'] + ' ' + (ConvertTo-Json -InputObject $clean -Compress)) }
         return "[$($a['shell'])] " + (NA-RenderCommand $a $clean)
-    } catch { return "(no se puede previsualizar: $($_.Exception.Message))" }
+    } catch { return "(cannot preview: $($_.Exception.Message))" }
 }
 
 function NA-NeedsConfirm($a, $argsIn) {
@@ -1624,7 +1627,7 @@ function NA-ExecAction($a, $argsIn) {
     $script:NA_Abort = $false
     $clean = NA-CleanArgs $a $argsIn
     if ($a['type'] -eq 'builtin') {
-        NA-Emit ("funcion nativa: $($a['function']) " + (ConvertTo-Json -InputObject $clean -Compress))
+        NA-Emit ("built-in function: $($a['function']) " + (ConvertTo-Json -InputObject $clean -Compress))
         $splat = @{}
         foreach ($k in $clean.Keys) { $splat[$k] = $clean[$k] }
         return (& $a['function'] @splat)
@@ -1643,7 +1646,7 @@ function NA-AddAction($a) {
 }
 
 function NA-RemoveAction([string]$n) {
-    if (-not $script:NA_Actions.Contains($n)) { throw "No existe la accion '$n'" }
+    if (-not $script:NA_Actions.Contains($n)) { throw "No action '$n'" }
     $script:NA_Actions.Remove($n)
     $script:NA_State.Custom = @(@($script:NA_State.Custom) | Where-Object { $_ -and $_['name'] -ne $n })
     if (NA-IsDefaultName $n) { $script:NA_State.Deleted = @($script:NA_State.Deleted) + @($n) }
@@ -1786,7 +1789,7 @@ function NA-ActionSave($Spec, [string]$Orig = '') {
     return $name
 }
 function NA-ActionDuplicate([string]$Name, [string]$NewName) {
-    if (-not $script:NA_Actions.Contains($Name)) { throw "No existe la accion '$Name'" }
+    if (-not $script:NA_Actions.Contains($Name)) { throw "No action '$Name'" }
     if ($script:NA_Actions.Contains($NewName)) { throw "An action called '$NewName' already exists." }
     $c = NA-ClonePlain $script:NA_Actions[$Name]
     $c['name'] = $NewName
@@ -1834,7 +1837,7 @@ function NA-Http {
 function NA-WaitTask($task) {
     $t0 = [datetime]::UtcNow
     try {
-        while (-not $task.Wait(150)) { Show-BusyTick 'Waiting for the AI model' $t0; if (NA-CheckCancel) { throw 'Cancelado por el usuario' } }
+        while (-not $task.Wait(150)) { Show-BusyTick 'Waiting for the AI model' $t0; if (NA-CheckCancel) { throw 'Cancelled by the user' } }
     } catch { Clear-BusyLine; throw $_.Exception.GetBaseException() }
     Clear-BusyLine
     if ($task.IsFaulted) { throw $task.Exception.GetBaseException() }
@@ -1852,7 +1855,7 @@ function NA-OllamaModels {
         if (-not $resp.IsSuccessStatusCode) { throw "HTTP $([int]$resp.StatusCode)" }
         $o = NA-ToHash ([Text.Encoding]::UTF8.GetString($b.Result) | ConvertFrom-Json)
         return @(@($o['models']) | Where-Object { $_ } | ForEach-Object { [string]$_['name'] })
-    } catch { throw "Sin conexion con Ollama ($(NA-OllamaUrl)): $($_.Exception.Message)" }
+    } catch { throw "No connection to Ollama ($(NA-OllamaUrl)): $($_.Exception.Message)" }
 }
 
 function NA-OllamaPost($payload) {
@@ -1864,8 +1867,8 @@ function NA-OllamaPost($payload) {
         $resp = $t.Result
         $b = $resp.Content.ReadAsByteArrayAsync(); NA-WaitTask $b
     } catch {
-        if ($_.Exception.Message -like 'Cancelado*') { throw }
-        throw "Sin conexion con Ollama ($(NA-OllamaUrl)): $($_.Exception.Message)"
+        if ($_.Exception.Message -like 'Cancel*') { throw }
+        throw "No connection to Ollama ($(NA-OllamaUrl)): $($_.Exception.Message)"
     }
     $txt = [Text.Encoding]::UTF8.GetString($b.Result)
     if (-not $resp.IsSuccessStatusCode) { $m = $txt; if ($m.Length -gt 300) { $m = $m.Substring(0, 300) }; throw "HTTP $([int]$resp.StatusCode): $m" }
@@ -1886,12 +1889,12 @@ function NA-Chat($messages, $tools = $null, [bool]$JsonMode = $false) {
 }
 
 function NA-ChatPromptTools($messages, $tools) {
-    $spec = (@($tools) | ForEach-Object { "- $($_.function.name): $($_.function.description) | parametros: " + (ConvertTo-Json -InputObject $_.function.parameters.properties -Depth 10 -Compress) }) -join "`n"
-    $instr = "`n`nHERRAMIENTAS DISPONIBLES:`n" + $spec + "`n`nResponde SIEMPRE con un unico JSON. Para usar una herramienta: {`"tool`":`"nombre`",`"args`":{...}}. Para responder al usuario: {`"answer`":`"texto`"}. Una herramienta por turno."
+    $spec = (@($tools) | ForEach-Object { "- $($_.function.name): $($_.function.description) | parameters: " + (ConvertTo-Json -InputObject $_.function.parameters.properties -Depth 10 -Compress) }) -join "`n"
+    $instr = "`n`nAVAILABLE TOOLS:`n" + $spec + "`n`nALWAYS answer with a single JSON. To use a tool: {`"tool`":`"name`",`"args`":{...}}. To answer the user: {`"answer`":`"text`"}. One tool per turn."
     $msgs = New-Object System.Collections.ArrayList
     foreach ($m in $messages) {
         if ($m.role -eq 'system') { [void]$msgs.Add([ordered]@{ role = 'system'; content = $m.content + $instr }) }
-        elseif ($m.role -eq 'tool') { [void]$msgs.Add([ordered]@{ role = 'user'; content = "[Resultado de $($m.tool_name)]`n$($m.content)" }) }
+        elseif ($m.role -eq 'tool') { [void]$msgs.Add([ordered]@{ role = 'user'; content = "[Result of $($m.tool_name)]`n$($m.content)" }) }
         elseif ($m.role -eq 'assistant' -and $m.tool_calls) {
             $fn = @($m.tool_calls)[0].function
             [void]$msgs.Add([ordered]@{ role = 'assistant'; content = (ConvertTo-Json -InputObject ([ordered]@{ tool = $fn.name; args = $fn.arguments }) -Depth 10 -Compress) })
@@ -2035,7 +2038,7 @@ function NA-ReadXlsx([string]$p) {
         }
         $wb = NA-ZipText $zip 'xl/workbook.xml'
         $rels = NA-ZipText $zip 'xl/_rels/workbook.xml.rels'
-        if (-not $wb) { throw 'No es un .xlsx valido (falta xl/workbook.xml)' }
+        if (-not $wb) { throw 'Not a valid .xlsx (xl/workbook.xml is missing)' }
         $relMap = @{}
         if ($rels) { foreach ($m in [regex]::Matches($rels, '<Relationship\b[^>]*>')) { $id = [regex]::Match($m.Value, '\bId="([^"]*)"').Groups[1].Value; $tg = [regex]::Match($m.Value, '\bTarget="([^"]*)"').Groups[1].Value; if ($id) { $relMap[$id] = $tg } } }
         $sheets = New-Object System.Collections.ArrayList
@@ -2100,7 +2103,7 @@ function NA-ReadDocx([string]$p) {
     $zip = New-Object IO.Compression.ZipArchive($fs, [IO.Compression.ZipArchiveMode]::Read)
     try {
         $x = NA-ZipText $zip 'word/document.xml'
-        if (-not $x) { throw 'No es un .docx valido' }
+        if (-not $x) { throw 'Not a valid .docx' }
         $x = $x -replace '</w:tc>', "`t" -replace '</w:tr>', "`n" -replace '</w:p>', "`n" -replace '<w:tab/>', "`t" -replace '<w:br/>', "`n"
         $x = [regex]::Replace($x, '<[^>]+>', '')
         return [Net.WebUtility]::HtmlDecode($x)
@@ -2117,12 +2120,12 @@ function NA-LoadFile([string]$path) {
     $sheets = @()
     switch ($ext) {
         { $_ -in '.xlsx', '.xlsm' } { $sheets = @(NA-ReadXlsx $full) }
-        '.xls' { throw 'Formato .xls antiguo no soportado: guardalo como .xlsx o .csv.' }
+        '.xls' { throw 'Old .xls format not supported: save it as .xlsx or .csv.' }
         '.docx' { $sheets = @(NA-TextSheet (NA-ReadDocx $full) 'documento') }
-        { $_ -in '.pdf', '.zip', '.exe', '.dll', '.png', '.jpg', '.jpeg', '.gif', '.doc', '.pptx' } { throw "Formato $ext no soportado (usa txt, csv, tsv, xlsx, docx, json, log...)." }
+        { $_ -in '.pdf', '.zip', '.exe', '.dll', '.png', '.jpg', '.jpeg', '.gif', '.doc', '.pptx' } { throw "Format $ext not supported (use txt, csv, tsv, xlsx, docx, json, log...)." }
         default {
             $t = NA-ReadText $full
-            if ($t.IndexOf([char]0) -ge 0) { throw 'Parece un archivo binario; no se puede leer como texto.' }
+            if ($t.IndexOf([char]0) -ge 0) { throw 'Looks like a binary file; it cannot be read as text.' }
             if ($ext -eq '.json') { try { $t = ConvertTo-Json -InputObject ($t | ConvertFrom-Json) -Depth 20 } catch {} ; $sheets = @(NA-TextSheetLines $t 'json') }
             else { $sheets = @(NA-TextSheet $t 'datos') }
         }
@@ -2144,7 +2147,7 @@ function NA-FilesLoaded([switch]$All) {
     foreach ($p in @($script:NA_State.Files)) {
         if (-not $p) { continue }
         if (-not $All -and $act.Count -gt 0 -and $act -notcontains $p) { continue }
-        try { [void]$out.Add((NA-LoadFile ([string]$p))) } catch { NA-Info "Archivo no disponible: $p ($($_.Exception.Message))" 'Yellow' }
+        try { [void]$out.Add((NA-LoadFile ([string]$p))) } catch { NA-Info "File not available: $p ($($_.Exception.Message))" 'Yellow' }
     }
     return ,$out.ToArray()
 }
@@ -2186,13 +2189,13 @@ function NA-ColKindsText($sheet, [int]$Max = 30) {
 
 function NA-FileUse([string]$q) {
     $files = @($script:NA_State.Files | Where-Object { $_ })
-    if (-not $q -or $q -match '^(?i)tod[oa]s?$') { $script:NA_ActiveFiles = $null; NA-Info 'Se consultan TODOS los archivos cargados.' 'Green'; return }
+    if (-not $q -or $q -match '^(?i)tod[oa]s?$') { $script:NA_ActiveFiles = $null; NA-Info 'ALL loaded files are queried.' 'Green'; return }
     $t = $null
     if ($q -match '^\d+$' -and [int]$q -ge 1 -and [int]$q -le $files.Count) { $t = $files[[int]$q - 1] }
     else { $t = $files | Where-Object { (NA-Norm (Split-Path $_ -Leaf)).Contains((NA-Norm $q)) } | Select-Object -First 1 }
-    if (-not $t) { throw 'No encuentro ese archivo (/archivos).' }
+    if (-not $t) { throw 'I cannot find that file (/files).' }
     $script:NA_ActiveFiles = @($t)
-    NA-Info "Archivo activo: $(Split-Path $t -Leaf)" 'Green'
+    NA-Info "Active file: $(Split-Path $t -Leaf)" 'Green'
 }
 
 function NA-RowDict($sheet, $row) {
@@ -2217,14 +2220,14 @@ function NA-FilePick($files, [string]$q) {
 function NA-FileAdd([string]$raw) {
     $p = $raw.Trim().Trim('"').Trim("'")
     $p = [Environment]::ExpandEnvironmentVariables($p)
-    if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { throw "No existe el archivo: $p" }
+    if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { throw "File not found: $p" }
     $d = NA-LoadFile $p
     $files = @($script:NA_State.Files | Where-Object { $_ })
     if ($files -notcontains $d.path) { $script:NA_State.Files = $files + @($d.path); NA-SaveState }
     $rows = @($d.sheets | ForEach-Object { [ordered]@{ hoja = $_.name; filas = $_.rows.Count; columna_tipo = (NA-ColKindsText $_ 14) } })
     $script:NA_ActiveFiles = @($d.path)
     try { $script:NA_History.Clear() } catch {}
-    NA-Panel "ARCHIVO CARGADO Y ACTIVO: $($d.name)" (@("Ruta: $($d.path)") + (NA-ColTable $rows @()) + @('Las consultas usan solo este archivo (/usar todos para usar todos; conversacion anterior reiniciada).')) 'Green'
+    NA-Panel "FILE LOADED AND ACTIVE: $($d.name)" (@("Path: $($d.path)") + (NA-ColTable $rows @()) + @('Queries use only this file (/use all to use all; previous conversation reset).')) 'Green'
     return $d
 }
 
@@ -2233,15 +2236,15 @@ function NA-FileRemove([string]$q) {
     $t = $null
     if ($q -match '^\d+$' -and [int]$q -ge 1 -and [int]$q -le $files.Count) { $t = $files[[int]$q - 1] }
     else { $t = $files | Where-Object { (NA-Norm (Split-Path $_ -Leaf)).Contains((NA-Norm $q)) } | Select-Object -First 1 }
-    if (-not $t) { throw "No encuentro ese archivo en la lista (/archivos)." }
+    if (-not $t) { throw "I cannot find that file in the list (/files)." }
     $script:NA_State.Files = @($files | Where-Object { $_ -ne $t })
     NA-SaveState
-    NA-Info "Quitado: $t" 'Green'
+    NA-Info "Removed: $t" 'Green'
 }
 
 function NA-FilesShow {
     $files = @($script:NA_State.Files | Where-Object { $_ })
-    if ($files.Count -eq 0) { NA-Info 'No hay archivos cargados. Usa /archivo <ruta> (o pega la ruta del archivo).' 'Yellow'; return }
+    if ($files.Count -eq 0) { NA-Info 'No files loaded. Use /file <path> (or paste the file path).' 'Yellow'; return }
     $rows = @(); $i = 0
     $act = @($script:NA_ActiveFiles | Where-Object { $_ })
     foreach ($p in $files) {
@@ -2249,17 +2252,17 @@ function NA-FilesShow {
         try { $d = NA-LoadFile $p; foreach ($s in $d.sheets) { $mk = ''; if ($act.Count -eq 0 -or $act -contains $p) { $mk = '*' }; $rows += [ordered]@{ activo = $mk; n = $i; archivo = $d.name; hoja = $s.name; filas = $s.rows.Count; columnas = (NA-ColKindsText $s 10) } } }
         catch { $rows += [ordered]@{ activo = ''; n = $i; archivo = (Split-Path $p -Leaf); hoja = ''; filas = ''; columnas = "ERROR: $($_.Exception.Message)" } }
     }
-    NA-Panel 'ARCHIVOS DE REFERENCIA (* = activo en las consultas)' (NA-ColTable $rows @()) 'Cyan'
+    NA-Panel 'REFERENCE FILES (* = active in queries)' (NA-ColTable $rows @()) 'Cyan'
 }
 
 function NA-FilesContext {
     $files = NA-FilesLoaded
     if ($files.Count -eq 0) { return '' }
     $sb = New-Object System.Text.StringBuilder
-    [void]$sb.AppendLine("`nARCHIVO(S) DE REFERENCIA ACTIVO(S) (el usuario los cargo; ignora archivos o resultados de turnos anteriores que no sean estos). Tipos de columna detectados: MAC/IP = sirven para identificar un AP o equipo por red; el resto son datos a devolver:")
+    [void]$sb.AppendLine("`nACTIVE REFERENCE FILE(S) (loaded by the user; ignore files or results of earlier turns that are not these). Detected column types: MAC/IP = they identify an AP or device on the network; the rest is data to return:")
     foreach ($d in $files) {
         foreach ($s in $d.sheets) {
-            [void]$sb.AppendLine(("- {0} | hoja '{1}' | {2} filas | columnas: {3}" -f $d.name, $s.name, $s.rows.Count, (NA-ColKindsText $s 25)))
+            [void]$sb.AppendLine(("- {0} | sheet '{1}' | {2} rows | columns: {3}" -f $d.name, $s.name, $s.rows.Count, (NA-ColKindsText $s 25)))
             foreach ($r in @($s.rows | Select-Object -First 2)) { $j = (ConvertTo-Json -InputObject (NA-RowDict $s $r) -Compress); if ($j.Length -gt 300) { $j = $j.Substring(0, 300) + '...' }; [void]$sb.AppendLine("    ej: $j") }
         }
         if ($sb.Length -gt 3500) { break }
@@ -2290,7 +2293,7 @@ function NA-MacRel([string]$a, [string]$b) {
     return @{ level = 0; delta = $d }
 }
 
-function NA-Origin($d, $s, [int]$n) { return "$($d.name) > $($s.name), fila $n" }
+function NA-Origin($d, $s, [int]$n) { return "$($d.name) > $($s.name), row $n" }
 
 function NA-AddData($dst, $src) {
     foreach ($k in $src.Keys) {
@@ -2303,7 +2306,7 @@ function NA-AddData($dst, $src) {
 # ---- Acciones --------------------------------------------------------------
 function NA-Fn-ListFiles {
     $files = @(NA-FilesLoaded)
-    if ($files.Count -eq 0) { return [ordered]@{ archivos = @(); notes = @('No hay archivos cargados. El usuario debe usar /archivo <ruta> o pegar la ruta del archivo.') } }
+    if ($files.Count -eq 0) { return [ordered]@{ archivos = @(); notes = @('No files loaded. The user must use /file <path> or paste the file path.') } }
     $rows = @()
     foreach ($d in $files) { foreach ($s in $d.sheets) { $rows += [ordered]@{ archivo = $d.name; hoja = $s.name; filas = $s.rows.Count; columnas = ($s.headers -join ', ') } } }
     return [ordered]@{ archivos = $rows }
@@ -2313,11 +2316,11 @@ function NA-Fn-ReadFile {
     param([string]$file, [string]$sheet, [int]$start = 1, [int]$count = 20)
     $files = @(NA-FilesLoaded)
     $m = @(NA-FilePick $files $file)
-    if ($m.Count -eq 0) { throw "Archivo no encontrado. Cargados: $((@($files | ForEach-Object { $_.name })) -join ', ')" }
+    if ($m.Count -eq 0) { throw "File not found. Loaded: $((@($files | ForEach-Object { $_.name })) -join ', ')" }
     $d = $m[0]
     $s = $d.sheets | Select-Object -First 1
     if ($sheet) { $s2 = @($d.sheets | Where-Object { (NA-Norm $_.name).Contains((NA-Norm $sheet)) }); if ($s2.Count -gt 0) { $s = $s2[0] } }
-    if (-not $s) { throw 'El archivo no tiene hojas/datos.' }
+    if (-not $s) { throw 'The file has no sheets/data.' }
     if ($start -lt 1) { $start = 1 }
     if ($count -lt 1) { $count = 20 }; if ($count -gt 60) { $count = 60 }
     $res = [ordered]@{ archivo = $d.name; hoja = $s.name; columnas = ($s.headers -join ', '); filas_totales = $s.rows.Count; desde = $start }
@@ -2330,10 +2333,10 @@ function NA-Fn-ReadFile {
 
 function NA-Fn-SearchFiles {
     param([string]$query, [string]$file, [int]$max_rows = 15)
-    if (-not $query) { throw 'Falta query' }
+    if (-not $query) { throw 'Missing query' }
     if ($max_rows -lt 1) { $max_rows = 15 }; if ($max_rows -gt 40) { $max_rows = 40 }
     $files = @(NA-FilePick (NA-FilesLoaded) $file)
-    if ($files.Count -eq 0) { throw 'No hay archivos cargados (o el nombre no coincide). Usa list_files.' }
+    if ($files.Count -eq 0) { throw 'No files loaded (or the name does not match). Use list_files.' }
     $toks = @(($query -split '\s+') | Where-Object { $_ })
     $tk = @($toks | ForEach-Object { $t = [ordered]@{ txt = (NA-Norm $_); mac = $null }; $mk = NA-MacsIn $_; if ($mk.Count -eq 1) { $t.mac = $mk[0] }; $t })
     $hits = New-Object System.Collections.ArrayList
@@ -2354,8 +2357,8 @@ function NA-Fn-SearchFiles {
         }
     }
     $all = @($hits | Where-Object { $_.score -eq $tk.Count })
-    $mode = 'todas las palabras'
-    if ($all.Count -eq 0 -and $tk.Count -gt 1) { $all = @($hits | Sort-Object { -$_.score }); $mode = 'alguna palabra (ordenado por coincidencias)' }
+    $mode = 'all the words'
+    if ($all.Count -eq 0 -and $tk.Count -gt 1) { $all = @($hits | Sort-Object { -$_.score }); $mode = 'any word (sorted by matches)' }
     $res = [ordered]@{ consulta = $query; criterio = $mode; total_coincidencias = $all.Count }
     $n = 0
     foreach ($h in ($all | Select-Object -First $max_rows)) {
@@ -2364,8 +2367,8 @@ function NA-Fn-SearchFiles {
         NA-AddData $e (NA-RowDict $h.s $h.s.rows[$h.i])
         $res["coincidencia_$n"] = $e
     }
-    if ($all.Count -eq 0) { $res['notes'] = @('Sin coincidencias. Prueba con otras palabras, parte de la MAC o una IP.') }
-    elseif ($all.Count -gt $max_rows) { $res['notes'] = @("Mostrando $max_rows de $($all.Count). Afina la busqueda.") }
+    if ($all.Count -eq 0) { $res['notes'] = @('No matches. Try other words, part of the MAC or an IP.') }
+    elseif ($all.Count -gt $max_rows) { $res['notes'] = @("Showing $max_rows of $($all.Count). Refine the search.") }
     return $res
 }
 
@@ -2380,32 +2383,32 @@ function NA-MerakiKey {
 }
 
 function NA-MerakiSetKey([string]$arg) {
-    if ($arg -match '^[A-Za-z0-9]{20,}$') { $script:NA_MerakiKey = $arg; NA-Info 'API key de Meraki recibida (solo en memoria esta sesion).' 'Green'; return }
-    if ($arg -match '^(?i)(borrar|olvidar|clear|off)$') { $script:NA_MerakiKey = $null; NA-Info 'API key de Meraki olvidada (la variable de entorno, si existe, sigue vigente).' 'Green'; return }
+    if ($arg -match '^[A-Za-z0-9]{20,}$') { $script:NA_MerakiKey = $arg; NA-Info 'Meraki API key received (memory only, this session).' 'Green'; return }
+    if ($arg -match '^(?i)(borrar|olvidar|clear|off)$') { $script:NA_MerakiKey = $null; NA-Info 'Meraki API key forgotten (the environment variable, if any, is still in effect).' 'Green'; return }
     NA-CtrlC $false
     try {
-        $sec = Read-Host 'API key de Meraki Dashboard (solo en memoria; no se guarda ni se muestra)' -AsSecureString
+        $sec = Read-Host 'Meraki Dashboard API key (memory only; not saved or shown)' -AsSecureString
         $b = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
         try { $k = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($b) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b) }
     } finally { NA-CtrlC $true }
-    if ($k -and $k.Trim()) { $script:NA_MerakiKey = $k.Trim(); NA-Info 'API key guardada solo para esta sesion. Ya se usa para identificar APs por BSSID.' 'Green' }
-    else { NA-Info 'Sin cambios.' 'Yellow' }
+    if ($k -and $k.Trim()) { $script:NA_MerakiKey = $k.Trim(); NA-Info 'API key kept for this session only. It is now used to identify APs by BSSID.' 'Green' }
+    else { NA-Info 'No changes.' 'Yellow' }
 }
 
 function NA-MerakiGet([string]$path) {
     $key = NA-MerakiKey
-    if (-not $key) { throw 'No hay API key de Meraki (usa /meraki o define MERAKI_DASHBOARD_API_KEY).' }
+    if (-not $key) { throw 'No Meraki API key (use /meraki or set MERAKI_DASHBOARD_API_KEY).' }
     $h = @{ 'X-Cisco-Meraki-API-Key' = [string]$key; 'Accept' = 'application/json' }
     for ($t = 0; $t -lt 4; $t++) {
         try { return (Invoke-RestMethod -Uri ($script:NA_MerakiBase + $path) -Headers $h -Method Get -TimeoutSec 60 -UserAgent 'ITToolBox-NetAgent') }
         catch {
             $code = 0; try { $code = [int]$_.Exception.Response.StatusCode } catch {}
             if ($code -eq 429) { Start-Sleep -Seconds 2; continue }
-            if ($code -in 401, 403) { throw "Meraki rechazo la API key (HTTP $code): invalida o sin permisos." }
+            if ($code -in 401, 403) { throw "Meraki rejected the API key (HTTP $code): invalid or without permissions." }
             throw
         }
     }
-    throw 'Meraki: demasiadas peticiones (HTTP 429), reintenta en unos segundos.'
+    throw 'Meraki: too many requests (HTTP 429), retry in a few seconds.'
 }
 
 function NA-MerakiQuery($bssids) {
@@ -2416,7 +2419,7 @@ function NA-MerakiQuery($bssids) {
         try { $r = NA-MerakiGet ("/organizations/$($o.id)/wireless/ssids/statuses/byDevice" + $q) } catch { NA-Info "Meraki org $($o.name): $($_.Exception.Message)" 'Yellow'; continue }
         foreach ($it in @($r.items)) {
             if (-not $it) { continue }
-            $bs = @(@($it.basicServiceSets) | Where-Object { $_ -and ($bssids -contains (NA-MacKey ([string]$_.bssid))) } | ForEach-Object { "$($_.bssid) ($($_.ssid.name), $($_.radio.band) GHz, canal $($_.radio.channel))" })
+            $bs = @(@($it.basicServiceSets) | Where-Object { $_ -and ($bssids -contains (NA-MacKey ([string]$_.bssid))) } | ForEach-Object { "$($_.bssid) ($($_.ssid.name), $($_.radio.band) GHz, channel $($_.radio.channel))" })
             [void]$found.Add([ordered]@{ nombre = [string]$it.name; serial = [string]$it.serial; red = [string]$it.network.name; organizacion = [string]$o.name; bssid_coincidentes = ($bs -join '; ') })
         }
     }
@@ -2425,17 +2428,17 @@ function NA-MerakiQuery($bssids) {
 
 # ---- Consolas de gestion de APs (/api) ---------------------------------------
 $script:NA_Consoles = @(
-    @{ n = 1;  id = 'meraki';   name = 'Cisco Meraki Dashboard';           vendors = 'meraki|cisco';            access = 'API key (nube)';                       ready = $true }
-    @{ n = 2;  id = 'unifi';    name = 'Ubiquiti UniFi Network';           vendors = 'ubiquiti|unifi';          access = 'controlador local / Cloud Key / UniFi OS'; ready = $false }
-    @{ n = 3;  id = 'aruba';    name = 'HPE Aruba Central / Instant';      vendors = 'aruba|hewlett|hpe';       access = 'API de Aruba Central (OAuth)';         ready = $false }
-    @{ n = 4;  id = 'omada';    name = 'TP-Link Omada Controller';         vendors = 'tp-?link|omada';          access = 'controlador local / Omada Cloud';      ready = $false }
-    @{ n = 5;  id = 'ruckus';   name = 'Ruckus SmartZone / RUCKUS One';    vendors = 'ruckus|commscope|arris';  access = 'API del controlador';                  ready = $false }
-    @{ n = 6;  id = 'catalyst'; name = 'Cisco Catalyst Center / WLC 9800'; vendors = 'cisco';                   access = 'API del controlador (RESTCONF/DNAC)';  ready = $false }
-    @{ n = 7;  id = 'mist';     name = 'Juniper Mist';                     vendors = 'juniper|mist';            access = 'API token (nube)';                     ready = $false }
-    @{ n = 8;  id = 'fortinet'; name = 'Fortinet FortiGate / FortiLAN';    vendors = 'fortinet';                access = 'API del FortiGate';                    ready = $false }
-    @{ n = 9;  id = 'nebula';   name = 'Zyxel Nebula';                     vendors = 'zyxel';                   access = 'API key (nube)';                       ready = $false }
-    @{ n = 10; id = 'extreme';  name = 'ExtremeCloud IQ (Extreme/Aerohive)'; vendors = 'extreme|aerohive';      access = 'API (nube)';                           ready = $false }
-    @{ n = 11; id = 'cambium';  name = 'Cambium cnMaestro';                vendors = 'cambium';                 access = 'API (nube/local)';                     ready = $false }
+    @{ n = 1;  id = 'meraki';   name = 'Cisco Meraki Dashboard';           vendors = 'meraki|cisco';            access = 'API key (cloud)';                       ready = $true }
+    @{ n = 2;  id = 'unifi';    name = 'Ubiquiti UniFi Network';           vendors = 'ubiquiti|unifi';          access = 'local controller / Cloud Key / UniFi OS'; ready = $false }
+    @{ n = 3;  id = 'aruba';    name = 'HPE Aruba Central / Instant';      vendors = 'aruba|hewlett|hpe';       access = 'Aruba Central API (OAuth)';         ready = $false }
+    @{ n = 4;  id = 'omada';    name = 'TP-Link Omada Controller';         vendors = 'tp-?link|omada';          access = 'local controller / Omada Cloud';      ready = $false }
+    @{ n = 5;  id = 'ruckus';   name = 'Ruckus SmartZone / RUCKUS One';    vendors = 'ruckus|commscope|arris';  access = 'Controller API';                  ready = $false }
+    @{ n = 6;  id = 'catalyst'; name = 'Cisco Catalyst Center / WLC 9800'; vendors = 'cisco';                   access = 'Controller API (RESTCONF/DNAC)';  ready = $false }
+    @{ n = 7;  id = 'mist';     name = 'Juniper Mist';                     vendors = 'juniper|mist';            access = 'API token (cloud)';                     ready = $false }
+    @{ n = 8;  id = 'fortinet'; name = 'Fortinet FortiGate / FortiLAN';    vendors = 'fortinet';                access = 'FortiGate API';                    ready = $false }
+    @{ n = 9;  id = 'nebula';   name = 'Zyxel Nebula';                     vendors = 'zyxel';                   access = 'API key (cloud)';                       ready = $false }
+    @{ n = 10; id = 'extreme';  name = 'ExtremeCloud IQ (Extreme/Aerohive)'; vendors = 'extreme|aerohive';      access = 'API (cloud)';                           ready = $false }
+    @{ n = 11; id = 'cambium';  name = 'Cambium cnMaestro';                vendors = 'cambium';                 access = 'API (cloud/local)';                     ready = $false }
     @{ n = 12; id = 'mikrotik'; name = 'MikroTik CAPsMAN';                 vendors = 'mikrotik|routerboard';    access = 'RouterOS API / REST';                  ready = $false }
 )
 
@@ -2446,24 +2449,24 @@ function NA-ApVendor($group) {
     $res = @{ vendor = ''; how = ''; text = ''; consoles = '' }
     try { [void](NA-Oui '00:00:00:00:00:00') } catch {}
     if (-not $script:NA_Oui -or $script:NA_Oui.Count -eq 0) {
-        $res.text = 'desconocido (instala nmap para resolver fabricantes: /instalar nmap)'
+        $res.text = 'unknown (install nmap to resolve vendors: /install nmap)'
     } else {
         $cnt = @{}
         foreach ($g in $group) {
             $v = NA-Oui (NA-MacColon $g); $how = 'OUI'
-            if (-not $v) { $b0 = [Convert]::ToInt32($g.Substring(0, 2), 16) -band 0xFD; $v = NA-Oui (NA-MacColon (('{0:x2}' -f $b0) + $g.Substring(2))); $how = 'OUI (MAC virtual)' }
+            if (-not $v) { $b0 = [Convert]::ToInt32($g.Substring(0, 2), 16) -band 0xFD; $v = NA-Oui (NA-MacColon (('{0:x2}' -f $b0) + $g.Substring(2))); $how = 'OUI (virtual MAC)' }
             if ($v) { if (-not $cnt.ContainsKey($v)) { $cnt[$v] = @{ n = 0; how = $how } }; $cnt[$v].n++ }
         }
         if ($cnt.Count -eq 0) {
             $tail = ([string]$group[0]).Substring(2, 4).ToUpper()
             $vs = @{}
             foreach ($k in $script:NA_Oui.Keys) { if ($k.Substring(2, 4) -eq $tail) { $vs[$script:NA_Oui[$k]] = 1 } }
-            if ($vs.Count -eq 1) { $v = @($vs.Keys)[0]; $cnt[$v] = @{ n = 1; how = 'octetos 2-3 del OUI (MAC virtual, probable)' } }
+            if ($vs.Count -eq 1) { $v = @($vs.Keys)[0]; $cnt[$v] = @{ n = 1; how = 'octets 2-3 of the OUI (virtual MAC, likely)' } }
         }
         if ($cnt.Count -gt 0) {
             $top = @($cnt.Keys | Sort-Object { -$cnt[$_].n })[0]
             $res.vendor = $top; $res.how = $cnt[$top].how; $res.text = "$top ($($cnt[$top].how))"
-        } else { $res.text = 'no identificado en la lista OUI' }
+        } else { $res.text = 'not identified in the OUI list' }
     }
     $m = @($script:NA_Consoles | Where-Object { $res.vendor -and $res.vendor -match $_.vendors })
     if ($m.Count -gt 0) { $res.consoles = (($m | ForEach-Object { "/api $($_.n) = $($_.name)" }) -join '; ') }
@@ -2471,27 +2474,27 @@ function NA-ApVendor($group) {
 }
 
 function NA-ApiShow {
-    NA-Info 'Detectando el AP conectado (escaneo Wi-Fi, ~5 s)...' 'DarkGray'
+    NA-Info 'Detecting the connected AP (Wi-Fi scan, ~5 s)...' 'DarkGray'
     $g = NA-ConnectedGroup $true
     if ($g.error) { NA-Info $g.error 'Yellow'; return }
     $v = NA-ApVendor $g.group
-    $lines = @("SSID: $($g.c['ssid'])   BSSID: $($g.c['bssid_ap'])   $($g.c['banda']) canal $($g.c['canal'])", "Fabricante probable del AP: $($v.text)")
-    if ($v.consoles) { $lines += "Consola(s) a la que suele conectarse: $($v.consoles)" } else { $lines += 'Consola probable: no deducible; elige abajo la que uses.' }
-    NA-Panel 'AP CONECTADO Y CONSOLA DE GESTION' $lines 'Cyan'
-    $rows = @($script:NA_Consoles | ForEach-Object { $st = 'aun no disponible'; if ($_.ready) { $st = 'DISPONIBLE' }; $mk = ''; if ($v.vendor -and $v.vendor -match $_.vendors) { $mk = '<- probable' }; [ordered]@{ comando = "/api $($_.n)"; consola = $_.name; acceso = $_.access; estado = $st; nota = $mk } })
-    NA-Panel 'INTEGRACIONES (identifican el AP exacto en su consola)' (NA-ColTable $rows @()) 'DarkCyan'
+    $lines = @("SSID: $($g.c['ssid'])   BSSID: $($g.c['bssid_ap'])   $($g.c['banda']) channel $($g.c['canal'])", "Likely AP vendor: $($v.text)")
+    if ($v.consoles) { $lines += "Console(s) it usually connects to: $($v.consoles)" } else { $lines += 'Likely console: cannot be inferred; choose below the one you use.' }
+    NA-Panel 'CONNECTED AP AND MANAGEMENT CONSOLE' $lines 'Cyan'
+    $rows = @($script:NA_Consoles | ForEach-Object { $st = 'not available yet'; if ($_.ready) { $st = 'DISPONIBLE' }; $mk = ''; if ($v.vendor -and $v.vendor -match $_.vendors) { $mk = '<- likely' }; [ordered]@{ comando = "/api $($_.n)"; consola = $_.name; acceso = $_.access; estado = $st; nota = $mk } })
+    NA-Panel 'INTEGRATIONS (identify the exact AP in its console)' (NA-ColTable $rows @()) 'DarkCyan'
 }
 
 function NA-ApiRun([int]$n) {
     $c = $script:NA_Consoles | Where-Object { $_.n -eq $n } | Select-Object -First 1
-    if (-not $c) { NA-Info 'Numero no valido (ver /api).' 'Red'; return }
-    if (-not $c.ready) { NA-Info "La integracion con $($c.name) todavia no esta implementada. Si es tu consola, pidelo y se anade." 'Yellow'; return }
+    if (-not $c) { NA-Info 'Invalid number (see /api).' 'Red'; return }
+    if (-not $c.ready) { NA-Info "The integration with $($c.name) is not implemented yet. If it is your console, ask for it and it will be added." 'Yellow'; return }
     switch ($c.id) {
         'meraki' {
             if (-not (NA-MerakiKey)) { NA-MerakiSetKey ''; if (-not (NA-MerakiKey)) { return } }
             $f = NA-FilesLoaded
             if ($f.Count -gt 0) { $r = NA-Fn-LookupConnectedAp } else { $r = NA-Fn-MerakiFindAp }
-            NA-ResultPanel 'identificacion via Meraki' $r $null
+            NA-ResultPanel 'identification via Meraki' $r $null
         }
     }
 }
@@ -2499,10 +2502,10 @@ function NA-ApiRun([int]$n) {
 # Datos del AP conectado y del resto de BSSID del mismo AP fisico
 function NA-ConnectedGroup([bool]$scan = $true) {
     $w = NA-Fn-WifiInfo -scan $scan
-    if (-not $w['connected']) { return @{ w = $w; error = 'El equipo no esta conectado a ningun AP Wi-Fi.' } }
+    if (-not $w['connected']) { return @{ w = $w; error = 'This PC is not connected to any Wi-Fi AP.' } }
     $c = $w['connected']
     $cb = NA-MacKey ([string]$c['bssid_ap'])
-    if ($cb.Length -ne 12) { throw 'No se pudo obtener el BSSID del AP conectado.' }
+    if ($cb.Length -ne 12) { throw 'Could not get the BSSID of the connected AP.' }
     $group = New-Object System.Collections.ArrayList; [void]$group.Add($cb)
     $label = $null
     $mine = @($w['access_points'] | Where-Object { (NA-MacKey ([string]$_['bssid'])) -eq $cb } | Select-Object -First 1)
@@ -2524,18 +2527,18 @@ function NA-FileRowsBySerial($files, [string]$serial) {
 
 function NA-Fn-MerakiFindAp {
     param([bool]$scan = $true)
-    if (-not (NA-MerakiKey)) { throw 'Falta la API key de Meraki: el usuario debe usar /meraki (solo memoria) o definir MERAKI_DASHBOARD_API_KEY.' }
+    if (-not (NA-MerakiKey)) { throw 'Missing Meraki API key: the user must use /meraki (memory only) or set MERAKI_DASHBOARD_API_KEY.' }
     $g = NA-ConnectedGroup $scan
     if ($g.error) { return [ordered]@{ error = $g.error; notes = $g.w['notes'] } }
     $r = NA-MerakiQuery @($g.group)
     $res = [ordered]@{ ap_conectado = [ordered]@{ ssid = $g.c['ssid']; bssid_ap = $g.c['bssid_ap']; banda = $g.c['banda']; canal = $g.c['canal'] } }
-    if ($r.Count -eq 0) { $res['notes'] = @('Meraki no conoce ningun AP con esos BSSID (el AP puede no ser Meraki, o estar en otra organizacion a la que la API key no tiene acceso).'); return $res }
+    if ($r.Count -eq 0) { $res['notes'] = @('Meraki does not know any AP with those BSSIDs (the AP may not be Meraki, or may be in another organization the API key cannot access).'); return $res }
     $n = 0; foreach ($d in $r) { $n++; $res["ap_meraki_$n"] = $d }
     $files = NA-FilesLoaded
     if ($files.Count -gt 0) {
         $k = 0
         foreach ($d in $r) { foreach ($hit in (NA-FileRowsBySerial $files $d.serial)) { $k++; $e = [ordered]@{ origen = (NA-Origin $hit.d $hit.s ($hit.i + 1)); via = "serial $($d.serial)" }; NA-AddData $e (NA-RowDict $hit.s $hit.s.rows[$hit.i]); $res["fila_archivo_$k"] = $e } }
-        if ($k -eq 0) { $res['notes'] = @('El AP esta identificado en Meraki, pero su serial no aparece en el archivo activo.') }
+        if ($k -eq 0) { $res['notes'] = @('The AP is identified in Meraki, but its serial is not in the active file.') }
     }
     return $res
 }
@@ -2543,12 +2546,12 @@ function NA-Fn-MerakiFindAp {
 function NA-Fn-LookupConnectedAp {
     param([bool]$scan = $true)
     $files = NA-FilesLoaded
-    if ($files.Count -eq 0) { throw 'No hay archivos cargados. Usa /archivo <ruta> con tu listado de APs.' }
+    if ($files.Count -eq 0) { throw 'No files loaded. Use /file <path> with your AP list.' }
     $g = NA-ConnectedGroup $scan
     if ($g.error) { return [ordered]@{ error = $g.error; notes = $g.w['notes'] } }
     $w = $g.w; $c = $g.c; $cb = $g.cb; $group = $g.group; $label = $g.label
     $fmt = { param($k) ($k.Substring(0, 2) + ':' + $k.Substring(2, 2) + ':' + $k.Substring(4, 2) + ':' + $k.Substring(6, 2) + ':' + $k.Substring(8, 2) + ':' + $k.Substring(10, 2)).ToUpper() }
-    $ap = [ordered]@{ ssid = $c['ssid']; bssid_ap = $c['bssid_ap']; etiqueta_interna = "$label (solo una etiqueta de este programa, NO es el nombre real del AP)"; banda = $c['banda']; canal = $c['canal']; senal_pct = $c['senal_pct']; fabricante_ap = $c['fabricante_ap']; bssid_comparados = (($group | ForEach-Object { & $fmt $_ }) -join ', ') }
+    $ap = [ordered]@{ ssid = $c['ssid']; bssid_ap = $c['bssid_ap']; etiqueta_interna = "$label (only a label of this program, NOT the real AP name)"; banda = $c['banda']; canal = $c['canal']; senal_pct = $c['senal_pct']; fabricante_ap = $c['fabricante_ap']; bssid_comparados = (($group | ForEach-Object { & $fmt $_ }) -join ', ') }
     $vd = NA-ApVendor $group
     $ap['fabricante_probable'] = $vd.text
     if ($vd.consoles) { $ap['consola_probable'] = $vd.consoles }
@@ -2589,7 +2592,7 @@ function NA-Fn-LookupConnectedAp {
         foreach ($ai in $arpIps) {
             $rx = '(?<![\d.])' + [regex]::Escape($ai.ip) + '(?![\d.])'
             foreach ($d in $files) { foreach ($s in $d.sheets) { for ($i = 0; $i -lt $s.rows.Count; $i++) {
-                if (($s.rows[$i] -join ' | ') -match $rx) { [void]$cands.Add(@{ b = @{ level = [Math]::Min(3, $ai.level + 1); delta = $ai.delta; mac = $ai.mac; bssid = $ai.bssid }; d = $d; s = $s; i = $i; via = "IP $($ai.ip) deducida por ARP" }) }
+                if (($s.rows[$i] -join ' | ') -match $rx) { [void]$cands.Add(@{ b = @{ level = [Math]::Min(3, $ai.level + 1); delta = $ai.delta; mac = $ai.mac; bssid = $ai.bssid }; d = $d; s = $s; i = $i; via = "IP $($ai.ip) inferred from ARP" }) }
             } } }
         }
     }
@@ -2604,20 +2607,20 @@ function NA-Fn-LookupConnectedAp {
                 $any = $false
                 foreach ($m in $mr) {
                     if (-not $m.serial) { continue }
-                    foreach ($hit in (NA-FileRowsBySerial $files $m.serial)) { $any = $true; [void]$cands.Add(@{ b = @{ level = 3; delta = 0; mac = $cb; bssid = $cb }; d = $hit.d; s = $hit.s; i = $hit.i; via = "API Meraki: serial $($m.serial) (nombre en Meraki: $($m.nombre))" }) }
+                    foreach ($hit in (NA-FileRowsBySerial $files $m.serial)) { $any = $true; [void]$cands.Add(@{ b = @{ level = 3; delta = 0; mac = $cb; bssid = $cb }; d = $hit.d; s = $hit.s; i = $hit.i; via = "Meraki API: serial $($m.serial) (name in Meraki: $($m.nombre))" }) }
                 }
-                if (-not $any) { $res['notes'] = @('Meraki identifica el AP (ver ap_meraki) pero su serial no aparece en el archivo cargado.') }
+                if (-not $any) { $res['notes'] = @('Meraki identifies the AP (see ap_meraki) but its serial is not in the loaded file.') }
             }
-        } catch { $res['notes'] = @("API de Meraki: $($_.Exception.Message)") }
+        } catch { $res['notes'] = @("Meraki API error: $($_.Exception.Message)") }
     }
     if ($cands.Count -eq 0) {
         $kinds = @(); foreach ($d in $files) { foreach ($s in $d.sheets) { $kinds += "$($d.name) > $($s.name): $(NA-ColKindsText $s 30)" } }
         $res['diagnostico_archivo'] = ($kinds -join ' || ')
         $why = New-Object System.Collections.ArrayList
-        if (-not $hasMacCol -and -not $hasIpCol) { [void]$why.Add('El archivo NO tiene columnas con MAC ni IP de los AP, asi que no se puede contrastar con el AP conectado: el escaneo Wi-Fi solo aporta BSSID (MAC), SSID, canal y senal, y esos datos no estan en el archivo. Dile al usuario que necesita una columna con la MAC (o BSSID) o la IP del AP, y que datos del archivo SI podria darle (nombre, serie, etc.) si se identifica el AP por otra via.') }
-        elseif ($hasMacCol) { [void]$why.Add('El archivo tiene columna MAC pero ninguna se parece a los BSSID de este AP: puede que este AP no figure en el listado, o que use otra MAC distinta (MAC virtual).') }
-        else { [void]$why.Add('El archivo tiene IPs pero ninguna corresponde a un equipo de la tabla ARP cuya MAC se parezca a los BSSID del AP (el AP puede estar en otra subred o no estar en la cache ARP: prueba antes ping_sweep).') }
-        [void]$why.Add('Si el AP lo gestiona una consola (Meraki, UniFi, Aruba...), el usuario puede escribir /api para ver el fabricante detectado y las integraciones, y /api <n> para identificar el AP exacto en la consola.')
+        if (-not $hasMacCol -and -not $hasIpCol) { [void]$why.Add('The file has NO columns with the MAC or IP of the APs, so it cannot be matched against the connected AP: the Wi-Fi scan only gives the BSSID (MAC), SSID, channel and signal, and those data are not in the file. Tell the user a column with the MAC (or BSSID) or the IP of the AP is needed, and which data of the file it COULD give (name, serial, etc.) if the AP is identified another way.') }
+        elseif ($hasMacCol) { [void]$why.Add('The file has a MAC column but none looks like the BSSIDs of this AP: this AP may not be in the list, or it may use a different MAC (virtual MAC).') }
+        else { [void]$why.Add('The file has IPs but none belongs to a device of the ARP table whose MAC looks like the BSSIDs of the AP (the AP may be in another subnet or not in the ARP cache: try ping_sweep first).') }
+        [void]$why.Add('If the AP is managed by a console (Meraki, UniFi, Aruba...), the user can type /api to see the detected vendor and the integrations, and /api <n> to identify the exact AP in the console.')
         $res['notes'] = $why.ToArray()
         if ($sample.Count -gt 0) { $res['ejemplo_macs_en_archivo'] = (($sample | ForEach-Object { & $fmt $_ }) -join ', ') }
         return $res
@@ -2625,16 +2628,16 @@ function NA-Fn-LookupConnectedAp {
     $top = ($cands | ForEach-Object { $_.b.level } | Measure-Object -Maximum).Maximum
     $sel = @($cands | Where-Object { $_.b.level -eq $top } | Sort-Object { $_.b.delta } | Select-Object -First 5)
     $lvl = @{ 3 = 'ALTA'; 2 = 'MEDIA'; 1 = 'BAJA' }
-    $why = @{ 3 = 'la MAC (o IP+MAC) del archivo coincide con un BSSID del AP'; 2 = 'MAC en el mismo bloque que los BSSID del AP (cambia solo el ultimo octeto; tipico MAC base vs BSSID por SSID/banda)'; 1 = 'solo coinciden los octetos 4-5 (OUI distinto, posible MAC virtual o cableada); verificar con otros datos' }
+    $why = @{ 3 = 'the MAC (or IP+MAC) of the file matches a BSSID of the AP'; 2 = 'MAC in the same block as the AP BSSIDs (only the last octet changes; typical base MAC vs BSSID per SSID/band)'; 1 = 'only octets 4-5 match (different OUI, possible virtual or wired MAC); verify with other data' }
     $n = 0
     foreach ($h in $sel) {
         $n++
-        $mot = $why[[int]$top]; if ([string]$h.via -like 'API Meraki*') { $mot = 'AP identificado por la API de Meraki a partir de sus BSSID y localizado en el archivo por su serial' }
+        $mot = $why[[int]$top]; if ([string]$h.via -like 'Meraki API*') { $mot = 'AP identified by the Meraki API from its BSSIDs and found in the file by its serial' }
         $e = [ordered]@{ confianza = $lvl[[int]$top]; motivo = $mot; via = $h.via; origen = (NA-Origin $h.d $h.s ($h.i + 1)); mac_comparada = (& $fmt $h.b.mac); bssid_comparado = (& $fmt $h.b.bssid) }
         NA-AddData $e (NA-RowDict $h.s $h.s.rows[$h.i])
         $res["coincidencia_$n"] = $e
     }
-    if ($sel.Count -gt 1) { $res['notes'] = @("$($sel.Count) filas con el mismo nivel de confianza: puede haber varios candidatos; ordenadas por cercania de MAC.") }
+    if ($sel.Count -gt 1) { $res['notes'] = @("$($sel.Count) rows with the same confidence level: there may be several candidates; sorted by MAC closeness.") }
     return $res
 }
 
@@ -2676,12 +2679,12 @@ function NA-ExtractApiKey([string]$Line) {
     if ($n -eq 0 -and $key -match '^[0-9a-fA-F]{40}$') { $n = 1 }
     if ($n -eq 1) {
         $script:NA_MerakiKey = $key
-        NA-Info 'API key de Meraki detectada en la frase: solo en memoria, no se envia al modelo ni se guarda.' 'Green'
+        NA-Info 'Meraki API key detected in the sentence: memory only, not sent to the model or saved.' 'Green'
     } elseif ($n -gt 1) {
-        NA-Info 'Esa consola aun no tiene integracion; la clave se descarta (no se guarda).' 'Yellow'
+        NA-Info 'That console has no integration yet; the key is discarded (not saved).' 'Yellow'
         return $rest
     } else {
-        NA-Info 'Clave detectada pero no se que consola es: indica la consola (p.ej. "meraki") o usa /api <n> <clave>. Se descarta.' 'Yellow'
+        NA-Info 'Key detected but I do not know which console it is: state the console (e.g. "meraki") or use /api <n> <key>. Discarded.' 'Yellow'
         return $rest
     }
     if (-not $rest -or $rest -match '^(?i)(?:de\s+)?(?:esta\s+)?(?:consola|meraki)?\s*$') { NA-ApiRun 1; return '' }
@@ -2693,11 +2696,11 @@ function NA-ExtractApiKey([string]$Line) {
 # ============================================================================
 $script:NA_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36'
 $script:NA_SpecPrompt = @'
-Eres experto en administracion de sistemas Windows y redes. Define UNA accion ejecutable que cumpla el objetivo del usuario.
-Responde SOLO con un JSON con estas claves:
-{"name":"snake_case","description":"que hace (espanol, una frase)","shell":"powershell|cmd","command":"comando con marcadores {param}","parameters":{"type":"object","properties":{"param":{"type":"string","description":"..."}},"required":["param"]},"timeout":120,"requires":["nmap"]}
-"requires" (opcional): programas que NO vienen con Windows y que usa el comando; solo software libre/open source: ids del catalogo (nmap, tshark, iperf3) o ids de winget (Publisher.Package). Omitelo si todo viene con Windows.
-Reglas: debe funcionar en Windows 10/11 (nmap solo si es imprescindible); solo lectura/diagnostico salvo que el objetivo exija otra cosa; usa {param} para valores variables (los valores nunca llevaran comillas ni ; & | ` < > $); nada destructivo; salida legible (usa Format-Table/Out-String -Width 200 en PowerShell).
+You are an expert in Windows systems and network administration. Define ONE runnable action that meets the user's goal.
+Answer ONLY with a JSON with these keys:
+{"name":"snake_case","description":"what it does (English, one sentence)","shell":"powershell|cmd","command":"command with {param} placeholders","parameters":{"type":"object","properties":{"param":{"type":"string","description":"..."}},"required":["param"]},"timeout":120,"requires":["nmap"]}
+"requires" (optional): programs that do NOT come with Windows and that the command uses; free/open source software only: catalog ids (nmap, tshark, iperf3) or winget ids (Publisher.Package). Leave it out if everything comes with Windows.
+Rules: it must work on Windows 10/11 (nmap only if essential); read-only/diagnostics unless the goal requires otherwise; use {param} for variable values (values will never contain quotes or ; & | ` < > $); nothing destructive; readable output (use Format-Table/Out-String -Width 200 in PowerShell).
 '@
 
 function NA-WebSearch([string]$Query, [int]$N = 4) {
@@ -2727,13 +2730,13 @@ function NA-FetchText([string]$Url, [int]$Limit = 2000) {
     if ($code.Length -gt 1500) { $code = $code.Substring(0, 1500) }
     $t = NA-CleanHtml $h
     if ($t.Length -gt $Limit) { $t = $t.Substring(0, $Limit) }
-    if ($code) { return "[bloques de codigo] $code`n$t" }
+    if ($code) { return "[code blocks] $code`n$t" }
     return $t
 }
 
 function NA-MakeSpec([string]$Goal, [string]$Extra) {
     $err = $null
-    $user = "Objetivo: $Goal`n`n$Extra"
+    $user = "Goal: $Goal`n`n$Extra"
     for ($i = 0; $i -lt 2; $i++) {
         try {
             $spec = NA-ChatJson $script:NA_SpecPrompt $user
@@ -2741,42 +2744,42 @@ function NA-MakeSpec([string]$Goal, [string]$Extra) {
             $spec = NA-InferRequires $spec
             if ($script:NA_Actions.Contains([string]$spec['name'])) { $spec['name'] = [string]$spec['name'] + '_2' }
             return (NA-ValidateAction $spec)
-        } catch { $err = $_.Exception.Message; $user += "`nError: $err. Devuelve el JSON completo corregido." }
+        } catch { $err = $_.Exception.Message; $user += "`nError: $err. Return the full corrected JSON." }
     }
-    throw "El modelo no produjo una definicion valida: $err"
+    throw "The model did not produce a valid definition: $err"
 }
 
 function NA-Research([string]$Goal) {
     $q = $Goal
     try {
-        $x = NA-ChatJson 'Devuelve JSON {"query":"..."} con una busqueda web breve en ingles para encontrar el comando de Windows (PowerShell/cmd/nmap) que logra el objetivo.' $Goal
+        $x = NA-ChatJson 'Return JSON {"query":"..."} with a short web search in English to find the Windows command (PowerShell/cmd/nmap) that achieves the goal.' $Goal
         if ($x['query']) { $q = [string]$x['query'] }
     } catch {}
-    NA-Info "Buscando en la web: $q"
+    NA-Info "Searching the web: $q"
     $docs = New-Object System.Collections.ArrayList
     foreach ($u in @(NA-WebSearch $q | Select-Object -First 3)) {
         try { $t = NA-FetchText $u } catch { continue }
-        if ($t) { [void]$docs.Add(@{ Url = $u; Text = $t }); NA-Info "  leido: $u" }
+        if ($t) { [void]$docs.Add(@{ Url = $u; Text = $t }); NA-Info "  read: $u" }
     }
-    if ($docs.Count -eq 0) { throw 'No se pudo leer ninguna pagina' }
+    if ($docs.Count -eq 0) { throw 'Could not read any page' }
     $ctx = (@($docs | ForEach-Object { "### $($_.Url)`n$($_.Text)" }) -join "`n`n")
-    return @{ Spec = (NA-MakeSpec $Goal ("Informacion encontrada en la web:`n" + $ctx)); Sources = @($docs | ForEach-Object { $_.Url }) }
+    return @{ Spec = (NA-MakeSpec $Goal ("Information found on the web:`n" + $ctx)); Sources = @($docs | ForEach-Object { $_.Url }) }
 }
 
 function NA-Teach([string]$Goal) {
-    NA-Info 'Escribe el comando. Usa {nombre} para valores variables, p.ej.: nmap -sn {red}'
-    $cmd = NA-Ask 'Comando: '
+    NA-Info 'Type the command. Use {name} for variable values, e.g.: nmap -sn {network}'
+    $cmd = NA-Ask 'Command: '
     if (-not $cmd) { return $null }
     $sh = 'powershell'; if ((NA-Ask 'Shell [Enter=PowerShell / c=cmd]: ').ToLower().StartsWith('c')) { $sh = 'cmd' }
     $spec = [ordered]@{}
     try {
-        $spec = NA-ChatJson 'Devuelve JSON {"name":"snake_case","description":"una frase en espanol","parameters":{"type":"object","properties":{},"required":[]}} describiendo este comando EXACTO (no lo modifiques). Un parametro por cada marcador {x}.' "Objetivo: $Goal`nComando ($sh): $cmd"
+        $spec = NA-ChatJson 'Return JSON {"name":"snake_case","description":"one sentence in English","parameters":{"type":"object","properties":{},"required":[]}} describing this EXACT command (do not change it). One parameter per {x} placeholder.' "Goal: $Goal`nCommand ($sh): $cmd"
     } catch { $spec = [ordered]@{} }
     $spec['type'] = 'command'; $spec['shell'] = $sh; $spec['command'] = $cmd; $spec['risk'] = 'confirm'
     $spec = NA-EnsureParams $spec
     $spec = NA-InferRequires $spec
-    while (([string]$spec['name']) -cnotmatch $script:NA_NameRe -or $script:NA_Reserved -contains $spec['name']) { $spec['name'] = NA-Ask 'Nombre corto de la accion (minusculas y _): ' }
-    if (-not $spec['description']) { $spec['description'] = NA-Ask 'Descripcion breve: ' }
+    while (([string]$spec['name']) -cnotmatch $script:NA_NameRe -or $script:NA_Reserved -contains $spec['name']) { $spec['name'] = NA-Ask 'Short action name (lowercase and _): ' }
+    if (-not $spec['description']) { $spec['description'] = NA-Ask 'Short description: ' }
     if ($script:NA_Actions.Contains([string]$spec['name'])) { $spec['name'] = [string]$spec['name'] + '_2' }
     return (NA-ValidateAction $spec)
 }
@@ -2784,22 +2787,22 @@ function NA-Teach([string]$Goal) {
 function NA-Review($spec, $Sources = @()) {
     while ($true) {
         $lines = @($spec['description'], "[$($spec['shell'])] $($spec['command'])")
-        if ($spec['requires']) { $lines += 'requiere (se ofrecera instalar): ' + (@($spec['requires']) -join ', ') }
+        if ($spec['requires']) { $lines += 'requires (installation will be offered): ' + (@($spec['requires']) -join ', ') }
         $props = $spec['parameters']['properties']
-        if ($props.Count -gt 0) { $lines += 'parametros: ' + ((@($props.Keys) | ForEach-Object { "$_ ($($props[$_]['description']))" }) -join ', ') }
-        foreach ($s in @($Sources)) { $lines += "fuente: $s" }
-        NA-Panel "ACCION PROPUESTA: $($spec['name'])" $lines 'Yellow'
+        if ($props.Count -gt 0) { $lines += 'parameters: ' + ((@($props.Keys) | ForEach-Object { "$_ ($($props[$_]['description']))" }) -join ', ') }
+        foreach ($s in @($Sources)) { $lines += "source: $s" }
+        NA-Panel "PROPOSED ACTION: $($spec['name'])" $lines 'Yellow'
         $op = (NA-Ask '[p]robar  [g]uardar  [e]ditar comando  [c]ancelar > ').ToLower()
         if ($op.StartsWith('p')) {
             $av = [ordered]@{}
             foreach ($k in $props.Keys) { $av[$k] = NA-Ask "  ${k}: " }
-            try { NA-ResultPanel $spec['name'] (NA-ExecAction $spec $av) $null } catch { NA-Info "Error: $($_.Exception.Message)" 'Red' }
+            try { NA-ResultPanel $spec['name'] (NA-ExecAction $spec $av) $null } catch { NA-Info "Error: $(NA-Tx $_.Exception.Message)" 'Red' }
         } elseif ($op.StartsWith('g')) {
             NA-AddAction $spec
-            NA-Info "Accion '$($spec['name'])' guardada (pedira confirmacion al ejecutarse; /riesgo $($spec['name']) safe para ejecutarla sin preguntar)." 'Green'
+            NA-Info "Action '$($spec['name'])' saved (it will ask for confirmation when run; /risk $($spec['name']) safe to run it without asking)." 'Green'
             return $spec
         } elseif ($op.StartsWith('e')) {
-            $new = NA-Ask 'Nuevo comando (usa {param}): '
+            $new = NA-Ask 'New command (use {param}): '
             if ($new) {
                 $spec['command'] = $new
                 $spec = NA-EnsureParams $spec
@@ -2811,82 +2814,82 @@ function NA-Review($spec, $Sources = @()) {
 }
 
 function NA-HandleUnknown([string]$Goal) {
-    NA-Panel 'NO TENGO ESA ACCION' @($Goal, '[1] Investigar en la web como hacerlo', '[2] Te lo explico yo (me das el comando)', '[3] Cancelar') 'Yellow'
-    $op = NA-Ask 'Elige > '
+    NA-Panel 'I DON''T HAVE THAT ACTION' @($Goal, '[1] Research on the web how to do it', '[2] I''ll explain it (you give me the command)', '[3] Cancelar') 'Yellow'
+    $op = NA-Ask 'Choose > '
     $spec = $null; $src = @()
     if ($op -eq '1') {
         try { $r = NA-Research $Goal; $spec = $r.Spec; $src = $r.Sources }
         catch {
-            if ($_.Exception.Message -like 'Cancelado*') { throw }
-            NA-Info "La investigacion fallo: $($_.Exception.Message)" 'Red'
-            if (NA-Confirm 'Prefieres ensenarme tu el comando?') { $spec = NA-Teach $Goal }
+            if ($_.Exception.Message -like 'Cancel*') { throw }
+            NA-Info "The research failed: $($_.Exception.Message)" 'Red'
+            if (NA-Confirm 'Would you rather show me the command yourself?') { $spec = NA-Teach $Goal }
         }
     } elseif ($op -eq '2') { $spec = NA-Teach $Goal }
-    else { return 'CANCELADO: el usuario no quiere crear la accion. Indica que no puedes hacerlo.' }
-    if (-not $spec) { return 'No se creo ninguna accion.' }
+    else { return 'CANCELLED: the user does not want to create the action. Say that you cannot do it.' }
+    if (-not $spec) { return 'No action was created.' }
     $saved = NA-Review $spec $src
-    if ($saved) { return "Accion '$($saved['name'])' creada y disponible ($($saved['description'])). Llamala ahora con los parametros adecuados para cumplir el objetivo." }
-    return 'El usuario descarto la accion propuesta.'
+    if ($saved) { return "Action '$($saved['name'])' created and available ($($saved['description'])). Call it now with the right parameters to meet the goal." }
+    return 'The user discarded the proposed action.'
 }
 
 # ============================================================================
 # MODULO NA-9: AGENTE (bucle LLM <-> acciones, comandos, atajos)
 # ============================================================================
 $script:NA_System = @'
-Eres NetAgent, un agente local de administracion de red en Windows. Ejecutas acciones mediante herramientas.
-Reglas:
-- Para obtener datos usa SIEMPRE una herramienta; nunca inventes resultados.
-- Para usar una herramienta LLAMALA (tool call). No escribas "Ejecutando ..." ni describas lo que harias: el sistema solo ejecuta llamadas reales. Nunca pongas resultados de ejemplo o plantillas.
-- Elige la herramienta que mejor encaje con lo pedido. Si el usuario no indica rango de red, no pases 'network' (se usa la red local detectada).
-- Si NINGUNA herramienta permite cumplir lo pedido, llama a `unknown_action` con el objetivo en `goal`; no improvises ni prometas lo imposible.
-- Para ver o cambiar el modelo LLM usa `list_models` / `switch_model`. Para elegir la interfaz de red de las pruebas (o todas) usa `select_interface`; `list_interfaces` las muestra.
-- Si una accion necesita un programa que falta, el sistema ofrece instalarlo solo (unicamente software libre via winget). Para instalar una herramienta a peticion del usuario usa `install_tool`.
-- Los resultados ya se muestran al usuario en pantalla: responde con un resumen breve en espanol, destacando lo relevante, sin repetir tablas.
-- El usuario puede cargar archivos de referencia (listado/inventario de APs, equipos, IPs...). Si pregunta por 'mi listado/inventario/archivo', o a que elemento de su listado corresponde algo (p.ej. el AP Wi-Fi al que esta conectado), usa `lookup_connected_ap` (escanea y cruza por MAC/BSSID) o `search_files`/`read_file`/`list_files`. Interpreta tu las columnas (nombre, ubicacion, IP, modelo, planta...) y presenta los datos del registro encontrado. Indica siempre la confianza de la coincidencia; si es BAJA o MEDIA dilo y propon verificarlo. Nunca inventes datos que no esten en el archivo.
-- 'AP1', 'AP2'... son etiquetas internas de este programa (orden por senal), NO nombres reales de APs. El nombre real de un AP solo puede salir de un archivo de referencia; si no hay coincidencia, dilo claramente y explica que datos faltan en el archivo (p.ej. columna con MAC o IP del AP).
-- Si el archivo no permite identificar el AP, explica que el AP suele estar gestionado por una consola (segun fabricante) y sugiere al usuario escribir /api.
-- Los archivos cargados mas recientemente son los activos; no uses datos de archivos o respuestas anteriores que no sean los activos.
-- Solo operas sobre la red del propio usuario.
+You are NetAgent, a local network administration agent on Windows. You run actions through tools.
+Rules:
+- To get data ALWAYS use a tool; never make up results.
+- To use a tool CALL IT (tool call). Do not write "Running ..." or describe what you would do: the system only runs real calls. Never write sample results or templates.
+- Choose the tool that best fits the request. If the user gives no network range, do not pass 'network' (the detected local network is used).
+- If NO tool can do what was asked, call `unknown_action` with the goal in `goal`; do not improvise or promise the impossible.
+- To see or change the LLM model use `list_models` / `switch_model`. To choose the network interface for the tests (or all of them) use `select_interface`; `list_interfaces` shows them.
+- If an action needs a missing program, the system offers to install it (free software only, via winget). To install a tool when the user asks, use `install_tool`.
+- The results are already shown to the user on screen: answer with a short summary in the user's language, highlighting what matters, without repeating tables.
+- The user can load reference files (list/inventory of APs, devices, IPs...). If they ask about 'my list/inventory/file', or which item of their list something matches (e.g. the Wi-Fi AP they are connected to), use `lookup_connected_ap` (scans and matches by MAC/BSSID) or `search_files`/`read_file`/`list_files`. Interpret the columns yourself (name, location, IP, model, floor...) and present the data of the record found. Always state the confidence of the match; if it is LOW or MEDIUM say so and suggest verifying it. Never make up data that is not in the file.
+- 'AP1', 'AP2'... are internal labels of this program (ordered by signal), NOT real AP names. The real name of an AP can only come from a reference file; if there is no match, say so clearly and explain which data are missing in the file (e.g. a column with the MAC or IP of the AP).
+- If the file does not allow identifying the AP, explain that the AP is usually managed by a console (depending on the vendor) and suggest the user type /api.
+- The most recently loaded files are the active ones; do not use data from files or earlier answers that are not the active ones.
+- You only operate on the user's own network.
 '@
 
 function NA-MetaTools {
     function MT($n, $d, $props, $req) { return [ordered]@{ type = 'function'; function = [ordered]@{ name = $n; description = $d; parameters = (NA-Schema $props $req) } } }
     return @(
-        (MT 'unknown_action' 'Usala cuando NINGUNA accion disponible sirve para lo que pide el usuario. El programa le ofrecera investigar en la web o que el te ensene como hacerlo.' ([ordered]@{ goal = (NA-Prop 'string' 'Que quiere lograr el usuario, descrito con claridad') }) @('goal')),
-        (MT 'list_models' 'Lista los modelos LLM instalados en el servidor Ollama y cual esta en uso.' $null @()),
-        (MT 'switch_model' "Cambia el modelo LLM que usa este agente (nombre completo o parcial, p.ej. 'qwen' o 'llama3.1:8b')." ([ordered]@{ name = (NA-Prop 'string' 'Nombre del modelo') }) @('name')),
-        (MT 'select_interface' "Elige la interfaz de red con la que se hacen las pruebas (nombre, numero, 'wifi', 'ethernet') o 'todas' para usar todas las interfaces activas." ([ordered]@{ name = (NA-Prop 'string' "Nombre/tipo de interfaz o 'todas'") }) @('name')),
-        (MT 'install_tool' 'Instala una herramienta de software libre (nmap, tshark/Wireshark, iperf3 u otra por nombre/id de winget). Pide confirmacion al usuario y comprueba la licencia.' ([ordered]@{ name = (NA-Prop 'string' 'Nombre o id de la herramienta') }) @('name'))
+        (MT 'unknown_action' 'Use it when NO available action does what the user asks. The program will offer to research it on the web or to let the user teach you how to do it.' ([ordered]@{ goal = (NA-Prop 'string' 'What the user wants to achieve, clearly described') }) @('goal')),
+        (MT 'list_models' 'Lists the LLM models installed on the Ollama server and which one is in use.' $null @()),
+        (MT 'switch_model' "Changes the LLM model this agent uses (full or partial name, e.g. 'qwen' or 'llama3.1:8b')." ([ordered]@{ name = (NA-Prop 'string' 'Model name') }) @('name')),
+        (MT 'select_interface' "Chooses the network interface used for the tests (name, number, 'wifi', 'ethernet') or 'todas' to use every active interface." ([ordered]@{ name = (NA-Prop 'string' "Interface name/type or 'todas' (all)") }) @('name')),
+        (MT 'install_tool' 'Installs a free software tool (nmap, tshark/Wireshark, iperf3 or another one by winget name/id). Asks the user for confirmation and checks the license.' ([ordered]@{ name = (NA-Prop 'string' 'Name or id of the tool') }) @('name'))
     )
 }
 
 $script:NA_Help = @(
-    'Escribe lo que quieras hacer en lenguaje natural. Ejemplos:',
-    '  "haz un ping a toda la red" | "que IPs publicas tengo" | "descubre mi red" | "a que AP wifi estoy conectado"',
-    '  "a que AP de mi listado estoy conectado" (con un archivo cargado) | "busca 10.1.2.3 en mi archivo"',
-    '  wifi   (atajo sin IA: AP conectado, MAC de emision, seguridad, velocidad y todos los BSSID del mismo SSID)',
-    '  "cambia de modelo a qwen" | "que modelos hay" | "cambia el servidor a 192.168.1.50:11434"',
+    'Type what you want to do in natural language. Examples:',
+    '  "ping the whole network" | "what public IPs do I have" | "discover my network" | "which Wi-Fi AP am I connected to"',
+    '  "which AP from my list am I connected to" (with a loaded file) | "look up 10.1.2.3 in my file"',
+    '  wifi   (shortcut without AI: connected AP, radio MAC, security, speed and every BSSID of the same SSID)',
+    '  "switch model to qwen" | "which models are there" | "change the server to 192.168.1.50:11434"',
     '',
     'Comandos:',
-    '  /rapido                  menu de acciones y presets SIN IA (numerado, con parametros guiados)',
-    '  /acciones                lista las acciones disponibles',
-    '  /anadir                  ensenarme una accion nueva (tu das el comando)',
-    '  /borrar <nombre>         elimina una accion',
-    '  /riesgo <nombre> safe|confirm   ejecutar sin preguntar / preguntando siempre',
-    '  /modelos  /modelo [nombre]  /url <host:11434>',
-    '  /interfaz [nombre|n|wifi|todas]   interfaz de red para las pruebas (sin argumento: menu; 0 = todas)',
-    '  /archivo <ruta>          carga un archivo de referencia (txt, csv, xlsx, docx, json...); tambien vale pegar la ruta',
-    '  /archivos  /quitar <n>   lista / quita archivos cargados; /usar <n|todos> elige cual se consulta (el ultimo cargado es el activo)',
-    '  /api                     detecta el fabricante del AP conectado y su consola; /api <n|meraki> identifica el AP en la consola; /api <n> <clave> o "...segun la consola meraki /api <clave>" da la key directamente (solo memoria)',
-    '  /meraki [borrar]         API key de Meraki Dashboard (solo memoria; tambien la pide /api 1)',
-    '  /herramientas            herramientas externas (nmap, tshark...) y su estado',
-    '  /instalar <nombre>       instala una herramienta libre con winget (pide confirmacion)',
-    '  /detalle on|off          muestra tambien los datos exactos que recibe el modelo',
-    '  /config   /nuevo   /selftest',
-    '  /salir (o "sal", "cierra el programa")  cierra NetAgent y mata todos sus procesos (nmap, ping, PowerShell...)',
-    '  Ctrl+C durante una accion: la cancela y mata sus procesos; en el prompt: sale.',
+    '  /quick                   menu of actions and presets WITHOUT AI (numbered, with guided parameters)',
+    '  /actions                 lists the available actions',
+    '  /add                     teach me a new action (you give the command)',
+    '  /delete <name>           removes an action',
+    '  /risk <name> safe|confirm   run without asking / always ask',
+    '  /models  /model [name]  /url <host:11434>',
+    '  /interface [name|n|wifi|all]   network interface for the tests (no argument: menu; 0 = all)',
+    '  /file <path>             loads a reference file (txt, csv, xlsx, docx, json...); pasting the path also works',
+    '  /files  /remove <n>      lists / removes loaded files; /use <n|all> chooses which one is queried (the last loaded is the active one)',
+    '  /api                     detects the vendor of the connected AP and its console; /api <n|meraki> identifies the AP in the console; /api <n> <key> or "...according to the meraki console /api <key>" gives the key directly (memory only)',
+    '  /meraki [clear]          Meraki Dashboard API key (memory only; /api 1 also asks for it)',
+    '  /tools                   external tools (nmap, tshark...) and their status',
+    '  /install <name>          installs a free tool with winget (asks for confirmation)',
+    '  /detail on|off           also shows the exact data the model receives',
+    '  /config   /new   /selftest',
+    '  /exit (or "quit", "close the program")  closes NetAgent and kills all its processes (nmap, ping, PowerShell...)',
+    '  Ctrl+C during an action: cancels it and kills its processes; at the prompt: exits.',
     '',
-    'Cada paso se etiqueta: DECISION DEL MODELO -> ejecuta (comando real) -> RESULTADO -> RESPUESTA.'
+    'Each step is labeled: MODEL DECISION -> running (real command) -> RESULT -> ANSWER.'
 )
 
 $script:NA_ReSwitch = '^\s*(?:c[a\u00e1]mbiate|cambia(?:r)?|usa(?:r)?|pon(?:er)?|selecciona(?:r)?)\s+(?:de\s+|al\s+|el\s+|a\s+)*(?:modelo|llm|model)\s*(?:a|por|:|=)?\s*(\S+)\s*$'
@@ -2920,7 +2923,7 @@ function NA-FuzzyModel($models, [string]$q) {
 function NA-ModelsTable($models) {
     $i = 0
     $lines = @($models | ForEach-Object { $i++; $mark = ' '; if ($_ -eq $script:NA_State.Config.Model) { $mark = '*' }; '{0} {1,2}. {2}' -f $mark, $i, $_ })
-    NA-Panel "MODELOS EN $(NA-OllamaUrl)  (* = en uso)" $lines 'Cyan'
+    NA-Panel "MODELS ON $(NA-OllamaUrl)  (* = in use)" $lines 'Cyan'
 }
 
 # Ollama base URL + model of the active AI provider (Modo IA), or $null. Works for an Ollama provider
@@ -2940,12 +2943,12 @@ function NA-SetupLlm([bool]$Force = $false, [bool]$Interactive = $true) {
     while ($true) {
         try { $models = @(NA-OllamaModels) }
         catch {
-            if ($_.Exception.Message -like 'Cancelado*') { throw }
+            if ($_.Exception.Message -like 'Cancel*') { throw }
             if (-not $triedAi) {
                 $triedAi = $true
                 $ap = NA-AiProviderUrl
                 if ($ap -and $ap.Url -and $ap.Url -ne ([string]$cfg.Url).TrimEnd('/')) {
-                    NA-Info "Usando el proveedor de IA activo '$($ap.Name)': $($ap.Url)" 'Cyan'
+                    NA-Info "Using the active AI provider '$($ap.Name)': $($ap.Url)" 'Cyan'
                     $cfg.Url = $ap.Url
                     if ($ap.Model) { $cfg.Model = $ap.Model }
                     continue
@@ -2953,15 +2956,15 @@ function NA-SetupLlm([bool]$Force = $false, [bool]$Interactive = $true) {
             }
             NA-Info $_.Exception.Message 'Red'
             if (-not $Interactive) { throw }
-            $nu = NA-Ask "URL de Ollama (ej. 192.168.1.50:11434) o 'q' para salir: "
-            if ($nu -eq 'q') { throw 'Salida solicitada' }
+            $nu = NA-Ask "Ollama URL (e.g. 192.168.1.50:11434) or 'q' to quit: "
+            if ($nu -eq 'q') { throw 'Exit requested' }
             if ($nu) { if ($nu.StartsWith('http')) { $cfg.Url = $nu } else { $cfg.Url = 'http://' + $nu } }
             continue
         }
-        if ($models.Count -eq 0) { throw 'Ollama no tiene modelos. Ejecuta, por ejemplo: ollama pull qwen2.5:7b' }
+        if ($models.Count -eq 0) { throw 'Ollama has no models. Run, for example: ollama pull qwen2.5:7b' }
         if (($Force -or $models -notcontains $cfg.Model) -and $Interactive) {
             NA-ModelsTable $models
-            $ch = NA-Ask 'Elige modelo (numero o nombre; debe soportar herramientas): '
+            $ch = NA-Ask 'Choose a model (number or name; it must support tools): '
             $n = 0
             if ([int]::TryParse($ch, [ref]$n) -and $n -ge 1 -and $n -le $models.Count) { $cfg.Model = $models[$n - 1] }
             else { $f = NA-FuzzyModel $models $ch; if ($f.One) { $cfg.Model = $f.One } else { $cfg.Model = $models[0] } }
@@ -2975,7 +2978,7 @@ function NA-SetupLlm([bool]$Force = $false, [bool]$Interactive = $true) {
 function NA-ListModels {
     try { $models = @(NA-OllamaModels) } catch { return "ERROR: $($_.Exception.Message)" }
     NA-ModelsTable $models
-    return "Modelos: $($models -join ', '). En uso: $($script:NA_State.Config.Model)"
+    return "Models: $($models -join ', '). In use: $($script:NA_State.Config.Model)"
 }
 
 function NA-SwitchModel([string]$Query) {
@@ -2983,10 +2986,10 @@ function NA-SwitchModel([string]$Query) {
     $f = NA-FuzzyModel $models $Query
     if ($f.One) {
         $script:NA_State.Config.Model = $f.One; $script:NA_NativeTools = $true; NA-SaveState
-        NA-Info "Modelo cambiado a: $($f.One)" 'Green'
-        return "Modelo cambiado a $($f.One)."
+        NA-Info "Model changed to: $($f.One)" 'Green'
+        return "Model changed to $($f.One)."
     }
-    if ($f.Many.Count -gt 0) { $msg = "'$Query' es ambiguo: $($f.Many -join ', ')" } else { $msg = "No existe '$Query'. Disponibles: $($models -join ', ')" }
+    if ($f.Many.Count -gt 0) { $msg = "'$Query' is ambiguous: $($f.Many -join ', ')" } else { $msg = "No '$Query'. Available: $($models -join ', ')" }
     NA-Info $msg 'Yellow'
     return $msg
 }
@@ -3001,9 +3004,9 @@ function NA-IfaceMenu([bool]$ListOnly = $false) {
     $i = 0
     $lines = @($rows | ForEach-Object { $i++; $m = ' '; if ($_['sel']) { $m = '*' }; '{0} {1,2}. {2}  [{3}]  {4}' -f $m, $i, $_['interfaz'], $_['tipo'], $_['ip'] })
     $cur = $script:NA_State.Config.Iface; if (-not $cur) { $cur = 'todas' }
-    NA-Panel "INTERFACES ACTIVAS (seleccionada: $cur)" (@(' 0. TODAS las interfaces') + $lines) 'Cyan'
+    NA-Panel "ACTIVE INTERFACES (selected: $cur)" (@(' 0. ALL interfaces') + $lines) 'Cyan'
     if ($ListOnly) { return }
-    $ch = NA-Ask 'Elige (numero o nombre; 0 = todas; Enter = sin cambios): '
+    $ch = NA-Ask 'Choose (number or name; 0 = all; Enter = no change): '
     if ($ch) { [void](NA-SelectIface $ch) }
 }
 
@@ -3047,26 +3050,26 @@ function NA-Dispatch([string]$Name, $argsIn) {
         'select_interface' { return (NA-SelectIface ([string]$argsIn['name'])) }
     }
     $a = $script:NA_Actions[$Name]
-    if (-not $a) { return "ERROR: la accion '$Name' no existe. Disponibles: $(@($script:NA_Actions.Keys) -join ', ')" }
+    if (-not $a) { return "ERROR: the action '$Name' does not exist. Available: $(@($script:NA_Actions.Keys) -join ', ')" }
     foreach ($mt in @(NA-MissingTools $a)) {
-        if ($script:NA_Web) { if ($mt.Hard) { return "FALTA la herramienta '$($mt.Tool['name'])', necesaria para '$Name'. Instalala desde NetAgent (/instalar $($mt.Tool['id']))." }; continue }
-        if (-not (NA-OfferInstall $mt.Tool "la accion '$Name'" $mt.Hard) -and $mt.Hard) {
-            return "FALTA la herramienta '$($mt.Tool['name'])', necesaria para '$Name'; el usuario no la instalo o fallo. Informa de ello y sugiere instalarla (p. ej. diciendo `"instala $($mt.Tool['id'])`")."
+        if ($script:NA_Web) { if ($mt.Hard) { return "MISSING tool '$($mt.Tool['name'])', needed for '$Name'. Install it from NetAgent (/install $($mt.Tool['id']))." }; continue }
+        if (-not (NA-OfferInstall $mt.Tool "the action '$Name'" $mt.Hard) -and $mt.Hard) {
+            return "MISSING tool '$($mt.Tool['name'])', needed for '$Name'; the user did not install it or it failed. Report it and suggest installing it (e.g. by saying `"install $($mt.Tool['id'])`")."
         }
     }
     $sw = [Diagnostics.Stopwatch]::StartNew()
     try {
         if ((NA-NeedsConfirm $a $argsIn) -and -not $script:NA_AutoYes) {
-            NA-Panel "CONFIRMACION: $Name" @((NA-Preview $a $argsIn)) 'Red'
+            NA-Panel "CONFIRMATION: $Name" @((NA-Preview $a $argsIn)) 'Red'
             NA-CtrlC $false
-            $ok = NA-Confirm "Ejecutar '$Name'?"
+            $ok = NA-Confirm "Run '$Name'?"
             NA-CtrlC $true
-            if (-not $ok) { NA-Info 'Cancelado por el usuario.' 'Yellow'; return 'CANCELADO por el usuario.' }
+            if (-not $ok) { NA-Info 'Cancelled by the user.' 'Yellow'; return 'CANCELLED by the user.' }
         }
         $result = NA-ExecAction $a $argsIn
     } catch {
-        if ($_.Exception.Message -like 'Cancelado*') { NA-KillAll; $script:NA_Abort = $false; NA-Info 'Interrumpido por el usuario: procesos de la accion terminados.' 'Yellow'; return 'INTERRUMPIDO por el usuario.' }
-        NA-Info "Error: $($_.Exception.Message)" 'Red'
+        if ($_.Exception.Message -like 'Cancel*') { NA-KillAll; $script:NA_Abort = $false; NA-Info 'Interrupted by the user: the action''s processes were terminated.' 'Yellow'; return 'INTERRUPTED by the user.' }
+        NA-Info "Error: $(NA-Tx $_.Exception.Message)" 'Red'
         return "ERROR: $($_.Exception.Message)"
     }
     NA-ResultPanel $Name $result $sw.Elapsed.TotalSeconds
@@ -3077,10 +3080,10 @@ function NA-Dispatch([string]$Name, $argsIn) {
             if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
             $f = Join-Path $dir ("{0}_{1:yyyyMMdd_HHmmss}.json" -f $Name, (Get-Date))
             [IO.File]::WriteAllText($f, (ConvertTo-Json -InputObject $result -Depth 12), (New-Object System.Text.UTF8Encoding($false)))
-            NA-Info "Informe completo guardado: $f"
+            NA-Info "Full report saved: $f"
         } catch {}
     }
-    if ($script:NA_State.Config.Detail) { NA-Panel 'LO QUE RECIBE EL MODELO' @($out) 'DarkGray' }
+    if ($script:NA_State.Config.Detail) { NA-Panel 'WHAT THE MODEL RECEIVES' @($out) 'DarkGray' }
     return $out
 }
 
@@ -3126,7 +3129,7 @@ function NA-RescueToolText([string]$Content, [string]$UserText) {
     }
     $fake = $Content -match '(?i)\[(aqu(i|\u00ed) se (presentar|mostrar)|here (would|will)|resultados? de ejemplo|insert)'
     if (-not $name) {
-        if ($fake) { return @{ Nudge = 'No inventes ni pongas plantillas de resultados: llama a la herramienta adecuada (tool call) y resume solo lo que devuelva.' } }
+        if ($fake) { return @{ Nudge = 'Do not make up results or write templates: call the right tool (tool call) and summarize only what it returns.' } }
         return $null
     }
     $act = $script:NA_Actions[$name]
@@ -3142,7 +3145,7 @@ function NA-RescueToolText([string]$Content, [string]$UserText) {
         elseif ($p -match '(?i)domain|name|url|hostname|dominio') { if ($dom.Success) { $a[$p] = $(if ($p -match '(?i)url') { 'https://' + $dom.Groups[1].Value } else { $dom.Groups[1].Value }) } }
     }
     $miss = @($req | Where-Object { -not $a.Contains($_) })
-    if ($miss.Count) { return @{ Nudge = "Llama a la herramienta '$name' como tool call con sus parametros ($($miss -join ', ')); no la describas en texto ni inventes resultados." } }
+    if ($miss.Count) { return @{ Nudge = "Call the tool '$name' as a tool call with its parameters ($($miss -join ', ')); do not describe it in text or make up results." } }
     return @{ Call = @{ name = $name; args = $a } }
 }
 
@@ -3177,13 +3180,13 @@ function NA-AgentAsk([string]$Text) {
     try {
         $fc = NA-ForcedTool $Text
         if ($fc) {
-            NA-Panel 'DECISION AUTOMATICA' @("accion: $($fc.name)", 'motivo: pregunta sobre el AP conectado con un archivo de referencia cargado') 'Blue'
+            NA-Panel 'AUTOMATIC DECISION' @("action: $($fc.name)", 'reason: question about the connected AP with a reference file loaded') 'Blue'
             [void]$script:NA_History.Add([ordered]@{ role = 'assistant'; content = ''; tool_calls = @([ordered]@{ function = [ordered]@{ name = $fc.name; arguments = $fc.args } }) })
             $fo = NA-Dispatch $fc.name $fc.args
             [void]$script:NA_History.Add([ordered]@{ role = 'tool'; tool_name = $fc.name; content = [string]$fo })
         }
         for ($step = 0; $step -lt [int]$script:NA_State.Config.MaxSteps; $step++) {
-            NA-Info "  ... $model esta pensando (Ctrl+C cancela)"
+            NA-Info "  ... $model is thinking (Ctrl+C cancels)"
             $msgs = @([ordered]@{ role = 'system'; content = ($script:NA_System + (NA-FilesContext)) }) + @($script:NA_History)
             $msg = NA-Chat $msgs $tools
             $calls = @($msg['tool_calls'] | Where-Object { $_ })
@@ -3195,7 +3198,7 @@ function NA-AgentAsk([string]$Text) {
                 if ($rs) {
                     $rescues++
                     if ($rs.Call) {
-                        NA-Info "  (el modelo escribio la accion '$($rs.Call.name)' en vez de llamarla: se ejecuta)" 'DarkGray'
+                        NA-Info "  (the model wrote the action '$($rs.Call.name)' instead of calling it: it is run)" 'DarkGray'
                         $entry['content'] = ''
                         $calls = @([ordered]@{ function = [ordered]@{ name = $rs.Call.name; arguments = $rs.Call.args } })
                         $entry['tool_calls'] = $calls
@@ -3206,12 +3209,12 @@ function NA-AgentAsk([string]$Text) {
                 }
             }
             if ($calls.Count -eq 0) {
-                $c = $entry.content; if (-not $c) { $c = '(sin respuesta)' }
-                NA-Panel "RESPUESTA DE $model" @($c) 'Green'
+                $c = $entry.content; if (-not $c) { $c = '(no answer)' }
+                NA-Panel "ANSWER FROM $model" @($c) 'Green'
                 NA-Info ('  {0} - {1:N1}s - {2} paso(s)' -f $model, $sw.Elapsed.TotalSeconds, ($step + 1))
                 return
             }
-            if ($entry.content) { NA-Panel "COMENTARIO DE $model" @($entry.content) 'DarkCyan' }
+            if ($entry.content) { NA-Panel "COMMENT FROM $model" @($entry.content) 'DarkCyan' }
             foreach ($c in $calls) {
                 $fn = $c['function']
                 $name = [string]$fn['name']; $ar = $fn['arguments']
@@ -3219,12 +3222,12 @@ function NA-AgentAsk([string]$Text) {
                 if (-not $ar) { $ar = [ordered]@{} }
                 $desc = ''; if ($script:NA_Actions.Contains($name)) { $desc = $script:NA_Actions[$name]['description'] }
                 $aj = ConvertTo-Json -InputObject $ar -Compress -Depth 6
-                NA-Panel "DECISION DEL MODELO ($model)" @("accion: $name", "parametros: $aj", $desc) 'Blue'
+                NA-Panel "MODEL DECISION ($model)" @("action: $name", "parameters: $aj", $desc) 'Blue'
                 $out = NA-Dispatch $name $ar
                 [void]$script:NA_History.Add([ordered]@{ role = 'tool'; tool_name = $name; content = [string]$out })
             }
         }
-        NA-Info 'Limite de pasos alcanzado.' 'Yellow'
+        NA-Info 'Step limit reached.' 'Yellow'
     } catch {
         if ($script:NA_History.Count -gt $n) { $script:NA_History.RemoveRange($n, $script:NA_History.Count - $n) }
         throw
@@ -3240,25 +3243,25 @@ function NA-ReplCommand([string]$Line) {
     $na_alias = @{ help = 'ayuda'; actions = 'acciones'; add = 'anadir'; delete = 'borrar'; risk = 'riesgo'; tools = 'herramientas'; install = 'instalar'; file = 'archivo'; files = 'archivos'; use = 'usar'; remove = 'quitar'; models = 'modelos'; interface = 'interfaz'; detail = 'detalle'; new = 'nuevo' }
     if ($na_alias.ContainsKey($cmd)) { $cmd = $na_alias[$cmd] }
     switch ($cmd) {
-        'ayuda' { NA-Panel 'AYUDA' $script:NA_Help 'Cyan' }
+        'ayuda' { NA-Panel 'HELP' $script:NA_Help 'Cyan' }
         { $_ -in 'rapido', 'quick', 'menu' } { NA-QuickMenu }
         'acciones' {
             $rows = @($script:NA_Actions.Values | ForEach-Object { $d = [string]$_['description']; if ($d.Length -gt 80) { $d = $d.Substring(0, 80) }; [ordered]@{ accion = $_['name']; tipo = $_['type']; riesgo = $_['risk']; descripcion = $d } })
-            NA-Panel "$($rows.Count) ACCIONES" (NA-ColTable $rows @()) 'Cyan'
+            NA-Panel "$($rows.Count) ACTIONS" (NA-ColTable $rows @()) 'Cyan'
         }
         { $_ -in 'anadir', ('a' + [char]0xF1 + 'adir') } { $s = NA-Teach ''; if ($s) { [void](NA-Review $s) } }
-        'borrar' { try { NA-RemoveAction $rest; NA-Info "Accion '$rest' eliminada." 'Green' } catch { NA-Info $_.Exception.Message 'Red' } }
+        'borrar' { try { NA-RemoveAction $rest; NA-Info "Action '$rest' deleted." 'Green' } catch { NA-Info $_.Exception.Message 'Red' } }
         'riesgo' {
             $p = $rest -split '\s+'
-            if ($p.Count -ge 2 -and $script:NA_Actions.Contains($p[0]) -and $p[1] -in 'safe', 'confirm') { NA-SetRisk $p[0] $p[1]; NA-Info "'$($p[0])' ahora es '$($p[1])'." 'Green' }
-            else { NA-Info 'Uso: /riesgo <nombre> safe|confirm' 'Red' }
+            if ($p.Count -ge 2 -and $script:NA_Actions.Contains($p[0]) -and $p[1] -in 'safe', 'confirm') { NA-SetRisk $p[0] $p[1]; NA-Info "'$($p[0])' is now '$($p[1])'." 'Green' }
+            else { NA-Info 'Usage: /risk <name> safe|confirm' 'Red' }
         }
         'herramientas' {
-            $rows = @((NA-Catalog).Values | ForEach-Object { $p = NA-FindTool $_; $st = 'no instalada'; if ($p) { $st = "instalada: $p" }; [ordered]@{ id = $_['id']; herramienta = $_['name']; licencia = $_['license']; estado = $st } })
-            NA-Panel 'HERRAMIENTAS EXTERNAS (solo software libre, via winget)' (NA-ColTable $rows @()) 'Cyan'
+            $rows = @((NA-Catalog).Values | ForEach-Object { $p = NA-FindTool $_; $st = 'not installed'; if ($p) { $st = "installed: $p" }; [ordered]@{ id = $_['id']; herramienta = $_['name']; licencia = $_['license']; estado = $st } })
+            NA-Panel 'EXTERNAL TOOLS (free software only, via winget)' (NA-ColTable $rows @()) 'Cyan'
         }
-        'instalar' { if ($rest) { [void](NA-InstallByName $rest) } else { NA-Info 'Uso: /instalar <nombre>' 'Red' } }
-        'archivo' { if ($rest) { try { [void](NA-FileAdd $rest) } catch { NA-Info $_.Exception.Message 'Red' } } else { NA-Info 'Uso: /archivo <ruta>  (txt, csv, tsv, xlsx, docx, json, log...)' 'Red' } }
+        'instalar' { if ($rest) { [void](NA-InstallByName $rest) } else { NA-Info 'Usage: /install <name>' 'Red' } }
+        'archivo' { if ($rest) { try { [void](NA-FileAdd $rest) } catch { NA-Info $_.Exception.Message 'Red' } } else { NA-Info 'Usage: /file <path>  (txt, csv, tsv, xlsx, docx, json, log...)' 'Red' } }
         'archivos' { NA-FilesShow }
         'api' { try {
             if ($rest -match '^\d+$') { NA-ApiRun ([int]$rest) }
@@ -3267,7 +3270,7 @@ function NA-ReplCommand([string]$Line) {
             else { NA-ApiShow } } catch { NA-Info $_.Exception.Message 'Red' } }
         'meraki' { try { NA-MerakiSetKey $rest } catch { NA-Info $_.Exception.Message 'Red' } }
         'usar' { try { NA-FileUse $rest } catch { NA-Info $_.Exception.Message 'Red' } }
-        'quitar' { if ($rest) { try { NA-FileRemove $rest } catch { NA-Info $_.Exception.Message 'Red' } } else { NA-Info 'Uso: /quitar <n|nombre>  (ver /archivos)' 'Red' } }
+        'quitar' { if ($rest) { try { NA-FileRemove $rest } catch { NA-Info $_.Exception.Message 'Red' } } else { NA-Info 'Usage: /remove <n|name>  (see /files)' 'Red' } }
         'modelos' { [void](NA-ListModels) }
         'interfaz' { if ($rest) { [void](NA-SelectIface $rest) } else { NA-IfaceMenu } }
         'interfaces' { NA-IfaceMenu $true }
@@ -3276,12 +3279,12 @@ function NA-ReplCommand([string]$Line) {
         'detalle' {
             if ($rest) { $script:NA_State.Config.Detail = ($rest.ToLower() -in 'on', 'si', 's', '1', 'true') } else { $script:NA_State.Config.Detail = -not $script:NA_State.Config.Detail }
             NA-SaveState
-            NA-Info "Detalle $(if ($script:NA_State.Config.Detail) { 'activado' } else { 'desactivado' })." 'Green'
+            NA-Info "Detail $(if ($script:NA_State.Config.Detail) { 'on' } else { 'off' })." 'Green'
         }
         'config' { Write-Host (ConvertTo-Json -InputObject $script:NA_State.Config -Depth 4) }
-        'nuevo' { $script:NA_History.Clear(); NA-Info 'Conversacion reiniciada.' 'Green' }
+        'nuevo' { $script:NA_History.Clear(); NA-Info 'Conversation reset.' 'Green' }
         'selftest' { [void](NA-SelfTest) }
-        default { NA-Info 'Comando desconocido. /ayuda' 'Red' }
+        default { NA-Info 'Unknown command. /help' 'Red' }
     }
 }
 
@@ -3289,7 +3292,7 @@ function NA-Banner {
     $adm = 'no'; if (NA-IsAdmin) { $adm = 'si' }
     $nm = 'no'; if (NA-FindNmap) { $nm = 'si' }
     $ifs = $script:NA_State.Config.Iface; if (-not $ifs) { $ifs = 'todas' }
-    NA-Panel "NETAGENT $($script:NA_Version)" @("Modelo : $($script:NA_State.Config.Model)", "Ollama : $(NA-OllamaUrl)", "Interfaz: $ifs   Acciones: $($script:NA_Actions.Count)   Admin: $adm   nmap: $nm", '/ayuda comandos | /salir cierra todo | Ctrl+C cancela la accion en curso') 'Cyan'
+    NA-Panel "NETAGENT $($script:NA_Version)" @("Model : $($script:NA_State.Config.Model)", "Ollama : $(NA-OllamaUrl)", "Interface: $ifs   Actions: $($script:NA_Actions.Count)   Admin: $adm   nmap: $nm", '/help commands | /exit closes everything | Ctrl+C cancels the running action') 'Cyan'
 }
 
 # ============================================================================
@@ -3299,16 +3302,16 @@ function NA-SelfTest {
     $script:NA_TestFail = 0
     function T([string]$n, $cond) {
         $ok = $false; try { $ok = [bool]$cond } catch {}
-        if ($ok) { Write-Host "  [OK]   $n" -ForegroundColor Green } else { Write-Host "  [FALLO] $n" -ForegroundColor Red; $script:NA_TestFail++ }
+        if ($ok) { Write-Host "  [OK]   $n" -ForegroundColor Green } else { Write-Host "  [FAIL] $n" -ForegroundColor Red; $script:NA_TestFail++ }
     }
-    Write-Host 'NetAgent autotest' -ForegroundColor Cyan
+    Write-Host 'NetAgent self-test' -ForegroundColor Cyan
     $c = NA-ParseCidr '192.168.1.0/24'
     T 'ParseCidr /24' ($c.Size -eq 256)
     T 'IsPrivateIp 10.1.2.3' (NA-IsPrivateIp (NA-IpToUInt '10.1.2.3'))
     T 'IsPrivateIp 8.8.8.8 = false' (-not (NA-IsPrivateIp (NA-IpToUInt '8.8.8.8')))
     T 'UIntToIp roundtrip' ((NA-UIntToIp (NA-IpToUInt '172.16.5.9')) -eq '172.16.5.9')
-    T 'Freq canal 36 = 5180' ((NA-Freq 36 '5 GHz') -eq 5180)
-    T 'Freq canal 6 = 2437' ((NA-Freq 6 '2.4 GHz') -eq 2437)
+    T 'Freq channel 36 = 5180' ((NA-Freq 36 '5 GHz') -eq 5180)
+    T 'Freq channel 6 = 2437' ((NA-Freq 6 '2.4 GHz') -eq 2437)
     $es = "Nombre : Wi-Fi`nDescripci$([char]0xF3)n : Intel AX200`nDirecci$([char]0xF3)n f$([char]0xED)sica : aa-bb-cc-dd-ee-ff`nEstado : conectado`nSSID : Casa`nBSSID : 12:34:56:78:9a:bc`nTipo de radio : 802.11ax`nBanda : 5 GHz`nCanal : 36`nSe$([char]0xF1)al : 90%`n"
     $i = @(NA-ParseIfaces $es)
     T 'ParseIfaces ES' ($i.Count -eq 1 -and $i[0]['ssid'] -eq 'Casa' -and $i[0]['bssid'] -eq '12:34:56:78:9a:bc' -and $i[0]['channel'] -eq '36')
@@ -3318,28 +3321,28 @@ function NA-SelfTest {
     $ap = @(NA-ParseIfaces "Name : Wi-Fi`nGUID : 11111111-2222-3333-4444-555555555555`nState : connected`nSSID : Casa`nAP BSSID : 12:34:56:78:9a:bc`n")
     T 'ParseIfaces AP BSSID + GUID' ($ap.Count -eq 1 -and $ap[0]['bssid'] -eq '12:34:56:78:9a:bc' -and $ap[0]['guid'] -eq '11111111-2222-3333-4444-555555555555')
     $e = NA-WifiEnrich $n[0] '12:34:56:78:9a:bc'
-    T 'WifiEnrich conectado/dBm' ($e['conectado'] -eq '*' -and $e['senal_dbm_aprox'] -eq -60 -and $e['frecuencia_mhz'] -eq 5180)
+    T 'WifiEnrich connected/dBm' ($e['conectado'] -eq '*' -and $e['senal_dbm_aprox'] -eq -60 -and $e['frecuencia_mhz'] -eq 5180)
     $t = [ordered]@{ name = 'prueba_x'; description = 'x'; type = 'command'; shell = 'cmd'; command = 'ping {host}'; parameters = (NA-Schema ([ordered]@{ host = (NA-Prop 'string' 'h') }) @('host')) }
     $t = NA-ValidateAction $t
     T 'RenderCommand' ((NA-RenderCommand $t ([ordered]@{ host = '10.0.0.1' })) -eq 'ping 10.0.0.1')
     $bad = $false; try { [void](NA-RenderCommand $t ([ordered]@{ host = '1.1.1.1; calc' })) } catch { $bad = $true }
     T 'Anti-inyeccion' $bad
-    T 'Faltan parametros' ((@(try { NA-CleanArgs $t ([ordered]@{}) } catch { 'err' }) -join '') -eq 'err')
-    T 'Acciones por defecto validas' ((@(NA-DefaultActions | ForEach-Object { NA-ValidateAction (NA-ClonePlain $_) }).Count) -eq @(NA-DefaultActions).Count)
-    T 'Catalogo nmap' ((NA-ResolveTool 'nmap')['winget'] -eq 'Insecure.Nmap')
+    T 'Missing parameters' ((@(try { NA-CleanArgs $t ([ordered]@{}) } catch { 'err' }) -join '') -eq 'err')
+    T 'Valid default actions' ((@(NA-DefaultActions | ForEach-Object { NA-ValidateAction (NA-ClonePlain $_) }).Count) -eq @(NA-DefaultActions).Count)
+    T 'nmap catalog' ((NA-ResolveTool 'nmap')['winget'] -eq 'Insecure.Nmap')
     T 'InferRequires' ((NA-InferRequires ([ordered]@{ command = 'nmap -sn {r}' }))['requires'] -contains 'nmap')
     T 'ToHash JSON' ((NA-ToHash ('{"a":{"b":[1,2]}}' | ConvertFrom-Json))['a']['b'].Count -eq 2)
     T 'Render dict' ((NA-Render ([ordered]@{ a = 1; rows = @([ordered]@{ x = 1 }) })).Count -gt 1)
-    T 'Fuzzy modelo' ((NA-FuzzyModel @('qwen2.5:7b', 'llama3.1:8b') 'qwen').One -eq 'qwen2.5:7b')
-    T 'Regex interfaz' (('usa la interfaz wifi' -match $script:NA_ReIface) -and $Matches[1] -eq 'wifi')
-    T 'Regex todas interfaces' ('usa todas las interfaces' -match $script:NA_ReIfaceAll)
-    T 'Regex salir' ('cierra el programa' -match $script:NA_ReExit)
-    T 'Regex cambio modelo' (('cambia de modelo a qwen' -match $script:NA_ReSwitch) -and $Matches[1] -eq 'qwen')
+    T 'Fuzzy model' ((NA-FuzzyModel @('qwen2.5:7b', 'llama3.1:8b') 'qwen').One -eq 'qwen2.5:7b')
+    T 'Interface regex' (('usa la interfaz wifi' -match $script:NA_ReIface) -and $Matches[1] -eq 'wifi')
+    T 'All-interfaces regex' ('usa todas las interfaces' -match $script:NA_ReIfaceAll)
+    T 'Exit regex' ('cierra el programa' -match $script:NA_ReExit)
+    T 'Model switch regex' (('cambia de modelo a qwen' -match $script:NA_ReSwitch) -and $Matches[1] -eq 'qwen')
     $csv = "Nombre;Ubicacion;MAC;IP`n""AP, Sala 1"";Planta 1;90-B8-32-27-0E-58;10.0.0.5`nAP-Taller;Nave;e0cb.bc22.0c60;10.0.0.6`n"
     $sh = NA-TextSheet $csv 'csv'
-    T 'CSV ; con comillas' ($sh.headers.Count -eq 4 -and $sh.rows.Count -eq 2 -and $sh.rows[0][0] -eq 'AP, Sala 1')
-    T 'MACs en texto' ((NA-MacsIn 'x 90-B8-32-27-0E-58 y e0cb.bc22.0c60 z').Count -eq 2)
-    T 'MacRel exacta/bloque/parcial' ((NA-MacRel '90b832270e58' '90b832270e58').level -eq 3 -and (NA-MacRel '90b832270e58' '90b832270e5a').level -eq 2 -and (NA-MacRel 'e0cbbc220c60' 'e253ad220c66').level -eq 1 -and (NA-MacRel 'e0cbbc220c60' '112233445566').level -eq 0)
+    T 'CSV ; with quotes' ($sh.headers.Count -eq 4 -and $sh.rows.Count -eq 2 -and $sh.rows[0][0] -eq 'AP, Sala 1')
+    T 'MACs in text' ((NA-MacsIn 'x 90-B8-32-27-0E-58 y e0cb.bc22.0c60 z').Count -eq 2)
+    T 'MacRel exact/block/partial' ((NA-MacRel '90b832270e58' '90b832270e58').level -eq 3 -and (NA-MacRel '90b832270e58' '90b832270e5a').level -eq 2 -and (NA-MacRel 'e0cbbc220c60' 'e253ad220c66').level -eq 1 -and (NA-MacRel 'e0cbbc220c60' '112233445566').level -eq 0)
     try {
         Add-Type -AssemblyName System.IO.Compression
         $tx = Join-Path ([IO.Path]::GetTempPath()) ('na_t_' + [guid]::NewGuid().ToString('N') + '.xlsx')
@@ -3353,15 +3356,15 @@ function NA-SelfTest {
         $za.Dispose(); $zf.Dispose()
         $xs = @(NA-ReadXlsx $tx)
         Remove-Item -LiteralPath $tx -Force -ErrorAction SilentlyContinue
-        T 'Lector xlsx (hojas, compartidas, columnas vacias)' ($xs.Count -eq 1 -and $xs[0].name -eq 'APs' -and $xs[0].rows.Count -eq 1 -and $xs[0].rows[0][0] -eq 'Sala & Co' -and $xs[0].rows[0][1] -eq '42' -and $xs[0].rows[0][2] -eq 'E2:53:AD:22:0C:60' -and $xs[0].headers[2] -eq 'MAC')
-    } catch { T "Lector xlsx: $($_.Exception.Message)" $false }
+        T 'xlsx reader (sheets, shared strings, empty columns)' ($xs.Count -eq 1 -and $xs[0].name -eq 'APs' -and $xs[0].rows.Count -eq 1 -and $xs[0].rows[0][0] -eq 'Sala & Co' -and $xs[0].rows[0][1] -eq '42' -and $xs[0].rows[0][2] -eq 'E2:53:AD:22:0C:60' -and $xs[0].headers[2] -eq 'MAC')
+    } catch { T "xlsx reader: $($_.Exception.Message)" $false }
     $ck = NA-ColKinds (NA-TextSheet "name;serial_number;tags;notes;status`nAP-1;Q2AB-1;a;b;online`nAP-2;Q2AB-2;;;offline`n" 'x')
-    T 'Tipos de columna (sin MAC/IP)' ((@($ck | Where-Object { $_.kind -in 'MAC', 'IP' })).Count -eq 0 -and ($ck | Where-Object { $_.name -eq 'serial_number' }).kind -eq 'serie' -and ($ck | Where-Object { $_.name -eq 'name' }).kind -eq 'nombre')
+    T 'Column types (no MAC/IP)' ((@($ck | Where-Object { $_.kind -in 'MAC', 'IP' })).Count -eq 0 -and ($ck | Where-Object { $_.name -eq 'serial_number' }).kind -eq 'serie' -and ($ck | Where-Object { $_.name -eq 'name' }).kind -eq 'nombre')
     $ck2 = NA-ColKinds (NA-TextSheet "name;mac;lan_ip`nAP-1;e0:cb:bc:22:0c:60;10.0.0.5`nAP-2;aa:bb:cc:dd:ee:01;10.0.0.6`n" 'x')
-    T 'Tipos de columna (MAC/IP)' (($ck2 | Where-Object { $_.name -eq 'mac' }).kind -eq 'MAC' -and ($ck2 | Where-Object { $_.name -eq 'lan_ip' }).kind -eq 'IP')
+    T 'Column types (MAC/IP)' (($ck2 | Where-Object { $_.name -eq 'mac' }).kind -eq 'MAC' -and ($ck2 | Where-Object { $_.name -eq 'lan_ip' }).kind -eq 'IP')
     $r = NA-RunShell 'Write-Output hola' 'powershell' 30
     T 'RunShell powershell' ($r.stdout -eq 'hola')
-    if ($script:NA_TestFail -eq 0) { Write-Host 'Autotest: TODO OK' -ForegroundColor Green } else { Write-Host "Autotest: $($script:NA_TestFail) fallo(s)" -ForegroundColor Red }
+    if ($script:NA_TestFail -eq 0) { Write-Host 'Self-test: ALL OK' -ForegroundColor Green } else { Write-Host "Self-test: $($script:NA_TestFail) failure(s)" -ForegroundColor Red }
     return ($script:NA_TestFail -eq 0)
 }
 
@@ -3390,12 +3393,12 @@ function NA-GroupOf([string]$Name) {
 
 function NA-BuiltinPresets {
     return @(
-        [ordered]@{ name = 'Mi Wi-Fi: AP, BSSID y senal'; action = 'wifi_info'; args = [ordered]@{}; builtin = $true },
-        [ordered]@{ name = 'Hay internet?'; action = 'internet_check'; args = [ordered]@{}; builtin = $true },
-        [ordered]@{ name = 'Mis IPs publicas'; action = 'public_ip'; args = [ordered]@{}; builtin = $true },
-        [ordered]@{ name = 'Equipos vivos de mi red'; action = 'ping_sweep'; args = [ordered]@{}; builtin = $true },
-        [ordered]@{ name = 'Ping a 8.8.8.8'; action = 'ping_host'; args = [ordered]@{ host = '8.8.8.8' }; builtin = $true },
-        [ordered]@{ name = 'Resolver google.com'; action = 'dns_lookup'; args = [ordered]@{ name = 'google.com' }; builtin = $true }
+        [ordered]@{ name = 'My Wi-Fi: AP, BSSID and signal'; action = 'wifi_info'; args = [ordered]@{}; builtin = $true },
+        [ordered]@{ name = 'Is there Internet?'; action = 'internet_check'; args = [ordered]@{}; builtin = $true },
+        [ordered]@{ name = 'My public IPs'; action = 'public_ip'; args = [ordered]@{}; builtin = $true },
+        [ordered]@{ name = 'Live devices on my network'; action = 'ping_sweep'; args = [ordered]@{}; builtin = $true },
+        [ordered]@{ name = 'Ping 8.8.8.8'; action = 'ping_host'; args = [ordered]@{ host = '8.8.8.8' }; builtin = $true },
+        [ordered]@{ name = 'Resolve google.com'; action = 'dns_lookup'; args = [ordered]@{ name = 'google.com' }; builtin = $true }
     )
 }
 
@@ -3409,8 +3412,8 @@ function NA-AllPresets {
 
 function NA-PresetSave([string]$Name, [string]$Action, $ArgsIn) {
     $n = ConvertTo-SafeText $Name 40
-    if (-not $n) { throw 'El preset necesita un nombre.' }
-    if (-not $script:NA_Actions.Contains($Action)) { throw "La accion '$Action' no existe." }
+    if (-not $n) { throw 'The preset needs a name.' }
+    if (-not $script:NA_Actions.Contains($Action)) { throw "The action '$Action' does not exist." }
     $h = [ordered]@{}
     if ($ArgsIn) { foreach ($k in @($ArgsIn.Keys)) { if ($null -ne $ArgsIn[$k] -and "$($ArgsIn[$k])" -ne '') { $h[[string]$k] = [string]$ArgsIn[$k] } } }
     $script:NA_State.Presets = @(@($script:NA_State.Presets) | Where-Object { $_ -and $_['name'] -ne $n }) + @([ordered]@{ name = $n; action = $Action; args = $h })
@@ -3421,7 +3424,7 @@ function NA-PresetSave([string]$Name, [string]$Action, $ArgsIn) {
 function NA-PresetDelete([string]$Name) {
     $before = @($script:NA_State.Presets).Count
     $script:NA_State.Presets = @(@($script:NA_State.Presets) | Where-Object { $_ -and $_['name'] -ne $Name })
-    if (@($script:NA_State.Presets).Count -eq $before) { throw "No hay un preset propio llamado '$Name'." }
+    if (@($script:NA_State.Presets).Count -eq $before) { throw "There is no preset of yours called '$Name'." }
     NA-SaveState
 }
 
@@ -3431,7 +3434,7 @@ function NA-QuickArgs($a, $Defaults = $null) {
     $req = @($a['parameters']['required'])
     $o = [ordered]@{}
     if ($null -eq $props -or $props.Count -eq 0) { return $o }
-    Write-Host '  (ENTER = valor por defecto / omitir,  ! = cancelar)' -ForegroundColor DarkGray
+    Write-Host '  (ENTER = default value / skip,  ! = cancel)' -ForegroundColor DarkGray
     foreach ($k in $props.Keys) {
         $p = $props[$k]
         $d = ''
@@ -3439,13 +3442,13 @@ function NA-QuickArgs($a, $Defaults = $null) {
         $isReq = $req -contains $k
         $en = ''; if ($p['enum']) { $en = ' (' + (@($p['enum']) -join '|') + ')' }
         while ($true) {
-            $suf = ''; if ($d) { $suf = " [$d]" } elseif (-not $isReq) { $suf = ' [opcional]' }
+            $suf = ''; if ($d) { $suf = " [$d]" } elseif (-not $isReq) { $suf = ' [optional]' }
             Write-Host ("  {0}{1}{2}" -f $k, $en, $suf) -ForegroundColor Yellow
             if ($p['description']) { Write-Host ("    " + [string]$p['description']) -ForegroundColor DarkGray }
             $v = ([string](Read-Host '  >')).Trim()
             if ($v -eq '!') { return $null }
             if ($v -eq '') { $v = $d }
-            if ($v -eq '' -and $isReq) { Write-Host '    Obligatorio.' -ForegroundColor Red; continue }
+            if ($v -eq '' -and $isReq) { Write-Host '    Required.' -ForegroundColor Red; continue }
             break
         }
         if ($v -ne '') { $o[$k] = $v }
@@ -3457,8 +3460,8 @@ function NA-QuickRun([string]$Name, $ArgsIn) {
     NA-CtrlC $true
     try { [void](NA-Dispatch $Name $ArgsIn) }
     catch {
-        if ($_.Exception.Message -like 'Cancelado*') { NA-KillAll; $script:NA_Abort = $false; NA-Info 'Interrumpido.' 'Yellow' }
-        else { NA-Info "Error: $($_.Exception.Message)" 'Red' }
+        if ($_.Exception.Message -like 'Cancel*') { NA-KillAll; $script:NA_Abort = $false; NA-Info 'Interrupted.' 'Yellow' }
+        else { NA-Info "Error: $(NA-Tx $_.Exception.Message)" 'Red' }
     }
     finally { NA-CtrlC $false; $script:NA_Abort = $false }
 }
@@ -3467,12 +3470,12 @@ function NA-QuickMenu {
     $filter = ''
     while ($true) {
         Show-Header
-        Show-PageTitle 'NETAGENT - ACCIONES RAPIDAS (sin IA)'
+        Show-PageTitle 'NETAGENT - QUICK ACTIONS (no AI)'
         $pre = @(NA-AllPresets)
         $all = @(NA-SortedActions)
         if ($filter) { $f = $filter.ToLower(); $all = @($all | Where-Object { ((NA-TitleOf $_) + ' ' + [string]$_['name'] + ' ' + (NA-DescOf $_)).ToLower().Contains($f) }) }
         if ($pre.Count -gt 0 -and -not $filter) {
-            Write-Host '  PRESETS  (P1, P2... para ejecutar)' -ForegroundColor Cyan
+            Write-Host '  PRESETS  (P1, P2... to run)' -ForegroundColor Cyan
             for ($i = 0; $i -lt $pre.Count; $i++) {
                 $p = $pre[$i]; $ar = ''
                 if ($p['args'] -and $p['args'].Count) { $ar = '  ' + ((@($p['args'].Keys) | ForEach-Object { "$_=$($p['args'][$_])" }) -join ' ') }
@@ -3497,9 +3500,9 @@ function NA-QuickMenu {
                 Write-Host ("{0}{1}" -f $kd, $rk) -ForegroundColor DarkGray
             }
         }
-        if ($list.Count -eq 0) { Write-Host '  Nada coincide con el filtro.' -ForegroundColor Yellow }
+        if ($list.Count -eq 0) { Write-Host '  Nothing matches the filter.' -ForegroundColor Yellow }
         Write-Host ''
-        Write-Host '  [n] ejecutar accion  [Pn] preset  [Dn] borrar preset  [texto] filtrar  [L] quitar filtro  [A] opciones avanzadas  [V] volver   ([!] = pide confirmacion)' -ForegroundColor DarkGray
+        Write-Host '  [n] run action  [Pn] preset  [Dn] delete preset  [text] filter  [L] clear filter  [A] advanced options  [V] back   ([!] = asks for confirmation)' -ForegroundColor DarkGray
         $in = ([string](Read-Host '  >')).Trim()
         if ($in -eq '') { continue }
         if ($in -match '^(?i:v|0|salir|exit)$') { return }
@@ -3512,34 +3515,34 @@ function NA-QuickMenu {
         } elseif ($in -match '^(?i:d)(\d+)$') {
             $ix = [int]$Matches[1] - 1
             if ($ix -ge 0 -and $ix -lt $pre.Count -and -not $pre[$ix]['builtin']) {
-                if (NA-Confirm "Borrar el preset '$($pre[$ix]['name'])'?") { try { NA-PresetDelete ([string]$pre[$ix]['name']) } catch { NA-Info $_.Exception.Message 'Red'; Start-Sleep -Seconds 1 } }
-            } else { NA-Info 'Solo se pueden borrar tus presets (marcados con *).' 'Yellow'; Start-Sleep -Seconds 1 }
+                if (NA-Confirm "Delete the preset '$($pre[$ix]['name'])'?") { try { NA-PresetDelete ([string]$pre[$ix]['name']) } catch { NA-Info $_.Exception.Message 'Red'; Start-Sleep -Seconds 1 } }
+            } else { NA-Info 'Only your presets (marked with *) can be deleted.' 'Yellow'; Start-Sleep -Seconds 1 }
             continue
         } elseif ($in -match '^\d+$') {
             $ix = [int]$in - 1
             if ($ix -ge 0 -and $ix -lt $list.Count) { $a = $list[$ix] }
         } else { $filter = $in; continue }
-        if (-not $a) { NA-Info 'Opcion no valida.' 'Yellow'; Start-Sleep -Seconds 1; continue }
+        if (-not $a) { NA-Info 'Invalid option.' 'Yellow'; Start-Sleep -Seconds 1; continue }
         Write-Host ''
         Write-Host ("  {0}" -f (NA-TitleOf $a)) -ForegroundColor Cyan
         Write-Host ("  {0}" -f (NA-DescOf $a)) -ForegroundColor DarkGray
         $ask = $true
         if ($fromPreset) {
-            if ($pv -and $pv.Count) { Write-Host ('  Valores del preset: ' + ((@($pv.Keys) | ForEach-Object { "$_=$($pv[$_])" }) -join '  ')) -ForegroundColor Gray }
-            $r = ([string](Read-Host '  ENTER = ejecutar, E = cambiar valores, ! = cancelar')).Trim()
+            if ($pv -and $pv.Count) { Write-Host ('  Preset values: ' + ((@($pv.Keys) | ForEach-Object { "$_=$($pv[$_])" }) -join '  ')) -ForegroundColor Gray }
+            $r = ([string](Read-Host '  ENTER = run, E = change values, ! = cancel')).Trim()
             if ($r -eq '!') { continue }
             $ask = ($r -match '^(?i:e)$')
         }
         if ($ask) { $av = NA-QuickArgs $a $pv; if ($null -eq $av) { continue } } else { $av = $pv }
         NA-QuickRun $a['name'] $av
         if ($ask -and $av -and $av.Count -gt 0) {
-            if (NA-Confirm 'Guardar estos valores como preset?') {
-                $dn = ([string](Read-Host ("  Nombre del preset [" + $(if ($fromPreset) { $fromPreset['name'] } else { $a['name'] }) + ']'))).Trim()
+            if (NA-Confirm 'Save these values as a preset?') {
+                $dn = ([string](Read-Host ("  Preset name [" + $(if ($fromPreset) { $fromPreset['name'] } else { $a['name'] }) + ']'))).Trim()
                 if (-not $dn) { $dn = $(if ($fromPreset) { [string]$fromPreset['name'] } else { [string]$a['name'] }) }
-                try { [void](NA-PresetSave $dn $a['name'] $av); NA-Info "Preset '$dn' guardado." 'Green' } catch { NA-Info $_.Exception.Message 'Red' }
+                try { [void](NA-PresetSave $dn $a['name'] $av); NA-Info "Preset '$dn' saved." 'Green' } catch { NA-Info $_.Exception.Message 'Red' }
             }
         }
-        [void](Read-Host '  ENTER para continuar')
+        [void](Read-Host '  ENTER to continue')
     }
 }
 
@@ -3669,7 +3672,7 @@ function Invoke-NetAgent {
         NA-Banner
         if (-not $script:NA_State.Config.NmapAsked -and -not (NA-FindNmap)) {
             $script:NA_State.Config.NmapAsked = $true; NA-SaveState
-            [void](NA-OfferInstall (NA-ResolveTool 'nmap') 'descubrimiento y escaneos detallados' $false)
+            [void](NA-OfferInstall (NA-ResolveTool 'nmap') 'discovery and detailed scans' $false)
         }
         while ($true) {
             NA-CtrlC $false
@@ -3687,8 +3690,8 @@ function Invoke-NetAgent {
                 if ($line.StartsWith('/')) { NA-ReplCommand $line }
                 elseif (-not (NA-Shortcut $line)) { NA-AgentAsk $line }
             } catch {
-                if ($_.Exception.Message -like 'Cancelado*') { NA-KillAll; $script:NA_Abort = $false; NA-Info 'Interrumpido.' 'Yellow' }
-                else { NA-Info "Error: $($_.Exception.Message)" 'Red' }
+                if ($_.Exception.Message -like 'Cancel*') { NA-KillAll; $script:NA_Abort = $false; NA-Info 'Interrupted.' 'Yellow' }
+                else { NA-Info "Error: $(NA-Tx $_.Exception.Message)" 'Red' }
             }
             $script:NA_Abort = $false
         }
@@ -3696,6 +3699,6 @@ function Invoke-NetAgent {
         NA-CtrlC $false
         NA-KillAll
         $script:NA_Abort = $false
-        NA-Info 'NetAgent cerrado (procesos hijos terminados).'
+        NA-Info 'NetAgent closed (child processes terminated).'
     }
 }

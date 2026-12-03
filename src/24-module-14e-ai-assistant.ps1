@@ -2426,6 +2426,562 @@ Also a 'winget export -o file.json' of another PC: its apps go to the catalog an
 HTTPS certificate for the LAN ||| Certificado HTTPS para la LAN
 LAN over HTTPS (self-signed certificate). When the browser warns, check this SHA-256: ||| LAN por HTTPS (certificado autofirmado). Cuando el navegador avise, comprueba este SHA-256:
 [!] LAN over plain HTTP: the access key travels unencrypted. Use it only on trusted networks. ||| [!] LAN por HTTP sin cifrar: la clave de acceso viaja en claro. Usalo solo en redes de confianza.
+... ({0} more lines) ||| ... ({0} lineas mas)
+Devices ({0}) ||| Dispositivos ({0})
+Open ports ({0}) ||| Puertos abiertos ({0})
+RESULT of {0} ||| RESULTADO de {0}
+Timed out ({0} s) ||| Tiempo agotado ({0} s)
+'{0}' is not a valid IP/CIDR (e.g. 192.168.1.0/24) ||| '{0}' no es una IP/CIDR valida (ej. 192.168.1.0/24)
+Invalid prefix in '{0}' ||| Prefijo invalido en '{0}'
+'{0}' is not a valid IP ||| '{0}' no es una IP valida
+(all) ||| (todas)
+'{0}' is ambiguous: ||| '{0}' es ambiguo:
+No interface '{0}'. Active: ||| No existe la interfaz '{0}'. Activas:
+Interface: {0} ({1}) ||| Interfaz: {0} ({1})
+Selected interface: {0} ({1}). Network actions will use only this interface. ||| Interfaz seleccionada: {0} ({1}). Las acciones de red usaran solo esta interfaz.
+on interface '{0}' (use /interface to change it) ||| en la interfaz '{0}' (usa /interfaz para cambiarla)
+Network {0} with {1} addresses: may take ~{2} or more. Ctrl+C cancels. ||| Red {0} con {1} direcciones: puede tardar ~{2} o mas. Ctrl+C cancela.
+Very good (WPA3) ||| Muy buena (WPA3)
+Could be better (WPA2 with TKIP) ||| Mejorable (WPA2 con TKIP)
+Good (WPA2-Personal / AES) ||| Buena (WPA2-Personal / AES)
+Good (WPA2-Enterprise) ||| Buena (WPA2-Enterprise)
+Old (WPA): avoid ||| Antigua (WPA): evitar
+INSECURE (WEP) ||| INSEGURA (WEP)
+NO ENCRYPTION (open network) ||| SIN CIFRADO (red abierta)
+CONNECTED NOW ||| CONECTADO AHORA
+Network (SSID) ||| Red (SSID)
+<- BSSID: the exact MAC that broadcasts ||| <- BSSID: la MAC concreta que emite
+AP radio MAC ||| MAC emision AP
+AP vendor ||| Fabricante AP
+(virtual MAC / multi-SSID: cannot be inferred) ||| (MAC virtual / multi-SSID: no se puede deducir)
+channel {0} ||| canal {0}
+Band / channel ||| Banda / canal
+Standard ||| Estandar
+Signal ||| Senal
+Speed ||| Velocidad
+down {0} Mbps  /  up {1} Mbps ||| bajada {0} Mbps  /  subida {1} Mbps
+Security ||| Seguridad
+Adapter ||| Adaptador
+Profile ||| Perfil
+This SSID broadcasts on {0} BSSID (~{1} physical AP(s)): the list below marks yours. ||| Este SSID emite en {0} BSSID (~{1} AP fisico(s)): la lista de abajo marca cual es el tuyo.
+This SSID is seen on only 1 BSSID. ||| Este SSID solo se ve en 1 BSSID.
+Warning: {0} AP(s) of other networks share your band and channel (possible co-channel interference). ||| Atencion: {0} AP(s) de otras redes comparten tu banda y canal (posible interferencia co-canal).
+SAME SSID '{0}': all visible BSSIDs ({1}) ||| MISMO SSID '{0}': todos los BSSID visibles ({1})
+BSSID (radio MAC)   AP   Band    Ch  Signal                 Std.   vs your AP ||| BSSID (MAC emision) AP   Banda   Can Senal                  Est.   vs tu AP
+There is a BSSID of your same SSID and band with much more signal: {0} ({1}, channel {2}). Possible client stuck to a distant AP. ||| Hay un BSSID de tu mismo SSID y banda con bastante mas senal: {0} ({1}, canal {2}). Posible cliente pegado a un AP lejano.
+OTHER VISIBLE NETWORKS ({0} BSSID) ||| OTRAS REDES VISIBLES ({0} BSSID)
+SSID                 BSSID (radio MAC)   Band    Ch  Signal ||| SSID                 BSSID (MAC emision) Banda   Can Senal
+... ({0} more) ||| ... ({0} mas)
+VISIBLE NETWORKS ({0} BSSID) ||| REDES VISIBLES ({0} BSSID)
+No active Wi-Fi adapter: ||| No hay adaptador Wi-Fi activo:
+The selected interface ({0}) is not Wi-Fi: the Wi-Fi adapters are shown. ||| La interfaz seleccionada ({0}) no es Wi-Fi: se muestran los adaptadores Wi-Fi.
+Diagnostics: interface '{0}' state='{1}' ssid='{2}' bssid='{3}' ||| Diagnostico: interfaz '{0}' estado='{1}' ssid='{2}' bssid='{3}'
+{0} visible BSSIDs of {1} SSID; ~{2} likely physical APs. AP1 = the strongest; BSSIDs grouped by base MAC (virtual MAC: octets 4-5 + first digit of the 6th; others: first 5 octets). It is a heuristic. ||| {0} BSSID visibles de {1} SSID; ~{2} APs fisicos probables. AP1 = el de mayor senal; agrupo BSSID por MAC base (MAC virtual: octetos 4-5 + primer digito del 6; resto: 5 primeros octetos). Es una heuristica.
+Nmap Public Source License (free, open source) ||| Nmap Public Source License (libre y gratuita, codigo abierto)
+GPL-2.0 (free software) ||| GPL-2.0 (software libre)
+Bandwidth measurement between two computers. ||| Medicion de ancho de banda entre dos equipos.
+BSD-3-Clause (free software) ||| BSD-3-Clause (software libre)
+winget package ||| Paquete de winget
+could not query ({0}) ||| no se pudo consultar ({0})
+winget code {0}: {1} ||| winget codigo {0}: {1}
+optional ||| opcional
+Needed by: {0} ({1}) ||| La necesita: {0} ({1})
+License: {0} ||| Licencia: {0}
+Command: winget ||| Comando: winget
+Installing {0}... ||| Instalando {0}...
+{0} is already installed. ||| {0} ya esta instalado.
+{0} was NOT installed. ||| {0} NO se instalo.
+Network in CIDR, e.g. 192.168.1.0/24. Omit it for the detected local network. ||| Red en CIDR, p.ej. 192.168.1.0/24. Omitir para la red local detectada.
+Shows this PC's active network interfaces with their IP, mask and CIDR network (local network). ||| Muestra las interfaces de red activas del equipo con su IP, mascara y red CIDR (red local).
+Gets the public IP or IPs (IPv4 and IPv6) you use to reach the Internet. ||| Obtiene la IP o IPs publicas (IPv4 e IPv6) con las que sales a Internet.
+Timeout per host in ms (default 800) ||| Timeout por host en ms (defecto 800)
+Pings every host of a network or CIDR range (by default the whole local network) and lists the ones that answer, with latency, MAC and name. ||| Hace ping a todos los hosts de una red o rango CIDR (por defecto toda la red local) y lista los que responden con latencia, MAC y nombre.
+Discovers the active devices on the network (IP, MAC, vendor, host name) using nmap -sn, or ping+ARP without nmap. ||| Descubre los dispositivos activos de la red (IP, MAC, fabricante, nombre de host) usando nmap -sn, o ping+ARP si no hay nmap.
+Number of most common ports to scan (default 100) ||| Numero de puertos mas comunes a escanear (defecto 100)
+Detect the operating system (needs administrator). Default true. ||| Detectar sistema operativo (requiere administrador). Defecto true.
+Full nmap scan of every device on the network: open ports, services and versions, operating system, MAC and vendor. Takes several minutes. ||| Escaneo completo con nmap de todos los dispositivos de la red: puertos abiertos, servicios y versiones, sistema operativo, MAC y fabricante. Tarda varios minutos.
+IP or name of the host to scan ||| IP o nombre del host a escanear
+Ports, e.g. 1-1024 or 22,80,443 (default 1-1024) ||| Puertos, p.ej. 1-1024 o 22,80,443 (defecto 1-1024)
+Scans the ports of a given host and identifies services and versions (nmap if installed). ||| Escanea los puertos de un host concreto e identifica servicios y versiones (nmap si esta instalado).
+Shows this PC's ARP table (IP and MAC of recent neighbors). ||| Muestra la tabla ARP del equipo (IP y MAC de los vecinos recientes).
+Include the list of visible APs (default true) ||| Incluir la lista de APs visibles (defecto true)
+Wi-Fi: which AP you are connected to (SSID, AP BSSID/MAC, band, channel, frequency, signal, standard, security, speeds) and lists every visible AP/BSSID to tell apart several broadcasting at once. Windows only. ||| Wi-Fi: a que AP estas conectado (SSID, BSSID/MAC del AP, banda, canal, frecuencia, senal, estandar, seguridad, velocidades) y lista todos los APs/BSSID visibles para distinguir varios emitiendo a la vez. Solo Windows.
+Lists the active network interfaces (name, Wi-Fi/Ethernet type, IP) and which one is selected for the tests. ||| Lista las interfaces de red activas (nombre, tipo Wi-Fi/Ethernet, IP) y cual esta seleccionada para las pruebas.
+Checks which tools are available (nmap, PowerShell, administrator rights). ||| Comprueba que herramientas estan disponibles (nmap, PowerShell, permisos de administrador).
+Destination IP or host name ||| IP o nombre de host destino
+Traces the network route to a host (tracert). ||| Traza la ruta de red hasta un host (tracert).
+Domain name to resolve ||| Nombre de dominio a resolver
+Resolves a DNS name (A/AAAA records by default). ||| Resuelve un nombre DNS (registros A/AAAA por defecto).
+Shows this PC's full IP configuration (adapters, gateway, DNS, DHCP). ||| Muestra la configuracion IP completa del equipo (adaptadores, gateway, DNS, DHCP).
+Lists the TCP ports listening on this PC with the owning process. ||| Lista los puertos TCP en escucha en este equipo con el proceso propietario.
+IP or name of the host ||| IP o nombre del host
+TCP port ||| Puerto TCP
+Checks whether a given TCP port is open on a host (Test-NetConnection). ||| Comprueba si un puerto TCP concreto esta abierto en un host (Test-NetConnection).
+IP or host name ||| IP o nombre de host
+Pings a host (4 packets) and shows loss and latency. ||| Hace ping (4 paquetes) a un host y muestra perdida y latencia.
+Estimates the path MTU to a host with non-fragmenting pings. ||| Estima el MTU de la ruta hacia un host con ping sin fragmentar.
+Lists this PC's established TCP connections with the process that opened them. ||| Lista las conexiones TCP establecidas del equipo con el proceso que las abre.
+Shows the IPv4 routing table (default gateway, static routes). ||| Muestra la tabla de rutas IPv4 (gateway por defecto, rutas estaticas).
+Checks the default gateways: interface, metric and whether they answer ping. ||| Comprueba los gateways por defecto: interfaz, metrica y si responden a ping.
+Shows the DNS servers configured on each interface. ||| Muestra los servidores DNS configurados en cada interfaz.
+Domain to resolve ||| Dominio a resolver
+IP of the DNS server to use, e.g. 1.1.1.1 ||| IP del servidor DNS a usar, p.ej. 1.1.1.1
+Resolves a domain against a given DNS server (to compare resolutions). ||| Resuelve un dominio contra un servidor DNS concreto (para comparar resoluciones).
+IP address ||| Direccion IP
+Reverse DNS lookup (PTR) of an IP. ||| Resolucion DNS inversa (PTR) de una IP.
+Full URL, e.g. https://example.com ||| URL completa, p.ej. https://example.com
+Checks whether a web URL answers (HTTP code, time, server). ||| Comprueba si una URL web responde (codigo HTTP, tiempo, servidor).
+Quick Internet check: TCP connectivity to public IPs and DNS resolution. ||| Diagnostico rapido de Internet: conectividad TCP a IPs publicas y resolucion DNS.
+Lists every network adapter: status, link speed and MAC. ||| Lista todos los adaptadores de red: estado, velocidad de enlace y MAC.
+Accumulated traffic (MB and packets received/sent) per adapter. ||| Trafico acumulado (MB y paquetes recibidos/enviados) por adaptador.
+Windows Firewall status per profile (domain, private, public). ||| Estado del Firewall de Windows por perfil (dominio, privado, publico).
+Lists the Wi-Fi networks saved on this PC. ||| Lista las redes Wi-Fi guardadas en este equipo.
+Lists this PC's SMB shares. ||| Lista los recursos compartidos SMB de este equipo.
+MAC of the computer, e.g. AA-BB-CC-DD-EE-FF ||| MAC del equipo, p.ej. AA-BB-CC-DD-EE-FF
+Sends a Wake-on-LAN packet (magic packet) to a MAC. ||| Envia un paquete Wake-on-LAN (magic packet) a una MAC.
+Flushes the local DNS cache. ||| Vacia la cache DNS local.
+Lists the reference files the user loaded (lists, inventories, excel, csv, txt...) with their sheets and columns. ||| Lista los archivos de referencia que el usuario cargo (listados, inventarios, excel, csv, txt...) con sus hojas y columnas.
+Name (or part) of the file ||| Nombre (o parte) del archivo
+Sheet (optional) ||| Hoja (opcional)
+First row to read (default 1) ||| Primera fila a leer (defecto 1)
+Number of rows (default 20, max 60) ||| Numero de filas (defecto 20, max 60)
+Reads rows of a loaded reference file (columns and values) to understand its structure or see its content. ||| Lee filas de un archivo de referencia cargado (columnas y valores) para entender su estructura o ver su contenido.
+Words, name, IP, SSID or MAC to look for (MACs are compared whatever their format) ||| Palabras, nombre, IP, SSID o MAC a buscar (las MAC se comparan sin importar el formato)
+Limit to one file (optional) ||| Limitar a un archivo (opcional)
+Maximum rows (default 15) ||| Maximo de filas (defecto 15)
+Looks for text, IP, name or MAC in the loaded reference files and returns the full rows with all their columns. ||| Busca texto, IP, nombre o MAC en los archivos de referencia cargados y devuelve las filas completas con todas sus columnas.
+Do a new Wi-Fi scan (default true) ||| Hacer un escaneo Wi-Fi nuevo (defecto true)
+Finds out which Wi-Fi AP this PC is connected to (scans) and looks it up in the AP list/file the user loaded, matching by MAC/BSSID; returns the row of the list with name, location, IP, etc. Use it for "which AP from my list am I connected to". ||| Averigua a que AP Wi-Fi esta conectado el equipo (escanea) y lo busca en el listado/archivo de APs que cargo el usuario cruzando por MAC/BSSID; devuelve la fila del listado con nombre, ubicacion, IP, etc. Usala para "a que AP de mi listado estoy conectado".
+Identifies the Wi-Fi AP this PC is connected to by querying the Meraki Dashboard API by BSSID: returns name, serial and network of the AP in Meraki. Needs an API key (the user gives it with /meraki). ||| Identifica el AP Wi-Fi al que esta conectado el equipo consultando la API de Meraki Dashboard por BSSID: devuelve nombre, serial y red del AP en Meraki. Requiere API key (el usuario la da con /meraki).
+[NetAgent] action ignored ({0}): {1} ||| [NetAgent] accion ignorada ({0}): {1}
+Missing 'name' ||| Falta 'name'
+Unknown built-in function: {0} ||| Funcion nativa desconocida: {0}
+'{0}' must contain valid tools (catalog id or winget id) ||| '{0}' debe contener herramientas validas (id del catalogo o id de winget)
+The command uses {{0}} but it is not in parameters ||| El comando usa {{0}} pero no esta en parameters
+Missing parameters: ||| Faltan parametros:
+Value not allowed in '{0}' (shell special characters): {1} ||| Valor no permitido en '{0}' (caracteres especiales de shell): {1}
+(cannot preview: {0}) ||| (no se puede previsualizar: {0})
+built-in function: {0} ||| funcion nativa: {0}
+No action '{0}' ||| No existe la accion '{0}'
+No connection to Ollama ({0}): {1} ||| Sin conexion con Ollama ({0}): {1}
+- {0}: {1} | parameters: ||| - {0}: {1} | parametros:
+Format {0} not supported (use txt, csv, tsv, xlsx, docx, json, log...). ||| Formato {0} no soportado (usa txt, csv, tsv, xlsx, docx, json, log...).
+File not available: {0} ({1}) ||| Archivo no disponible: {0} ({1})
+Active file: {0} ||| Archivo activo: {0}
+File not found: {0} ||| No existe el archivo: {0}
+FILE LOADED AND ACTIVE: {0} ||| ARCHIVO CARGADO Y ACTIVO: {0}
+Path: {0} ||| Ruta: {0}
+Removed: {0} ||| Quitado: {0}
+- {0} | sheet '{1}' | {2} rows | columns: {3} ||| - {0} | hoja '{1}' | {2} filas | columnas: {3}
+{0} > {1}, row {2} ||| {0} > {1}, fila {2}
+File not found. Loaded: {0} ||| Archivo no encontrado. Cargados: {0}
+Showing {0} of {1}. Refine the search. ||| Mostrando {0} de {1}. Afina la busqueda.
+Meraki rejected the API key (HTTP {0}): invalid or without permissions. ||| Meraki rechazo la API key (HTTP {0}): invalida o sin permisos.
+API key (cloud) ||| API key (nube)
+local controller / Cloud Key / UniFi OS ||| controlador local / Cloud Key / UniFi OS
+Aruba Central API (OAuth) ||| API de Aruba Central (OAuth)
+local controller / Omada Cloud ||| controlador local / Omada Cloud
+Controller API ||| API del controlador
+Controller API (RESTCONF/DNAC) ||| API del controlador (RESTCONF/DNAC)
+API token (cloud) ||| API token (nube)
+FortiGate API ||| API del FortiGate
+API (cloud) ||| API (nube)
+API (cloud/local) ||| API (nube/local)
+OUI (virtual MAC) ||| OUI (MAC virtual)
+Likely AP vendor: {0} ||| Fabricante probable del AP: {0}
+SSID: {0}   BSSID: {1}   {2} channel {3} ||| SSID: {0}   BSSID: {1}   {2} canal {3}
+Console(s) it usually connects to: {0} ||| Consola(s) a la que suele conectarse: {0}
+<- likely ||| <- probable
+The integration with {0} is not implemented yet. If it is your console, ask for it and it will be added. ||| La integracion con {0} todavia no esta implementada. Si es tu consola, pidelo y se anade.
+identification via Meraki ||| identificacion via Meraki
+{0} (only a label of this program, NOT the real AP name) ||| {0} (solo una etiqueta de este programa, NO es el nombre real del AP)
+IP {0} inferred from ARP ||| IP {0} deducida por ARP
+Meraki API: serial {0} (name in Meraki: {1}) ||| API Meraki: serial {0} (nombre en Meraki: {1})
+Meraki API error: {0} ||| API de Meraki: {0}
+The file has NO columns with the MAC or IP of the APs, so it cannot be matched against the connected AP: the Wi-Fi scan only gives the BSSID (MAC), SSID, channel and signal, and those data are not in the file. Tell the user a column with the MAC (or BSSID) or the IP of the AP is needed, and which data of the file it COULD give (name, serial, etc.) if the AP is identified another way. ||| El archivo NO tiene columnas con MAC ni IP de los AP, asi que no se puede contrastar con el AP conectado: el escaneo Wi-Fi solo aporta BSSID (MAC), SSID, canal y senal, y esos datos no estan en el archivo. Dile al usuario que necesita una columna con la MAC (o BSSID) o la IP del AP, y que datos del archivo SI podria darle (nombre, serie, etc.) si se identifica el AP por otra via.
+The file has a MAC column but none looks like the BSSIDs of this AP: this AP may not be in the list, or it may use a different MAC (virtual MAC). ||| El archivo tiene columna MAC pero ninguna se parece a los BSSID de este AP: puede que este AP no figure en el listado, o que use otra MAC distinta (MAC virtual).
+The file has IPs but none belongs to a device of the ARP table whose MAC looks like the BSSIDs of the AP (the AP may be in another subnet or not in the ARP cache: try ping_sweep first). ||| El archivo tiene IPs pero ninguna corresponde a un equipo de la tabla ARP cuya MAC se parezca a los BSSID del AP (el AP puede estar en otra subred o no estar en la cache ARP: prueba antes ping_sweep).
+If the AP is managed by a console (Meraki, UniFi, Aruba...), the user can type /api to see the detected vendor and the integrations, and /api <n> to identify the exact AP in the console. ||| Si el AP lo gestiona una consola (Meraki, UniFi, Aruba...), el usuario puede escribir /api para ver el fabricante detectado y las integraciones, y /api <n> para identificar el AP exacto en la consola.
+the MAC (or IP+MAC) of the file matches a BSSID of the AP ||| la MAC (o IP+MAC) del archivo coincide con un BSSID del AP
+MAC in the same block as the AP BSSIDs (only the last octet changes; typical base MAC vs BSSID per SSID/band) ||| MAC en el mismo bloque que los BSSID del AP (cambia solo el ultimo octeto; tipico MAC base vs BSSID por SSID/banda)
+only octets 4-5 match (different OUI, possible virtual or wired MAC); verify with other data ||| solo coinciden los octetos 4-5 (OUI distinto, posible MAC virtual o cableada); verificar con otros datos
+AP identified by the Meraki API from its BSSIDs and found in the file by its serial ||| AP identificado por la API de Meraki a partir de sus BSSID y localizado en el archivo por su serial
+{0} rows with the same confidence level: there may be several candidates; sorted by MAC closeness. ||| {0} filas con el mismo nivel de confianza: puede haber varios candidatos; ordenadas por cercania de MAC.
+The model did not produce a valid definition: {0} ||| El modelo no produjo una definicion valida: {0}
+Searching the web: {0} ||| Buscando en la web: {0}
+read: {0} ||| leido: {0}
+parameters: ||| parametros:
+source: {0} ||| fuente: {0}
+PROPOSED ACTION: {0} ||| ACCION PROPUESTA: {0}
+The research failed: {0} ||| La investigacion fallo: {0}
+wifi   (shortcut without AI: connected AP, radio MAC, security, speed and every BSSID of the same SSID) ||| wifi   (atajo sin IA: AP conectado, MAC de emision, seguridad, velocidad y todos los BSSID del mismo SSID)
+/quick                   menu of actions and presets WITHOUT AI (numbered, with guided parameters) ||| /rapido                  menu de acciones y presets SIN IA (numerado, con parametros guiados)
+/api                     detects the vendor of the connected AP and its console; /api <n|meraki> identifies the AP in the console; /api <n> <key> or "...according to the meraki console /api <key>" gives the key directly (memory only) ||| /api                     detecta el fabricante del AP conectado y su consola; /api <n|meraki> identifica el AP en la consola; /api <n> <clave> o "...segun la consola meraki /api <clave>" da la key directamente (solo memoria)
+/tools                   external tools (nmap, tshark...) and their status ||| /herramientas            herramientas externas (nmap, tshark...) y su estado
+/config   /new   /selftest ||| /config   /nuevo   /selftest
+MODELS ON {0}  (* = in use) ||| MODELOS EN {0}  (* = en uso)
+Using the active AI provider '{0}': {1} ||| Usando el proveedor de IA activo '{0}': {1}
+Exit requested ||| Salida solicitada
+Models: {0}. In use: {1} ||| Modelos: {0}. En uso: {1}
+Model changed to: {0} ||| Modelo cambiado a: {0}
+Model changed to {0}. ||| Modelo cambiado a {0}.
+'{0}' is ambiguous: {1} ||| '{0}' es ambiguo: {1}
+No '{0}'. Available: {1} ||| No existe '{0}'. Disponibles: {1}
+ACTIVE INTERFACES (selected: {0}) ||| INTERFACES ACTIVAS (seleccionada: {0})
+ERROR: the action '{0}' does not exist. Available: {1} ||| ERROR: la accion '{0}' no existe. Disponibles: {1}
+MISSING tool '{0}', needed for '{1}'. Install it from NetAgent (/install {2}). ||| FALTA la herramienta '{0}', necesaria para '{1}'. Instalala desde NetAgent (/instalar {2}).
+the action '{0}' ||| la accion '{0}'
+CONFIRMATION: {0} ||| CONFIRMACION: {0}
+Run '{0}'? ||| Ejecutar '{0}'?
+Full report saved: {0} ||| Informe completo guardado: {0}
+action: {0} ||| accion: {0}
+... {0} is thinking (Ctrl+C cancels) ||| ... {0} esta pensando (Ctrl+C cancela)
+(the model wrote the action '{0}' instead of calling it: it is run) ||| (el modelo escribio la accion '{0}' en vez de llamarla: se ejecuta)
+ANSWER FROM {0} ||| RESPUESTA DE {0}
+COMMENT FROM {0} ||| COMENTARIO DE {0}
+MODEL DECISION ({0}) ||| DECISION DEL MODELO ({0})
+parameters: {0} ||| parametros: {0}
+{0} ACTIONS ||| {0} ACCIONES
+Action '{0}' deleted. ||| Accion '{0}' eliminada.
+'{0}' is now '{1}'. ||| '{0}' ahora es '{1}'.
+installed: {0} ||| instalada: {0}
+Model : {0} ||| Modelo : {0}
+Interface: {0}   Actions: {1}   Admin: {2}   nmap: {3} ||| Interfaz: {0}   Acciones: {1}   Admin: {2}   nmap: {3}
+Missing parameters ||| Faltan parametros
+Valid default actions ||| Acciones por defecto validas
+nmap catalog ||| Catalogo nmap
+Fuzzy model ||| Fuzzy modelo
+Interface regex ||| Regex interfaz
+All-interfaces regex ||| Regex todas interfaces
+Exit regex ||| Regex salir
+Model switch regex ||| Regex cambio modelo
+CSV ; with quotes ||| CSV ; con comillas
+MACs in text ||| MACs en texto
+MacRel exact/block/partial ||| MacRel exacta/bloque/parcial
+xlsx reader (sheets, shared strings, empty columns) ||| Lector xlsx (hojas, compartidas, columnas vacias)
+xlsx reader: {0} ||| Lector xlsx: {0}
+Column types (no MAC/IP) ||| Tipos de columna (sin MAC/IP)
+Column types (MAC/IP) ||| Tipos de columna (MAC/IP)
+Self-test: {0} failure(s) ||| Autotest: {0} fallo(s)
+Freq channel 36 = 5180 ||| Freq canal 36 = 5180
+Freq channel 6 = 2437 ||| Freq canal 6 = 2437
+WifiEnrich connected/dBm ||| WifiEnrich conectado/dBm
+My Wi-Fi: AP, BSSID and signal ||| Mi Wi-Fi: AP, BSSID y senal
+My public IPs ||| Mis IPs publicas
+Live devices on my network ||| Equipos vivos de mi red
+Ping 8.8.8.8 ||| Ping a 8.8.8.8
+Resolve google.com ||| Resolver google.com
+The preset needs a name. ||| El preset necesita un nombre.
+The action '{0}' does not exist. ||| La accion '{0}' no existe.
+There is no preset of yours called '{0}'. ||| No hay un preset propio llamado '{0}'.
+(ENTER = default value / skip,  ! = cancel) ||| (ENTER = valor por defecto / omitir,  ! = cancelar)
+[optional] ||| [opcional]
+Required. ||| Obligatorio.
+NETAGENT - QUICK ACTIONS (no AI) ||| NETAGENT - ACCIONES RAPIDAS (sin IA)
+PRESETS  (P1, P2... to run) ||| PRESETS  (P1, P2... para ejecutar)
+Nothing matches the filter. ||| Nada coincide con el filtro.
+[n] run action  [Pn] preset  [Dn] delete preset  [text] filter  [L] clear filter  [A] advanced options  [V] back   ([!] = asks for confirmation) ||| [n] ejecutar accion  [Pn] preset  [Dn] borrar preset  [texto] filtrar  [L] quitar filtro  [A] opciones avanzadas  [V] volver   ([!] = pide confirmacion)
+Delete the preset '{0}'? ||| Borrar el preset '{0}'?
+Only your presets (marked with *) can be deleted. ||| Solo se pueden borrar tus presets (marcados con *).
+Invalid option. ||| Opcion no valida.
+Preset values: ||| Valores del preset:
+ENTER = run, E = change values, ! = cancel ||| ENTER = ejecutar, E = cambiar valores, ! = cancelar
+Save these values as a preset? ||| Guardar estos valores como preset?
+Preset name [ ||| Nombre del preset [
+Preset '{0}' saved. ||| Preset '{0}' guardado.
+ENTER to continue ||| ENTER para continuar
+discovery and detailed scans ||| descubrimiento y escaneos detallados
+(no output) ||| (sin salida)
+exit code: ||| codigo de salida:
+(no devices) ||| (ningun dispositivo)
+> running: ||| > ejecuta:
+Interface: all active interfaces. ||| Interfaz: todas las interfaces activas.
+Selected interface: all active interfaces. ||| Interfaz seleccionada: todas las interfaces activas.
+No active local network detected ||| No se detecto ninguna red local activa
+progress: {0}/{1} addresses, {2} alive ||| progreso: {0}/{1} direcciones, {2} activas
+nmap is not installed. Say "install nmap" or run: winget install Insecure.Nmap ||| nmap no esta instalado. Di "instala nmap" o ejecuta: winget install Insecure.Nmap
+nmap failed without a message ||| nmap fallo sin mensaje
+ping + ARP (say "install nmap" for more detail) ||| ping + ARP (di "instala nmap" para mas detalle)
+No administrator rights: OS detection (-O) was skipped. Run PowerShell as administrator. ||| Sin permisos de administrador: se omitio la deteccion de SO (-O). Ejecuta PowerShell como administrador.
+Too many ports for a scan without nmap (max. 5000) ||| Demasiados puertos para el escaneo sin nmap (max. 5000)
+TCP connection to {0} ({1} ports) ||| conexion TCP a {0} ({1} puertos)
+TCP connect (no nmap) ||| connect TCP (sin nmap)
+HTTPS GET to ||| HTTPS GET a
+If you have several WANs (load balancing/failover), only those used by each interface of this PC are shown. ||| Si tienes varias WAN (balanceo/failover), solo se ven las que usa cada interfaz de este equipo.
+wifi_info uses netsh and only works on Windows ||| wifi_info usa netsh y solo funciona en Windows
+Windows requires location permission: Settings > Privacy & security > Location (turn the service on and "Let desktop apps access your location"). ||| Windows exige permiso de ubicacion: Configuracion > Privacidad y seguridad > Ubicacion (activa el servicio y "Permitir que las aplicaciones de escritorio accedan").
+The Wi-Fi adapter is not connected to any AP. ||| El adaptador Wi-Fi no esta conectado a ningun AP.
+WlanScan (refreshes the AP list, ~4 s) ||| WlanScan (refresca la lista de APs, ~4 s)
+Could not force a new Wi-Fi scan; the list may be an old cache. ||| No se pudo forzar un nuevo escaneo Wi-Fi; la lista puede ser una cache antigua.
+Windows does not return the AP list without location permission (Settings > Privacy & security > Location). ||| Windows no devuelve la lista de APs sin permiso de ubicacion (Configuracion > Privacidad y seguridad > Ubicacion).
+Network scanner: host, port, service and OS discovery. ||| Escaner de red: descubrimiento de hosts, puertos, servicios y SO.
+Command-line packet capture and analysis. ||| Captura y analisis de paquetes por linea de comandos.
+(installed with winget) ||| (instalado con winget)
+winget is not available (install "App Installer" from the Microsoft Store or install the tool manually). ||| winget no esta disponible (instala "App Installer" desde Microsoft Store o instala la herramienta a mano).
+The installation did not finish correctly. ||| La instalacion no termino correctamente.
+Source: winget, Microsoft's official community repository (free software only) ||| Origen: winget, repositorio comunitario oficial de Microsoft (solo software libre)
+A TOOL IS MISSING ||| FALTA UNA HERRAMIENTA
+I only install free software; install it manually if you wish. ||| Solo instalo software libre; instalalo manualmente si lo deseas.
+Install it now automatically? ||| Instalar ahora automaticamente?
+winget is not available; I cannot search for or install packages. ||| winget no esta disponible; no puedo buscar ni instalar paquetes.
+Invalid package name. ||| Nombre de paquete no valido.
+Exact ID of the package to install (Enter = cancel): ||| Id exacto del paquete a instalar (Enter = cancelar):
+Installation cancelled: no package was chosen. ||| Instalacion cancelada: no se eligio ningun paquete.
+Invalid name (lowercase, digits and _; 3-41 characters) ||| Nombre invalido (minusculas, numeros y _; 3-41 caracteres)
+Missing 'command' ||| Falta 'command'
+'shell' must be powershell or cmd ||| 'shell' debe ser powershell o cmd
+'type' must be 'builtin' or 'command' ||| 'type' debe ser 'builtin' o 'command'
+Not a valid .xlsx (xl/workbook.xml is missing) ||| No es un .xlsx valido (falta xl/workbook.xml)
+Not a valid .docx ||| No es un .docx valido
+Old .xls format not supported: save it as .xlsx or .csv. ||| Formato .xls antiguo no soportado: guardalo como .xlsx o .csv.
+Looks like a binary file; it cannot be read as text. ||| Parece un archivo binario; no se puede leer como texto.
+ALL loaded files are queried. ||| Se consultan TODOS los archivos cargados.
+I cannot find that file (/files). ||| No encuentro ese archivo (/archivos).
+Queries use only this file (/use all to use all; previous conversation reset). ||| Las consultas usan solo este archivo (/usar todos para usar todos; conversacion anterior reiniciada).
+I cannot find that file in the list (/files). ||| No encuentro ese archivo en la lista (/archivos).
+No files loaded. Use /file <path> (or paste the file path). ||| No hay archivos cargados. Usa /archivo <ruta> (o pega la ruta del archivo).
+REFERENCE FILES (* = active in queries) ||| ARCHIVOS DE REFERENCIA (* = activo en las consultas)
+No files loaded. The user must use /file <path> or paste the file path. ||| No hay archivos cargados. El usuario debe usar /archivo <ruta> o pegar la ruta del archivo.
+The file has no sheets/data. ||| El archivo no tiene hojas/datos.
+Missing query ||| Falta query
+No files loaded (or the name does not match). Use list_files. ||| No hay archivos cargados (o el nombre no coincide). Usa list_files.
+all the words ||| todas las palabras
+any word (sorted by matches) ||| alguna palabra (ordenado por coincidencias)
+No matches. Try other words, part of the MAC or an IP. ||| Sin coincidencias. Prueba con otras palabras, parte de la MAC o una IP.
+Meraki API key received (memory only, this session). ||| API key de Meraki recibida (solo en memoria esta sesion).
+Meraki API key forgotten (the environment variable, if any, is still in effect). ||| API key de Meraki olvidada (la variable de entorno, si existe, sigue vigente).
+Meraki Dashboard API key (memory only; not saved or shown) ||| API key de Meraki Dashboard (solo en memoria; no se guarda ni se muestra)
+API key kept for this session only. It is now used to identify APs by BSSID. ||| API key guardada solo para esta sesion. Ya se usa para identificar APs por BSSID.
+No Meraki API key (use /meraki or set MERAKI_DASHBOARD_API_KEY). ||| No hay API key de Meraki (usa /meraki o define MERAKI_DASHBOARD_API_KEY).
+Meraki: too many requests (HTTP 429), retry in a few seconds. ||| Meraki: demasiadas peticiones (HTTP 429), reintenta en unos segundos.
+unknown (install nmap to resolve vendors: /install nmap) ||| desconocido (instala nmap para resolver fabricantes: /instalar nmap)
+octets 2-3 of the OUI (virtual MAC, likely) ||| octetos 2-3 del OUI (MAC virtual, probable)
+not identified in the OUI list ||| no identificado en la lista OUI
+Detecting the connected AP (Wi-Fi scan, ~5 s)... ||| Detectando el AP conectado (escaneo Wi-Fi, ~5 s)...
+Likely console: cannot be inferred; choose below the one you use. ||| Consola probable: no deducible; elige abajo la que uses.
+CONNECTED AP AND MANAGEMENT CONSOLE ||| AP CONECTADO Y CONSOLA DE GESTION
+not available yet ||| aun no disponible
+INTEGRATIONS (identify the exact AP in its console) ||| INTEGRACIONES (identifican el AP exacto en su consola)
+Invalid number (see /api). ||| Numero no valido (ver /api).
+This PC is not connected to any Wi-Fi AP. ||| El equipo no esta conectado a ningun AP Wi-Fi.
+Could not get the BSSID of the connected AP. ||| No se pudo obtener el BSSID del AP conectado.
+Missing Meraki API key: the user must use /meraki (memory only) or set MERAKI_DASHBOARD_API_KEY. ||| Falta la API key de Meraki: el usuario debe usar /meraki (solo memoria) o definir MERAKI_DASHBOARD_API_KEY.
+Meraki does not know any AP with those BSSIDs (the AP may not be Meraki, or may be in another organization the API key cannot access). ||| Meraki no conoce ningun AP con esos BSSID (el AP puede no ser Meraki, o estar en otra organizacion a la que la API key no tiene acceso).
+The AP is identified in Meraki, but its serial is not in the active file. ||| El AP esta identificado en Meraki, pero su serial no aparece en el archivo activo.
+No files loaded. Use /file <path> with your AP list. ||| No hay archivos cargados. Usa /archivo <ruta> con tu listado de APs.
+Meraki identifies the AP (see ap_meraki) but its serial is not in the loaded file. ||| Meraki identifica el AP (ver ap_meraki) pero su serial no aparece en el archivo cargado.
+Meraki API key detected in the sentence: memory only, not sent to the model or saved. ||| API key de Meraki detectada en la frase: solo en memoria, no se envia al modelo ni se guarda.
+That console has no integration yet; the key is discarded (not saved). ||| Esa consola aun no tiene integracion; la clave se descarta (no se guarda).
+Key detected but I do not know which console it is: state the console (e.g. "meraki") or use /api <n> <key>. Discarded. ||| Clave detectada pero no se que consola es: indica la consola (p.ej. "meraki") o usa /api <n> <clave>. Se descarta.
+Could not read any page ||| No se pudo leer ninguna pagina
+Type the command. Use {name} for variable values, e.g.: nmap -sn {network} ||| Escribe el comando. Usa {nombre} para valores variables, p.ej.: nmap -sn {red}
+Command: ||| Comando:
+Short action name (lowercase and _): ||| Nombre corto de la accion (minusculas y _):
+Short description: ||| Descripcion breve:
+requires (installation will be offered): ||| requiere (se ofrecera instalar):
+New command (use {param}): ||| Nuevo comando (usa {param}):
+I DON'T HAVE THAT ACTION ||| NO TENGO ESA ACCION
+[1] Research on the web how to do it ||| [1] Investigar en la web como hacerlo
+[2] I'll explain it (you give me the command) ||| [2] Te lo explico yo (me das el comando)
+Choose > ||| Elige >
+Would you rather show me the command yourself? ||| Prefieres ensenarme tu el comando?
+No action was created. ||| No se creo ninguna accion.
+Type what you want to do in natural language. Examples: ||| Escribe lo que quieras hacer en lenguaje natural. Ejemplos:
+"ping the whole network" | "what public IPs do I have" | "discover my network" | "which Wi-Fi AP am I connected to" ||| "haz un ping a toda la red" | "que IPs publicas tengo" | "descubre mi red" | "a que AP wifi estoy conectado"
+"which AP from my list am I connected to" (with a loaded file) | "look up 10.1.2.3 in my file" ||| "a que AP de mi listado estoy conectado" (con un archivo cargado) | "busca 10.1.2.3 en mi archivo"
+"switch model to qwen" | "which models are there" | "change the server to 192.168.1.50:11434" ||| "cambia de modelo a qwen" | "que modelos hay" | "cambia el servidor a 192.168.1.50:11434"
+/actions                 lists the available actions ||| /acciones                lista las acciones disponibles
+/add                     teach me a new action (you give the command) ||| /anadir                  ensenarme una accion nueva (tu das el comando)
+/delete <name>           removes an action ||| /borrar <nombre>         elimina una accion
+/risk <name> safe|confirm   run without asking / always ask ||| /riesgo <nombre> safe|confirm   ejecutar sin preguntar / preguntando siempre
+/models  /model [name]  /url <host:11434> ||| /modelos  /modelo [nombre]  /url <host:11434>
+/interface [name|n|wifi|all]   network interface for the tests (no argument: menu; 0 = all) ||| /interfaz [nombre|n|wifi|todas]   interfaz de red para las pruebas (sin argumento: menu; 0 = todas)
+/file <path>             loads a reference file (txt, csv, xlsx, docx, json...); pasting the path also works ||| /archivo <ruta>          carga un archivo de referencia (txt, csv, xlsx, docx, json...); tambien vale pegar la ruta
+/files  /remove <n>      lists / removes loaded files; /use <n|all> chooses which one is queried (the last loaded is the active one) ||| /archivos  /quitar <n>   lista / quita archivos cargados; /usar <n|todos> elige cual se consulta (el ultimo cargado es el activo)
+/meraki [clear]          Meraki Dashboard API key (memory only; /api 1 also asks for it) ||| /meraki [borrar]         API key de Meraki Dashboard (solo memoria; tambien la pide /api 1)
+/install <name>          installs a free tool with winget (asks for confirmation) ||| /instalar <nombre>       instala una herramienta libre con winget (pide confirmacion)
+/detail on|off           also shows the exact data the model receives ||| /detalle on|off          muestra tambien los datos exactos que recibe el modelo
+/exit (or "quit", "close the program")  closes NetAgent and kills all its processes (nmap, ping, PowerShell...) ||| /salir (o "sal", "cierra el programa")  cierra NetAgent y mata todos sus procesos (nmap, ping, PowerShell...)
+Ctrl+C during an action: cancels it and kills its processes; at the prompt: exits. ||| Ctrl+C durante una accion: la cancela y mata sus procesos; en el prompt: sale.
+Each step is labeled: MODEL DECISION -> running (real command) -> RESULT -> ANSWER. ||| Cada paso se etiqueta: DECISION DEL MODELO -> ejecuta (comando real) -> RESULTADO -> RESPUESTA.
+Ollama URL (e.g. 192.168.1.50:11434) or 'q' to quit: ||| URL de Ollama (ej. 192.168.1.50:11434) o 'q' para salir:
+Ollama has no models. Run, for example: ollama pull qwen2.5:7b ||| Ollama no tiene modelos. Ejecuta, por ejemplo: ollama pull qwen2.5:7b
+Choose a model (number or name; it must support tools): ||| Elige modelo (numero o nombre; debe soportar herramientas):
+0. ALL interfaces ||| 0. TODAS las interfaces
+Choose (number or name; 0 = all; Enter = no change): ||| Elige (numero o nombre; 0 = todas; Enter = sin cambios):
+Cancelled by the user. ||| Cancelado por el usuario.
+CANCELLED by the user. ||| CANCELADO por el usuario.
+Interrupted by the user: the action's processes were terminated. ||| Interrumpido por el usuario: procesos de la accion terminados.
+INTERRUPTED by the user. ||| INTERRUMPIDO por el usuario.
+WHAT THE MODEL RECEIVES ||| LO QUE RECIBE EL MODELO
+reason: question about the connected AP with a reference file loaded ||| motivo: pregunta sobre el AP conectado con un archivo de referencia cargado
+AUTOMATIC DECISION ||| DECISION AUTOMATICA
+(no answer) ||| (sin respuesta)
+HELP ||| AYUDA
+Usage: /risk <name> safe|confirm ||| Uso: /riesgo <nombre> safe|confirm
+not installed ||| no instalada
+EXTERNAL TOOLS (free software only, via winget) ||| HERRAMIENTAS EXTERNAS (solo software libre, via winget)
+Usage: /install <name> ||| Uso: /instalar <nombre>
+Usage: /file <path>  (txt, csv, tsv, xlsx, docx, json, log...) ||| Uso: /archivo <ruta>  (txt, csv, tsv, xlsx, docx, json, log...)
+Usage: /remove <n|name>  (see /files) ||| Uso: /quitar <n|nombre>  (ver /archivos)
+Conversation reset. ||| Conversacion reiniciada.
+/help commands | /exit closes everything | Ctrl+C cancels the running action ||| /ayuda comandos | /salir cierra todo | Ctrl+C cancela la accion en curso
+NetAgent self-test ||| NetAgent autotest
+Self-test: ALL OK ||| Autotest: TODO OK
+NetAgent closed (child processes terminated). ||| NetAgent cerrado (procesos hijos terminados).
+Interface ||| Interfaz
+Local IP ||| IP local
+Access points (BSSID) ||| Puntos de acceso (BSSID)
+Connected to ||| Conectado a
+Networks ||| Redes
+Hosts up ||| Equipos activos
+Addresses scanned ||| Direcciones escaneadas
+Unique IPs ||| IPs unicas
+Public IPv4 ||| IP publica IPv4
+Public IPv6 ||| IP publica IPv6
+By interface ||| Por interfaz
+Selected interface ||| Interfaz seleccionada
+AP BSSID ||| BSSID del AP
+Frequency (MHz) ||| Frecuencia (MHz)
+Signal (%) ||| Senal (%)
+Signal (approx. dBm) ||| Senal (dBm aprox.)
+RX rate (Mbps) ||| Velocidad RX (Mbps)
+TX rate (Mbps) ||| Velocidad TX (Mbps)
+Adapter MAC ||| MAC del adaptador
+Virtual MAC ||| MAC virtual
+Authentication ||| Autenticacion
+Connected ||| Conectado
+Band ||| Banda
+Channel ||| Canal
+Vendor ||| Fabricante
+Likely vendor ||| Fabricante probable
+Security level ||| Nivel de seguridad
+Cipher ||| Cifrado
+Quality ||| Calidad
+Generation ||| Generacion
+Status ||| Estado
+Description ||| Descripcion
+Channel utilization ||| Utilizacion del canal
+Clients ||| Clientes
+Connected AP ||| AP conectado
+AP group ||| Grupo de AP
+AP in Meraki ||| AP en Meraki
+Co-channel APs ||| APs en el mismo canal
+APs of the same SSID ||| APs del mismo SSID
+BSSIDs of the same SSID ||| BSSID del mismo SSID
+Matching BSSIDs ||| BSSID coincidentes
+BSSID compared ||| BSSID comparado
+BSSIDs compared ||| BSSID comparados
+MAC compared ||| MAC comparada
+Confidence ||| Confianza
+Criterion ||| Criterio
+Reason ||| Motivo
+Note ||| Nota
+Console ||| Consola
+Likely console ||| Consola probable
+Organization ||| Organizacion
+File ||| Archivo
+Files ||| Archivos
+Sheet ||| Hoja
+Row ||| Fila
+Rows ||| Filas
+Total rows ||| Filas totales
+Columns ||| Columnas
+Column types ||| Tipos de columna
+Query ||| Consulta
+Total matches ||| Total de coincidencias
+Internal label ||| Etiqueta interna
+File diagnostics ||| Diagnostico del archivo
+Sample MACs in the file ||| MAC de ejemplo en el archivo
+From ||| Desde
+Path ||| Ruta
+Port ||| Puerto
+Service ||| Servicio
+Network ||| Red
+Location ||| Ubicacion
+Model ||| Modelo
+Risk ||| Riesgo
+Action ||| Accion
+Tool ||| Herramienta
+License ||| Licencia
+Active ||| Activo
+Prefix ||| Prefijo
+Ch ||| Can
+Sec. ||| Seg.
+Auth ||| Aut.
+No interface '{0}'. Active: {1} ||| No existe la interfaz '{0}'. Activas: {1}
+No active Wi-Fi adapter: {0} ||| No hay adaptador Wi-Fi activo: {0}
+The selected interface ({0}) is not Wi-Fi: showing the Wi-Fi adapters. ||| La interfaz seleccionada ({0}) no es Wi-Fi: se muestran los adaptadores Wi-Fi.
+{0} BSSIDs visible from {1} SSIDs; ~{2} likely physical APs. AP1 = the strongest signal; BSSIDs are grouped by base MAC (virtual MAC: octets 4-5 + first digit of 6; otherwise: first 5 octets). This is a heuristic. ||| {0} BSSID visibles de {1} SSID; ~{2} APs fisicos probables. AP1 = el de mayor senal; agrupo BSSID por MAC base (MAC virtual: octetos 4-5 + primer digito del 6; resto: 5 primeros octetos). Es una heuristica.
+{0} installed. ||| {0} instalado.
+{0} was already installed. ||| {0} ya estaba instalado.
+Missing '{0}' ||| Falta '{0}'
+No such action '{0}' ||| No existe la accion '{0}'
+Action '{0}' saved (it will ask for confirmation when run; /risk {1} safe to run it without asking). ||| Accion '{0}' guardada (pedira confirmacion al ejecutarse; /riesgo {1} safe para ejecutarla sin preguntar).
+/api                     detects the connected AP vendor and its console; /api <n|meraki> identifies the AP in the console; /api <n> <key> or "...according to the meraki console /api <key>" gives the key directly (memory only) ||| /api                     detecta el fabricante del AP conectado y su consola; /api <n|meraki> identifica el AP en la consola; /api <n> <clave> o "...segun la consola meraki /api <clave>" da la key directamente (solo memoria)
+'{0}' does not exist. Available: {1} ||| No existe '{0}'. Disponibles: {1}
+ERROR: action '{0}' does not exist. Available: {1} ||| ERROR: la accion '{0}' no existe. Disponibles: {1}
+Action '{0}' removed. ||| Accion '{0}' eliminada.
+{0} async ICMP pings to {1} ||| {0} pings ICMP asincronos a {1}
+native function: {0} ||| funcion nativa: {0}
+Meraki org {0}: {1} ||| Meraki org {0}: {1}
+[t]est  [s]ave  [e]dit command  [c]ancel > ||| [p]robar  [g]uardar  [e]ditar comando  [c]ancelar >
+[3] Cancel ||| [3] Cancelar
+Detail on. ||| Detalle activado.
+Detail off. ||| Detalle desactivado.
+Model  : {0} ||| Modelo : {0}
+> running: {0} ||| > ejecuta: {0}
+Action '{0}' saved (it will ask for confirmation when run; /risk {0} safe to run it without asking). ||| Accion '{0}' guardada (pedira confirmacion al ejecutarse; /riesgo {0} safe para ejecutarla sin preguntar).
+Detail on. ||| Detalle activado.
+Detail off. ||| Detalle desactivado.
+Interrupted. ||| Interrumpido.
+Approx. path MTU: {0} (payload {1}) ||| MTU de ruta aprox: {0} (payload {1})
+Could not determine it (the host does not answer or blocks ICMP) ||| No se pudo determinar (host no responde o bloquea ICMP)
+Status: {0}  Time: {1} ms ||| Estado: {0}  Tiempo: {1} ms
+Server: {0} ||| Servidor: {0}
+Error: {0}  Time: {1} ms ||| Error: {0}  Tiempo: {1} ms
+{0} <- CONNECTED ||| {0} <- CONECTADO
+Command: winget {0} ||| Comando: winget {0}
+Missing parameters: {0} ||| Faltan parametros: {0}
+[OK]   Missing parameters ||| [OK]   Faltan parametros
+[FAIL] Missing parameters ||| [FALLO] Faltan parametros
+[OK]   Valid default actions ||| [OK]   Acciones por defecto validas
+[FAIL] Valid default actions ||| [FALLO] Acciones por defecto validas
+[OK]   nmap catalog ||| [OK]   Catalogo nmap
+[FAIL] nmap catalog ||| [FALLO] Catalogo nmap
+[OK]   Fuzzy model ||| [OK]   Fuzzy modelo
+[FAIL] Fuzzy model ||| [FALLO] Fuzzy modelo
+[OK]   Interface regex ||| [OK]   Regex interfaz
+[FAIL] Interface regex ||| [FALLO] Regex interfaz
+[OK]   All-interfaces regex ||| [OK]   Regex todas interfaces
+[FAIL] All-interfaces regex ||| [FALLO] Regex todas interfaces
+[OK]   Exit regex ||| [OK]   Regex salir
+[FAIL] Exit regex ||| [FALLO] Regex salir
+[OK]   Model switch regex ||| [OK]   Regex cambio modelo
+[FAIL] Model switch regex ||| [FALLO] Regex cambio modelo
+[OK]   CSV ; with quotes ||| [OK]   CSV ; con comillas
+[FAIL] CSV ; with quotes ||| [FALLO] CSV ; con comillas
+[OK]   MACs in text ||| [OK]   MACs en texto
+[FAIL] MACs in text ||| [FALLO] MACs en texto
+[OK]   MacRel exact/block/partial ||| [OK]   MacRel exacta/bloque/parcial
+[FAIL] MacRel exact/block/partial ||| [FALLO] MacRel exacta/bloque/parcial
+[OK]   xlsx reader (sheets, shared strings, empty columns) ||| [OK]   Lector xlsx (hojas, compartidas, columnas vacias)
+[FAIL] xlsx reader (sheets, shared strings, empty columns) ||| [FALLO] Lector xlsx (hojas, compartidas, columnas vacias)
+[OK]   Column types (no MAC/IP) ||| [OK]   Tipos de columna (sin MAC/IP)
+[FAIL] Column types (no MAC/IP) ||| [FALLO] Tipos de columna (sin MAC/IP)
+[OK]   Column types (MAC/IP) ||| [OK]   Tipos de columna (MAC/IP)
+[FAIL] Column types (MAC/IP) ||| [FALLO] Tipos de columna (MAC/IP)
+[OK]   Freq channel 36 = 5180 ||| [OK]   Freq canal 36 = 5180
+[FAIL] Freq channel 36 = 5180 ||| [FALLO] Freq canal 36 = 5180
+[OK]   Freq channel 6 = 2437 ||| [OK]   Freq canal 6 = 2437
+[FAIL] Freq channel 6 = 2437 ||| [FALLO] Freq canal 6 = 2437
+[OK]   WifiEnrich connected/dBm ||| [OK]   WifiEnrich conectado/dBm
+[FAIL] WifiEnrich connected/dBm ||| [FALLO] WifiEnrich conectado/dBm
+Preset values: {0} ||| Valores del preset: {0}
+Preset name [{0} ||| Nombre del preset [{0}
+No active local network detected{0} ||| No se detecto ninguna red local activa{0}
+HTTPS GET to {0} ||| HTTPS GET a {0}
+requires (installation will be offered): {0} ||| requiere (se ofrecera instalar): {0}
 '@; 'en-US' = @'
 Usando el proveedor de IA activo '{0}': {1} ||| Using the active AI provider '{0}': {1}
 (sin salida) ||| (no output)
@@ -2654,6 +3210,332 @@ Autotest: {0} fallo(s) ||| Self-test: {0} failure(s)
 NetAgent cerrado (procesos hijos terminados). ||| NetAgent closed (child processes terminated).
 AYUDA ||| HELP
 > ejecuta: {0} ||| > running: {0}
+Tiempo agotado ({0} s) ||| Timed out ({0} s)
+(todas) ||| (all)
+'{0}' es ambiguo: ||| '{0}' is ambiguous:
+No existe la interfaz '{0}'. Activas: ||| No interface '{0}'. Active:
+en la interfaz '{0}' (usa /interfaz para cambiarla) ||| on interface '{0}' (use /interface to change it)
+Muy buena (WPA3) ||| Very good (WPA3)
+Mejorable (WPA2 con TKIP) ||| Could be better (WPA2 with TKIP)
+Buena (WPA2-Personal / AES) ||| Good (WPA2-Personal / AES)
+Buena (WPA2-Enterprise) ||| Good (WPA2-Enterprise)
+Antigua (WPA): evitar ||| Old (WPA): avoid
+INSEGURA (WEP) ||| INSECURE (WEP)
+SIN CIFRADO (red abierta) ||| NO ENCRYPTION (open network)
+CONECTADO AHORA ||| CONNECTED NOW
+Red (SSID) ||| Network (SSID)
+<- BSSID: la MAC concreta que emite ||| <- BSSID: the exact MAC that broadcasts
+MAC emision AP ||| AP radio MAC
+Fabricante AP ||| AP vendor
+(MAC virtual / multi-SSID: no se puede deducir) ||| (virtual MAC / multi-SSID: cannot be inferred)
+canal {0} ||| channel {0}
+Banda / canal ||| Band / channel
+Estandar ||| Standard
+Senal ||| Signal
+Velocidad ||| Speed
+bajada {0} Mbps  /  subida {1} Mbps ||| down {0} Mbps  /  up {1} Mbps
+Seguridad ||| Security
+Adaptador ||| Adapter
+Perfil ||| Profile
+Este SSID emite en {0} BSSID (~{1} AP fisico(s)): la lista de abajo marca cual es el tuyo. ||| This SSID broadcasts on {0} BSSID (~{1} physical AP(s)): the list below marks yours.
+Este SSID solo se ve en 1 BSSID. ||| This SSID is seen on only 1 BSSID.
+Atencion: {0} AP(s) de otras redes comparten tu banda y canal (posible interferencia co-canal). ||| Warning: {0} AP(s) of other networks share your band and channel (possible co-channel interference).
+MISMO SSID '{0}': todos los BSSID visibles ({1}) ||| SAME SSID '{0}': all visible BSSIDs ({1})
+BSSID (MAC emision) AP   Banda   Can Senal                  Est.   vs tu AP ||| BSSID (radio MAC)   AP   Band    Ch  Signal                 Std.   vs your AP
+Hay un BSSID de tu mismo SSID y banda con bastante mas senal: {0} ({1}, canal {2}). Posible cliente pegado a un AP lejano. ||| There is a BSSID of your same SSID and band with much more signal: {0} ({1}, channel {2}). Possible client stuck to a distant AP.
+OTRAS REDES VISIBLES ({0} BSSID) ||| OTHER VISIBLE NETWORKS ({0} BSSID)
+SSID                 BSSID (MAC emision) Banda   Can Senal ||| SSID                 BSSID (radio MAC)   Band    Ch  Signal
+... ({0} mas) ||| ... ({0} more)
+REDES VISIBLES ({0} BSSID) ||| VISIBLE NETWORKS ({0} BSSID)
+No hay adaptador Wi-Fi activo: ||| No active Wi-Fi adapter:
+Diagnostico: interfaz '{0}' estado='{1}' ssid='{2}' bssid='{3}' ||| Diagnostics: interface '{0}' state='{1}' ssid='{2}' bssid='{3}'
+Nmap Public Source License (libre y gratuita, codigo abierto) ||| Nmap Public Source License (free, open source)
+GPL-2.0 (software libre) ||| GPL-2.0 (free software)
+Medicion de ancho de banda entre dos equipos. ||| Bandwidth measurement between two computers.
+BSD-3-Clause (software libre) ||| BSD-3-Clause (free software)
+Paquete de winget ||| winget package
+winget codigo {0}: {1} ||| winget code {0}: {1}
+opcional ||| optional
+Licencia: {0} ||| License: {0}
+Comando: winget ||| Command: winget
+Red en CIDR, p.ej. 192.168.1.0/24. Omitir para la red local detectada. ||| Network in CIDR, e.g. 192.168.1.0/24. Omit it for the detected local network.
+Muestra las interfaces de red activas del equipo con su IP, mascara y red CIDR (red local). ||| Shows this PC's active network interfaces with their IP, mask and CIDR network (local network).
+Obtiene la IP o IPs publicas (IPv4 e IPv6) con las que sales a Internet. ||| Gets the public IP or IPs (IPv4 and IPv6) you use to reach the Internet.
+Timeout por host en ms (defecto 800) ||| Timeout per host in ms (default 800)
+Hace ping a todos los hosts de una red o rango CIDR (por defecto toda la red local) y lista los que responden con latencia, MAC y nombre. ||| Pings every host of a network or CIDR range (by default the whole local network) and lists the ones that answer, with latency, MAC and name.
+Descubre los dispositivos activos de la red (IP, MAC, fabricante, nombre de host) usando nmap -sn, o ping+ARP si no hay nmap. ||| Discovers the active devices on the network (IP, MAC, vendor, host name) using nmap -sn, or ping+ARP without nmap.
+Numero de puertos mas comunes a escanear (defecto 100) ||| Number of most common ports to scan (default 100)
+Detectar sistema operativo (requiere administrador). Defecto true. ||| Detect the operating system (needs administrator). Default true.
+Escaneo completo con nmap de todos los dispositivos de la red: puertos abiertos, servicios y versiones, sistema operativo, MAC y fabricante. Tarda varios minutos. ||| Full nmap scan of every device on the network: open ports, services and versions, operating system, MAC and vendor. Takes several minutes.
+IP o nombre del host a escanear ||| IP or name of the host to scan
+Puertos, p.ej. 1-1024 o 22,80,443 (defecto 1-1024) ||| Ports, e.g. 1-1024 or 22,80,443 (default 1-1024)
+Escanea los puertos de un host concreto e identifica servicios y versiones (nmap si esta instalado). ||| Scans the ports of a given host and identifies services and versions (nmap if installed).
+Muestra la tabla ARP del equipo (IP y MAC de los vecinos recientes). ||| Shows this PC's ARP table (IP and MAC of recent neighbors).
+Incluir la lista de APs visibles (defecto true) ||| Include the list of visible APs (default true)
+Wi-Fi: a que AP estas conectado (SSID, BSSID/MAC del AP, banda, canal, frecuencia, senal, estandar, seguridad, velocidades) y lista todos los APs/BSSID visibles para distinguir varios emitiendo a la vez. Solo Windows. ||| Wi-Fi: which AP you are connected to (SSID, AP BSSID/MAC, band, channel, frequency, signal, standard, security, speeds) and lists every visible AP/BSSID to tell apart several broadcasting at once. Windows only.
+Lista las interfaces de red activas (nombre, tipo Wi-Fi/Ethernet, IP) y cual esta seleccionada para las pruebas. ||| Lists the active network interfaces (name, Wi-Fi/Ethernet type, IP) and which one is selected for the tests.
+Comprueba que herramientas estan disponibles (nmap, PowerShell, permisos de administrador). ||| Checks which tools are available (nmap, PowerShell, administrator rights).
+IP o nombre de host destino ||| Destination IP or host name
+Traza la ruta de red hasta un host (tracert). ||| Traces the network route to a host (tracert).
+Nombre de dominio a resolver ||| Domain name to resolve
+Resuelve un nombre DNS (registros A/AAAA por defecto). ||| Resolves a DNS name (A/AAAA records by default).
+Muestra la configuracion IP completa del equipo (adaptadores, gateway, DNS, DHCP). ||| Shows this PC's full IP configuration (adapters, gateway, DNS, DHCP).
+Lista los puertos TCP en escucha en este equipo con el proceso propietario. ||| Lists the TCP ports listening on this PC with the owning process.
+IP o nombre del host ||| IP or name of the host
+Puerto TCP ||| TCP port
+Comprueba si un puerto TCP concreto esta abierto en un host (Test-NetConnection). ||| Checks whether a given TCP port is open on a host (Test-NetConnection).
+IP o nombre de host ||| IP or host name
+Hace ping (4 paquetes) a un host y muestra perdida y latencia. ||| Pings a host (4 packets) and shows loss and latency.
+Estima el MTU de la ruta hacia un host con ping sin fragmentar. ||| Estimates the path MTU to a host with non-fragmenting pings.
+Lista las conexiones TCP establecidas del equipo con el proceso que las abre. ||| Lists this PC's established TCP connections with the process that opened them.
+Muestra la tabla de rutas IPv4 (gateway por defecto, rutas estaticas). ||| Shows the IPv4 routing table (default gateway, static routes).
+Comprueba los gateways por defecto: interfaz, metrica y si responden a ping. ||| Checks the default gateways: interface, metric and whether they answer ping.
+Muestra los servidores DNS configurados en cada interfaz. ||| Shows the DNS servers configured on each interface.
+Dominio a resolver ||| Domain to resolve
+IP del servidor DNS a usar, p.ej. 1.1.1.1 ||| IP of the DNS server to use, e.g. 1.1.1.1
+Resuelve un dominio contra un servidor DNS concreto (para comparar resoluciones). ||| Resolves a domain against a given DNS server (to compare resolutions).
+Direccion IP ||| IP address
+Resolucion DNS inversa (PTR) de una IP. ||| Reverse DNS lookup (PTR) of an IP.
+URL completa, p.ej. https://example.com ||| Full URL, e.g. https://example.com
+Comprueba si una URL web responde (codigo HTTP, tiempo, servidor). ||| Checks whether a web URL answers (HTTP code, time, server).
+Diagnostico rapido de Internet: conectividad TCP a IPs publicas y resolucion DNS. ||| Quick Internet check: TCP connectivity to public IPs and DNS resolution.
+Lista todos los adaptadores de red: estado, velocidad de enlace y MAC. ||| Lists every network adapter: status, link speed and MAC.
+Trafico acumulado (MB y paquetes recibidos/enviados) por adaptador. ||| Accumulated traffic (MB and packets received/sent) per adapter.
+Estado del Firewall de Windows por perfil (dominio, privado, publico). ||| Windows Firewall status per profile (domain, private, public).
+Lista las redes Wi-Fi guardadas en este equipo. ||| Lists the Wi-Fi networks saved on this PC.
+Lista los recursos compartidos SMB de este equipo. ||| Lists this PC's SMB shares.
+MAC del equipo, p.ej. AA-BB-CC-DD-EE-FF ||| MAC of the computer, e.g. AA-BB-CC-DD-EE-FF
+Envia un paquete Wake-on-LAN (magic packet) a una MAC. ||| Sends a Wake-on-LAN packet (magic packet) to a MAC.
+Vacia la cache DNS local. ||| Flushes the local DNS cache.
+Lista los archivos de referencia que el usuario cargo (listados, inventarios, excel, csv, txt...) con sus hojas y columnas. ||| Lists the reference files the user loaded (lists, inventories, excel, csv, txt...) with their sheets and columns.
+Nombre (o parte) del archivo ||| Name (or part) of the file
+Hoja (opcional) ||| Sheet (optional)
+Primera fila a leer (defecto 1) ||| First row to read (default 1)
+Numero de filas (defecto 20, max 60) ||| Number of rows (default 20, max 60)
+Lee filas de un archivo de referencia cargado (columnas y valores) para entender su estructura o ver su contenido. ||| Reads rows of a loaded reference file (columns and values) to understand its structure or see its content.
+Palabras, nombre, IP, SSID o MAC a buscar (las MAC se comparan sin importar el formato) ||| Words, name, IP, SSID or MAC to look for (MACs are compared whatever their format)
+Limitar a un archivo (opcional) ||| Limit to one file (optional)
+Maximo de filas (defecto 15) ||| Maximum rows (default 15)
+Busca texto, IP, nombre o MAC en los archivos de referencia cargados y devuelve las filas completas con todas sus columnas. ||| Looks for text, IP, name or MAC in the loaded reference files and returns the full rows with all their columns.
+Hacer un escaneo Wi-Fi nuevo (defecto true) ||| Do a new Wi-Fi scan (default true)
+Averigua a que AP Wi-Fi esta conectado el equipo (escanea) y lo busca en el listado/archivo de APs que cargo el usuario cruzando por MAC/BSSID; devuelve la fila del listado con nombre, ubicacion, IP, etc. Usala para "a que AP de mi listado estoy conectado". ||| Finds out which Wi-Fi AP this PC is connected to (scans) and looks it up in the AP list/file the user loaded, matching by MAC/BSSID; returns the row of the list with name, location, IP, etc. Use it for "which AP from my list am I connected to".
+Identifica el AP Wi-Fi al que esta conectado el equipo consultando la API de Meraki Dashboard por BSSID: devuelve nombre, serial y red del AP en Meraki. Requiere API key (el usuario la da con /meraki). ||| Identifies the Wi-Fi AP this PC is connected to by querying the Meraki Dashboard API by BSSID: returns name, serial and network of the AP in Meraki. Needs an API key (the user gives it with /meraki).
+Falta 'name' ||| Missing 'name'
+Funcion nativa desconocida: {0} ||| Unknown built-in function: {0}
+El comando usa {{0}} pero no esta en parameters ||| The command uses {{0}} but it is not in parameters
+Faltan parametros: ||| Missing parameters:
+- {0}: {1} | parametros: ||| - {0}: {1} | parameters:
+- {0} | hoja '{1}' | {2} filas | columnas: {3} ||| - {0} | sheet '{1}' | {2} rows | columns: {3}
+{0} > {1}, fila {2} ||| {0} > {1}, row {2}
+API key (nube) ||| API key (cloud)
+controlador local / Cloud Key / UniFi OS ||| local controller / Cloud Key / UniFi OS
+API de Aruba Central (OAuth) ||| Aruba Central API (OAuth)
+controlador local / Omada Cloud ||| local controller / Omada Cloud
+API del controlador ||| Controller API
+API del controlador (RESTCONF/DNAC) ||| Controller API (RESTCONF/DNAC)
+API token (nube) ||| API token (cloud)
+API del FortiGate ||| FortiGate API
+API (nube) ||| API (cloud)
+API (nube/local) ||| API (cloud/local)
+OUI (MAC virtual) ||| OUI (virtual MAC)
+SSID: {0}   BSSID: {1}   {2} canal {3} ||| SSID: {0}   BSSID: {1}   {2} channel {3}
+<- probable ||| <- likely
+identificacion via Meraki ||| identification via Meraki
+{0} (solo una etiqueta de este programa, NO es el nombre real del AP) ||| {0} (only a label of this program, NOT the real AP name)
+API de Meraki: {0} ||| Meraki API error: {0}
+El archivo NO tiene columnas con MAC ni IP de los AP, asi que no se puede contrastar con el AP conectado: el escaneo Wi-Fi solo aporta BSSID (MAC), SSID, canal y senal, y esos datos no estan en el archivo. Dile al usuario que necesita una columna con la MAC (o BSSID) o la IP del AP, y que datos del archivo SI podria darle (nombre, serie, etc.) si se identifica el AP por otra via. ||| The file has NO columns with the MAC or IP of the APs, so it cannot be matched against the connected AP: the Wi-Fi scan only gives the BSSID (MAC), SSID, channel and signal, and those data are not in the file. Tell the user a column with the MAC (or BSSID) or the IP of the AP is needed, and which data of the file it COULD give (name, serial, etc.) if the AP is identified another way.
+El archivo tiene columna MAC pero ninguna se parece a los BSSID de este AP: puede que este AP no figure en el listado, o que use otra MAC distinta (MAC virtual). ||| The file has a MAC column but none looks like the BSSIDs of this AP: this AP may not be in the list, or it may use a different MAC (virtual MAC).
+El archivo tiene IPs pero ninguna corresponde a un equipo de la tabla ARP cuya MAC se parezca a los BSSID del AP (el AP puede estar en otra subred o no estar en la cache ARP: prueba antes ping_sweep). ||| The file has IPs but none belongs to a device of the ARP table whose MAC looks like the BSSIDs of the AP (the AP may be in another subnet or not in the ARP cache: try ping_sweep first).
+Si el AP lo gestiona una consola (Meraki, UniFi, Aruba...), el usuario puede escribir /api para ver el fabricante detectado y las integraciones, y /api <n> para identificar el AP exacto en la consola. ||| If the AP is managed by a console (Meraki, UniFi, Aruba...), the user can type /api to see the detected vendor and the integrations, and /api <n> to identify the exact AP in the console.
+la MAC (o IP+MAC) del archivo coincide con un BSSID del AP ||| the MAC (or IP+MAC) of the file matches a BSSID of the AP
+MAC en el mismo bloque que los BSSID del AP (cambia solo el ultimo octeto; tipico MAC base vs BSSID por SSID/banda) ||| MAC in the same block as the AP BSSIDs (only the last octet changes; typical base MAC vs BSSID per SSID/band)
+solo coinciden los octetos 4-5 (OUI distinto, posible MAC virtual o cableada); verificar con otros datos ||| only octets 4-5 match (different OUI, possible virtual or wired MAC); verify with other data
+AP identificado por la API de Meraki a partir de sus BSSID y localizado en el archivo por su serial ||| AP identified by the Meraki API from its BSSIDs and found in the file by its serial
+{0} filas con el mismo nivel de confianza: puede haber varios candidatos; ordenadas por cercania de MAC. ||| {0} rows with the same confidence level: there may be several candidates; sorted by MAC closeness.
+parametros: ||| parameters:
+fuente: {0} ||| source: {0}
+wifi   (atajo sin IA: AP conectado, MAC de emision, seguridad, velocidad y todos los BSSID del mismo SSID) ||| wifi   (shortcut without AI: connected AP, radio MAC, security, speed and every BSSID of the same SSID)
+/rapido                  menu de acciones y presets SIN IA (numerado, con parametros guiados) ||| /quick                   menu of actions and presets WITHOUT AI (numbered, with guided parameters)
+/herramientas            herramientas externas (nmap, tshark...) y su estado ||| /tools                   external tools (nmap, tshark...) and their status
+/config   /nuevo   /selftest ||| /config   /new   /selftest
+Salida solicitada ||| Exit requested
+Modelos: {0}. En uso: {1} ||| Models: {0}. In use: {1}
+Modelo cambiado a {0}. ||| Model changed to {0}.
+'{0}' es ambiguo: {1} ||| '{0}' is ambiguous: {1}
+FALTA la herramienta '{0}', necesaria para '{1}'. Instalala desde NetAgent (/instalar {2}). ||| MISSING tool '{0}', needed for '{1}'. Install it from NetAgent (/install {2}).
+(el modelo escribio la accion '{0}' en vez de llamarla: se ejecuta) ||| (the model wrote the action '{0}' instead of calling it: it is run)
+Faltan parametros ||| Missing parameters
+Acciones por defecto validas ||| Valid default actions
+Catalogo nmap ||| nmap catalog
+Fuzzy modelo ||| Fuzzy model
+Regex interfaz ||| Interface regex
+Regex todas interfaces ||| All-interfaces regex
+Regex salir ||| Exit regex
+Regex cambio modelo ||| Model switch regex
+CSV ; con comillas ||| CSV ; with quotes
+MACs en texto ||| MACs in text
+MacRel exacta/bloque/parcial ||| MacRel exact/block/partial
+Lector xlsx (hojas, compartidas, columnas vacias) ||| xlsx reader (sheets, shared strings, empty columns)
+Lector xlsx: {0} ||| xlsx reader: {0}
+Tipos de columna (sin MAC/IP) ||| Column types (no MAC/IP)
+Tipos de columna (MAC/IP) ||| Column types (MAC/IP)
+Freq canal 36 = 5180 ||| Freq channel 36 = 5180
+Freq canal 6 = 2437 ||| Freq channel 6 = 2437
+WifiEnrich conectado/dBm ||| WifiEnrich connected/dBm
+Mi Wi-Fi: AP, BSSID y senal ||| My Wi-Fi: AP, BSSID and signal
+Hay internet? ||| Is there Internet?
+Mis IPs publicas ||| My public IPs
+Equipos vivos de mi red ||| Live devices on my network
+Ping a 8.8.8.8 ||| Ping 8.8.8.8
+Resolver google.com ||| Resolve google.com
+El preset necesita un nombre. ||| The preset needs a name.
+La accion '{0}' no existe. ||| The action '{0}' does not exist.
+No hay un preset propio llamado '{0}'. ||| There is no preset of yours called '{0}'.
+(ENTER = valor por defecto / omitir,  ! = cancelar) ||| (ENTER = default value / skip,  ! = cancel)
+[opcional] ||| [optional]
+Obligatorio. ||| Required.
+NETAGENT - ACCIONES RAPIDAS (sin IA) ||| NETAGENT - QUICK ACTIONS (no AI)
+PRESETS  (P1, P2... para ejecutar) ||| PRESETS  (P1, P2... to run)
+Nada coincide con el filtro. ||| Nothing matches the filter.
+[n] ejecutar accion  [Pn] preset  [Dn] borrar preset  [texto] filtrar  [L] quitar filtro  [A] opciones avanzadas  [V] volver   ([!] = pide confirmacion) ||| [n] run action  [Pn] preset  [Dn] delete preset  [text] filter  [L] clear filter  [A] advanced options  [V] back   ([!] = asks for confirmation)
+Borrar el preset '{0}'? ||| Delete the preset '{0}'?
+Solo se pueden borrar tus presets (marcados con *). ||| Only your presets (marked with *) can be deleted.
+Opcion no valida. ||| Invalid option.
+Valores del preset: ||| Preset values:
+ENTER = ejecutar, E = cambiar valores, ! = cancelar ||| ENTER = run, E = change values, ! = cancel
+Guardar estos valores como preset? ||| Save these values as a preset?
+Nombre del preset [ ||| Preset name [
+Preset '{0}' guardado. ||| Preset '{0}' saved.
+ENTER para continuar ||| ENTER to continue
+descubrimiento y escaneos detallados ||| discovery and detailed scans
+Nombre ||| Name
+Interfaz ||| Interface
+IP local ||| Local IP
+Puntos de acceso (BSSID) ||| Access points (BSSID)
+Conectado a ||| Connected to
+Redes ||| Networks
+Equipos activos ||| Hosts up
+Direcciones escaneadas ||| Addresses scanned
+IPs unicas ||| Unique IPs
+IP publica IPv4 ||| Public IPv4
+IP publica IPv6 ||| Public IPv6
+Por interfaz ||| By interface
+Interfaz seleccionada ||| Selected interface
+BSSID del AP ||| AP BSSID
+Frecuencia (MHz) ||| Frequency (MHz)
+Senal (%) ||| Signal (%)
+Senal (dBm aprox.) ||| Signal (approx. dBm)
+Velocidad RX (Mbps) ||| RX rate (Mbps)
+Velocidad TX (Mbps) ||| TX rate (Mbps)
+MAC del adaptador ||| Adapter MAC
+Fabricante del AP ||| AP vendor
+MAC virtual ||| Virtual MAC
+Autenticacion ||| Authentication
+Conectado ||| Connected
+Banda ||| Band
+Canal ||| Channel
+Fabricante ||| Vendor
+Fabricante probable ||| Likely vendor
+Nivel de seguridad ||| Security level
+Cifrado ||| Cipher
+Calidad ||| Quality
+Generacion ||| Generation
+Estado ||| Status
+Descripcion ||| Description
+Utilizacion del canal ||| Channel utilization
+Clientes ||| Clients
+AP conectado ||| Connected AP
+Grupo de AP ||| AP group
+AP en Meraki ||| AP in Meraki
+APs en el mismo canal ||| Co-channel APs
+APs del mismo SSID ||| APs of the same SSID
+BSSID del mismo SSID ||| BSSIDs of the same SSID
+BSSID coincidentes ||| Matching BSSIDs
+BSSID comparado ||| BSSID compared
+BSSID comparados ||| BSSIDs compared
+MAC comparada ||| MAC compared
+Confianza ||| Confidence
+Criterio ||| Criterion
+Motivo ||| Reason
+Nota ||| Note
+Origen ||| Source
+Consola ||| Console
+Consola probable ||| Likely console
+Organizacion ||| Organization
+Archivo ||| File
+Archivos ||| Files
+Hoja ||| Sheet
+Fila ||| Row
+Filas ||| Rows
+Filas totales ||| Total rows
+Columnas ||| Columns
+Tipos de columna ||| Column types
+Consulta ||| Query
+Total de coincidencias ||| Total matches
+Etiqueta interna ||| Internal label
+Diagnostico del archivo ||| File diagnostics
+MAC de ejemplo en el archivo ||| Sample MACs in the file
+Desde ||| From
+Ruta ||| Path
+Puerto ||| Port
+Servicio ||| Service
+Red ||| Network
+Ubicacion ||| Location
+Modelo ||| Model
+Tipo ||| Type
+Riesgo ||| Risk
+Accion ||| Action
+Herramienta ||| Tool
+Licencia ||| License
+Activo ||| Active
+Prefijo ||| Prefix
+Can ||| Ch
+Seg. ||| Sec.
+Aut. ||| Auth
+Interrumpido. ||| Interrupted.
+Detalle activado. ||| Detail on.
+Detalle desactivado. ||| Detail off.
+Comando: winget {0} ||| Command: winget {0}
+Faltan parametros: {0} ||| Missing parameters: {0}
+[OK]   Faltan parametros ||| [OK]   Missing parameters
+[FALLO] Faltan parametros ||| [FAIL] Missing parameters
+[OK]   Acciones por defecto validas ||| [OK]   Valid default actions
+[FALLO] Acciones por defecto validas ||| [FAIL] Valid default actions
+[OK]   Catalogo nmap ||| [OK]   nmap catalog
+[FALLO] Catalogo nmap ||| [FAIL] nmap catalog
+[OK]   Fuzzy modelo ||| [OK]   Fuzzy model
+[FALLO] Fuzzy modelo ||| [FAIL] Fuzzy model
+[OK]   Regex interfaz ||| [OK]   Interface regex
+[FALLO] Regex interfaz ||| [FAIL] Interface regex
+[OK]   Regex todas interfaces ||| [OK]   All-interfaces regex
+[FALLO] Regex todas interfaces ||| [FAIL] All-interfaces regex
+[OK]   Regex salir ||| [OK]   Exit regex
+[FALLO] Regex salir ||| [FAIL] Exit regex
+[OK]   Regex cambio modelo ||| [OK]   Model switch regex
+[FALLO] Regex cambio modelo ||| [FAIL] Model switch regex
+[OK]   CSV ; con comillas ||| [OK]   CSV ; with quotes
+[FALLO] CSV ; con comillas ||| [FAIL] CSV ; with quotes
+[OK]   MACs en texto ||| [OK]   MACs in text
+[FALLO] MACs en texto ||| [FAIL] MACs in text
+[OK]   MacRel exacta/bloque/parcial ||| [OK]   MacRel exact/block/partial
+[FALLO] MacRel exacta/bloque/parcial ||| [FAIL] MacRel exact/block/partial
+[OK]   Lector xlsx (hojas, compartidas, columnas vacias) ||| [OK]   xlsx reader (sheets, shared strings, empty columns)
+[FALLO] Lector xlsx (hojas, compartidas, columnas vacias) ||| [FAIL] xlsx reader (sheets, shared strings, empty columns)
+[OK]   Tipos de columna (sin MAC/IP) ||| [OK]   Column types (no MAC/IP)
+[FALLO] Tipos de columna (sin MAC/IP) ||| [FAIL] Column types (no MAC/IP)
+[OK]   Tipos de columna (MAC/IP) ||| [OK]   Column types (MAC/IP)
+[FALLO] Tipos de columna (MAC/IP) ||| [FAIL] Column types (MAC/IP)
+[OK]   Freq canal 36 = 5180 ||| [OK]   Freq channel 36 = 5180
+[FALLO] Freq canal 36 = 5180 ||| [FAIL] Freq channel 36 = 5180
+[OK]   Freq canal 6 = 2437 ||| [OK]   Freq channel 6 = 2437
+[FALLO] Freq canal 6 = 2437 ||| [FAIL] Freq channel 6 = 2437
+[OK]   WifiEnrich conectado/dBm ||| [OK]   WifiEnrich connected/dBm
+[FALLO] WifiEnrich conectado/dBm ||| [FAIL] WifiEnrich connected/dBm
+Valores del preset: {0} ||| Preset values: {0}
+Nombre del preset [{0} ||| Preset name [{0}
+No se detecto ninguna red local activa{0} ||| No active local network detected{0}
+HTTPS GET a {0} ||| HTTPS GET to {0}
+requiere (se ofrecera instalar): {0} ||| requires (installation will be offered): {0}
 '@ }
 
 function AI-I18nDir { return (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'ITToolBox\i18n') }

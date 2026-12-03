@@ -263,6 +263,14 @@ function UI-BuildState {
         $mod = [ordered]@{ tag = [string]$script:NA_ModuleTag; trust = [string]$script:NA_ModuleTrust; pref = (Get-NetAgentPref) }
         if (-not $script:NA_Loaded) { return [ordered]@{ loaded = $false; module = $mod; error = [string]$script:NA_LoadError; url = [string]$script:NA_State.Config.Url; model = [string]$script:NA_State.Config.Model; actions = @(); presets = @(); deleted = @($script:NA_State.Deleted).Count } }
         $cat = NA-WebCatalog
+        # module texts are English (older modules: Spanish): show them in the UI language
+        if ($script:AI_TrActive) {
+            foreach ($a in @($cat.actions)) {
+                try { $a.description = AI-Tr ([string]$a.description) } catch { }
+                foreach ($p in @($a.props)) { try { $p.description = AI-Tr ([string]$p.description) } catch { } }
+            }
+            foreach ($p in @($cat.presets)) { if ($p.builtin) { try { $p.name = AI-Tr ([string]$p.name) } catch { } } }
+        }
         [ordered]@{ loaded = $true; module = $mod; error = ''; url = [string]$script:NA_State.Config.Url; model = [string]$script:NA_State.Config.Model; actions = $cat.actions; presets = $cat.presets; deleted = @($script:NA_State.Deleted).Count }
     } @{ loaded = $false; error = ''; url = ''; model = ''; actions = @(); presets = @(); deleted = 0 }
     $o.actions = @(UI-Try {

@@ -447,7 +447,7 @@ Check 'netagent wifi panel: connected AP, same-SSID BSSIDs, security level' {
     $lines = @(NA-Render ([ordered]@{ connected = $c; access_points = $aps; notes = @() }))
     $txt = ($lines | ForEach-Object { if ($_ -is [string]) { $_ } else { ($_.Segs | ForEach-Object { $_.T }) -join '' } }) -join "`n"
     $open = (NA-SecLevel 'Open' 'None').Color; $w3 = (NA-SecLevel 'WPA3-Personal' 'CCMP').Color; $tk = (NA-SecLevel 'WPA2-Personal' 'TKIP').Color
-    $txt -match 'AA:BB:CC:00:00:01' -and $txt -match 'CONECTADO' -and $txt -match 'Wi-Fi 6 \(802.11ax\)' -and $txt -match "MISMO SSID 'Corp'" -and $txt -match 'OTRAS REDES' -and $txt -match '-40%' -and $txt -match 'Muy buena \(WPA3\)' -and $open -eq 'Red' -and $w3 -eq 'Green' -and $tk -eq 'Yellow' -and (NA-WifiGen '802.11ax' '6 GHz') -match '6E' -and $text.Contains("NA-Dispatch 'wifi_info' @{}")
+    $txt -match 'AA:BB:CC:00:00:01' -and $txt -match 'CONNECTED' -and $txt -match 'Wi-Fi 6 \(802.11ax\)' -and $txt -match "SAME SSID 'Corp'" -and $txt -match 'OTHER VISIBLE NETWORKS' -and $txt -match '-40%' -and $txt -match 'Very good \(WPA3\)' -and $open -eq 'Red' -and $w3 -eq 'Green' -and $tk -eq 'Yellow' -and (NA-WifiGen '802.11ax' '6 GHz') -match '6E' -and $text.Contains("NA-Dispatch 'wifi_info' @{}")
 }
 
 Check 'netagent without AI: presets, guided prompts, web catalog, no-AI entry' {
@@ -482,12 +482,29 @@ Check 'ai mode: netagent_run / netagent_list / call_function bridge' {
     $p1 = & $d['netagent_run'].plan @{ action = 'wifi_info' }
     $p2 = & $d['netagent_run'].plan @{ action = 'ping_host' }
     $p3 = & $d['netagent_run'].plan @{ action = 'nope' }
-    $p4 = & $d['netagent_run'].plan @{ preset = 'Ping a 8.8.8.8' }
+    $p4 = & $d['netagent_run'].plan @{ preset = 'Ping 8.8.8.8' }
     $ScriptPath = $path
     $c1 = & $d['call_function'].plan @{ function = 'NA-WifiGen'; args = @('scan=true') }
     $c2 = & $d['call_function'].plan @{ function = 'Get-ChildItem' }
     $c3 = & $d['call_function'].plan @{ function = 'x; calc' }
     $have -and ([string]$l -match 'wifi_info') -and $p1.Risk -eq 'safe' -and @($p2.Needs).Count -eq 1 -and $p3.Error -and $p4.Ctx.Args['host'] -eq '8.8.8.8' -and $c1.Ctx.Name -eq 'NA-WifiGen' -and $c1.Ctx.Splat['scan'] -eq $true -and $c2.Error -and $c3.Error -and $d['call_function'].risk -eq 'danger'
+}
+
+Check 'netagent i18n: English module texts, Spanish via es-ES, old Spanish module texts in English' {
+    function NA-SaveState { }
+    $script:NA_State = NA-NewState; NA-LoadActions
+    $oldActive = $script:AI_TrActive; $oldLang = $script:AI_Lang
+    try {
+        $d = NA-DescOf $script:NA_Actions['ipconfig_all']
+        $en1 = ($d -like "Shows this PC's full IP configuration*") -and (@(NA-BuiltinPresets | Where-Object { $_['name'] -eq 'My public IPs' }).Count -eq 1)
+        AI-TrLoad 'es-ES'; $script:AI_TrActive = $true
+        $es1 = (AI-Tr $d) -like 'Muestra la configuracion IP completa*'
+        $es2 = (AI-Tr 'Selected interface: Wi-Fi (10.0.0.5). Network actions will use only this interface.') -eq 'Interfaz seleccionada: Wi-Fi (10.0.0.5). Las acciones de red usaran solo esta interfaz.'
+        $es3 = ((AI-Tr 'My public IPs') -eq 'Mis IPs publicas') -and ((AI-Tr 'Band') -eq 'Banda') -and ((AI-Tr 'CONNECTED NOW') -eq 'CONECTADO AHORA')
+        AI-TrLoad 'en-US'
+        $en2 = ((AI-Tr 'Muestra la configuracion IP completa del equipo (adaptadores, gateway, DNS, DHCP).') -like 'Shows*') -and ((AI-Tr 'Mis IPs publicas') -eq 'My public IPs')
+        $en1 -and $es1 -and $es2 -and $es3 -and $en2
+    } finally { AI-TrLoad $oldLang; $script:AI_TrActive = $oldActive }
 }
 
 Check 'netagent advanced: edit, duplicate, delete, reset, titles, export-ready, AI description' {

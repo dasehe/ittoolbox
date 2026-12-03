@@ -3,6 +3,17 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.36.0:
+  CHG   NetAgent module: English is now its source language, like the rest of ITToolBox. Action and
+        parameter descriptions, built-in presets, panels, messages, help, self-test names and the AI
+        prompts were Spanish-only and showed untranslated with the program in English. Spanish (Spain)
+        comes from the built-in es-ES dictionary; anything not translated falls back to English.
+  FIX   Web UI, NetAgent page: action and parameter descriptions and the built-in preset names are shown
+        in the UI language (they were not translated).
+  CHG   The en-US dictionary also maps the texts of the older (Spanish) modules v4.34.0-v4.35.0, so a
+        fixed older module version shows in English too. NetAgent slash commands keep their Spanish
+        names and English aliases (/help, /actions, /file...); the help lists the English ones.
+
 CHANGELOG v4.35.0:
   NEW   NetAgent module version: by default ITToolBox uses the LATEST published module (it asks GitHub for
         the version tags when NetAgent is opened; if that tag has no module it falls back to the previous
