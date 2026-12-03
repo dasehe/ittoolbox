@@ -256,7 +256,9 @@ function UI-BuildState {
     } @{ lang = 'en-US'; providers = @() }
     $o.netagent = UI-Try {
         if ($null -eq $script:NA_State) { NA-LoadState }
-        # the module is loaded on demand (netagent.load): until then only the saved settings are known
+        # the module is loaded on demand (netagent.load, a task that may run in a separate process and
+        # leaves a verified copy in the cache): pick up a local copy here, never download from this thread
+        if (-not $script:NA_Loaded) { [void](Use-NetAgent -Quiet -LocalOnly) }
         if (-not $script:NA_Loaded) { return [ordered]@{ loaded = $false; error = [string]$script:NA_LoadError; url = [string]$script:NA_State.Config.Url; model = [string]$script:NA_State.Config.Model; actions = @(); presets = @(); deleted = @($script:NA_State.Deleted).Count } }
         $cat = NA-WebCatalog
         [ordered]@{ loaded = $true; error = ''; url = [string]$script:NA_State.Config.Url; model = [string]$script:NA_State.Config.Model; actions = $cat.actions; presets = $cat.presets; deleted = @($script:NA_State.Deleted).Count }
@@ -5176,13 +5178,19 @@ function naListHtml(act, cur) {
     }).join('');
   }).join('');
 }
-function naLoad() {
+function naLoad(manual) {
+  if (manual) { S.naTries = 0; }
+  S.naTries = (S.naTries || 0) + 1;
   S.naLoadFailed = false; S.naLoading = true; render(true);
   job('netagent.load', {}, 'NetAgent - ' + t('Loading the module'), { silent: false }).then(function (r) {
-    S.naLoading = false; S.naLoadFailed = !(r && r.state === 'done'); render(true);
-  }, function () { S.naLoading = false; S.naLoadFailed = true; render(true); });
+    var ok = r && r.state === 'done';
+    return loadState().then(function () {
+      var na = st().netagent || {};
+      S.naLoading = false; S.naLoadFailed = !ok || (na.loaded === false && S.naTries >= 2); render(true);
+    });
+  }).catch(function () { S.naLoading = false; S.naLoadFailed = true; render(true); });
 }
-A.naLoad = function () { naLoad(); };
+A.naLoad = function () { naLoad(true); };
 PAGES.netagent = {
   render: function () {
     var na = st().netagent || {};

@@ -1,8 +1,8 @@
-# ITToolBox v4.34.0 - Product documentation and user manual
+# ITToolBox v4.34.1 - Product documentation and user manual
 
 **Language:** English · [Español (España)](Documentacion.md)
 
-> Documented version: **4.34.0** (script `ITToolBox.ps1` on GitHub `dasehe/ittoolbox`). This document is updated with every new version.
+> Documented version: **4.34.1** (script `ITToolBox.ps1` on GitHub `dasehe/ittoolbox`). This document is updated with every new version.
 
 ---
 
@@ -350,6 +350,7 @@ Conventions: in lists, **number** = tick / untick, **T** = all, action letter = 
 
 | Version | Main changes |
 |---|---|
+| **4.34.1** | Web NetAgent page no longer stays on "Loading the NetAgent module..." (the download runs in a separate process; the server now uses the verified local copy) and stops with Retry after a failure. Scheduled tasks created while running as SYSTEM now run as SYSTEM. |
 | **4.34.0** | NetAgent becomes an on-demand module (`modules/ITToolBox.NetAgent.ps1`): downloaded from the version's GitHub tag the first time it is used, SHA-256 checked, loaded into ITToolBox; settings stay in the script. |
 | **4.33.2** | Agent update without the smoke test on the target (it helped trigger the Defender false positive `Trojan:Win32/Powbr.A!MTB`); SHA-256, syntax check, backup and rollback unchanged. |
 | **4.33.1** | English by default with Spanish (Spain) option made explicit in the language menus; documentation in English (default) and Spanish (Spain). |

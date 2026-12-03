@@ -256,7 +256,9 @@ function Register-ItbTask {
     $act = New-ScheduledTaskAction -Execute $exe -Argument $arg
     $t = [datetime]::ParseExact($At, 'H:mm', [Globalization.CultureInfo]::InvariantCulture)
     $trg = if ($Every -eq 'Weekly') { New-ScheduledTaskTrigger -Weekly -DaysOfWeek $Day -At $t } else { New-ScheduledTaskTrigger -Daily -At $t }
-    if ($RunAs -eq 'System') { $pr = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest }
+    # Already running as SYSTEM (agent, remote session, scheduled run): there is no interactive user to run as
+    $isSystem = $false; try { $isSystem = [Security.Principal.WindowsIdentity]::GetCurrent().IsSystem } catch { }
+    if ($RunAs -eq 'System' -or $isSystem) { $pr = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest }
     else { $pr = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Highest }
     $set = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 4) -MultipleInstances IgnoreNew
     $name = "ITToolBox - $Kind"

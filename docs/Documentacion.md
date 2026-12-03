@@ -1,8 +1,8 @@
-# ITToolBox v4.34.0 - Documentacion de producto y manual de usuario
+# ITToolBox v4.34.1 - Documentacion de producto y manual de usuario
 
 **Idioma:** [English](Documentation.md) · Español (España)
 
-> Version documentada: **4.34.0** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
+> Version documentada: **4.34.1** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
 
 ---
 
@@ -355,6 +355,7 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 
 | Version | Cambios principales |
 |---|---|
+| **4.34.1** | La pagina web de NetAgent ya no se queda en "Cargando el modulo NetAgent..." (la descarga va en un proceso aparte; el servidor usa ahora la copia local verificada) y tras un fallo se para con Reintentar. Las tareas programadas creadas al ejecutarse como SYSTEM ahora se ejecutan como SYSTEM. |
 | **4.34.0** | NetAgent pasa a ser un modulo bajo demanda (`modules/ITToolBox.NetAgent.ps1`): se descarga de la etiqueta de GitHub de la version la primera vez que se usa, se comprueba su SHA-256 y se carga integrado en ITToolBox; los ajustes siguen en el script. |
 | **4.33.2** | Actualizacion de agentes sin la prueba previa en el destino (contribuia al falso positivo de Defender `Trojan:Win32/Powbr.A!MTB`); SHA-256, sintaxis, backup y rollback sin cambios. |
 | **4.33.1** | Ingles por defecto con la opcion Espanol (Espana) explicita en los menus de idioma; documentacion en ingles (por defecto) y espanol (Espana). |

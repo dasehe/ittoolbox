@@ -507,7 +507,7 @@ Check 'remote box: per-PC default credential, export without passwords, import m
 }
 
 Check 'scheduled tasks: SYSTEM option wired (console, web, AI) and Remote section in export order' {
-    $text.Contains('if ($RunAs -eq ''System'') { $pr = New-ScheduledTaskPrincipal -UserId ''SYSTEM''') -and $text.Contains('-RunAs $ra -Pcs $wp;') -and $text.Contains('runas: v.runas') -and $text.Contains('-RunAs $ctx.RunAs') -and ($script:DataSectionOrder -contains 'Remote')
+    $text.Contains('if ($RunAs -eq ''System'' -or $isSystem) { $pr = New-ScheduledTaskPrincipal -UserId ''SYSTEM''') -and $text.Contains('-RunAs $ra -Pcs $wp;') -and $text.Contains('runas: v.runas') -and $text.Contains('-RunAs $ctx.RunAs') -and ($script:DataSectionOrder -contains 'Remote')
 }
 
 Check 'agent start screen: [S] stops the service without restarting it, [T] starts it' {

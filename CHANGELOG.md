@@ -3,6 +3,14 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.34.1:
+  FIX   Web UI, NetAgent page: the module download runs as a task in a separate process, so the web
+        server never saw it loaded and the page kept showing "Loading the NetAgent module...". The server
+        now picks up the verified local copy (never downloads itself) and the page stops after a failed
+        attempt with the reason and a Retry button.
+  FIX   Scheduled tasks created while ITToolBox runs as SYSTEM (agent, remote session) failed: there is
+        no interactive user, so they now run as SYSTEM.
+
 CHANGELOG v4.34.0:
   CHG   NetAgent is now an on-demand module: its code moved from ITToolBox.ps1 to
         modules/ITToolBox.NetAgent.ps1. The first time NetAgent is opened (console menu [7], web page,

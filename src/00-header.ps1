@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.34.0
+    ITToolBox v4.34.1
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -61,6 +61,14 @@
                    Description, Code }
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
+
+    CHANGELOG v4.34.1:
+      FIX   Web UI, NetAgent page: the module download runs as a task in a separate process, so the web
+            server never saw it loaded and the page kept showing "Loading the NetAgent module...". The server
+            now picks up the verified local copy (never downloads itself) and the page stops after a failed
+            attempt with the reason and a Retry button.
+      FIX   Scheduled tasks created while ITToolBox runs as SYSTEM (agent, remote session) failed: there is
+            no interactive user, so they now run as SYSTEM.
 
     CHANGELOG v4.34.0:
       CHG   NetAgent is now an on-demand module: its code moved from ITToolBox.ps1 to

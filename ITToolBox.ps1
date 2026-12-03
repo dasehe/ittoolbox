@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.34.0
+    ITToolBox v4.34.1
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -61,6 +61,14 @@
                    Description, Code }
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
+
+    CHANGELOG v4.34.1:
+      FIX   Web UI, NetAgent page: the module download runs as a task in a separate process, so the web
+            server never saw it loaded and the page kept showing "Loading the NetAgent module...". The server
+            now picks up the verified local copy (never downloads itself) and the page stops after a failed
+            attempt with the reason and a Retry button.
+      FIX   Scheduled tasks created while ITToolBox runs as SYSTEM (agent, remote session) failed: there is
+            no interactive user, so they now run as SYSTEM.
 
     CHANGELOG v4.34.0:
       CHG   NetAgent is now an on-demand module: its code moved from ITToolBox.ps1 to
@@ -753,7 +761,7 @@ try {
 try { $Host.UI.RawUI.BackgroundColor = "Black" } catch {}
 Clear-Host
 
-$SCRIPT_VERSION    = "4.34.0"
+$SCRIPT_VERSION    = "4.34.1"
 $script:CliArgs    = @($args)                # command line (-UI -Port N -Lan -NoBrowser -UISelfTest), read by Module 16
 $ScriptPath        = $PSCommandPath          # Path to this script (for self-modification)
 $script:AppsConfig = @()                     # App database (in memory)
@@ -3409,7 +3417,9 @@ function Register-ItbTask {
     $act = New-ScheduledTaskAction -Execute $exe -Argument $arg
     $t = [datetime]::ParseExact($At, 'H:mm', [Globalization.CultureInfo]::InvariantCulture)
     $trg = if ($Every -eq 'Weekly') { New-ScheduledTaskTrigger -Weekly -DaysOfWeek $Day -At $t } else { New-ScheduledTaskTrigger -Daily -At $t }
-    if ($RunAs -eq 'System') { $pr = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest }
+    # Already running as SYSTEM (agent, remote session, scheduled run): there is no interactive user to run as
+    $isSystem = $false; try { $isSystem = [Security.Principal.WindowsIdentity]::GetCurrent().IsSystem } catch { }
+    if ($RunAs -eq 'System' -or $isSystem) { $pr = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest }
     else { $pr = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Highest }
     $set = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 4) -MultipleInstances IgnoreNew
     $name = "ITToolBox - $Kind"
@@ -10200,11 +10210,12 @@ function Get-NetAgentModuleSha([string]$Path) {
 function Get-NetAgentModuleCache { return (Join-Path (Join-Path (Get-ItbRoot) 'modules') ("ITToolBox.NetAgent-$SCRIPT_VERSION.ps1")) }
 
 # Loads the module into this script's scope. Returns $true when NetAgent is ready; on failure
-# the reason is in $script:NA_LoadError (and is shown unless -Quiet).
+# the reason is in $script:NA_LoadError (and is shown unless -Quiet). -LocalOnly never downloads
+# (used by the web UI server, whose download runs as a task in a separate process).
 function Use-NetAgent {
-    param([switch]$Quiet)
+    param([switch]$Quiet, [switch]$LocalOnly)
     if ($script:NA_Loaded) { return $true }
-    $script:NA_LoadError = ''
+    if (-not $LocalOnly) { $script:NA_LoadError = '' }
     $want = [string]$script:NA_ModuleSha256
     $file = $null
     try {
@@ -10218,6 +10229,7 @@ function Use-NetAgent {
         $cache = Get-NetAgentModuleCache
         $cands += $cache
         foreach ($c in $cands) { if ((Test-Path -LiteralPath $c -PathType Leaf) -and ((Get-NetAgentModuleSha $c) -eq $want)) { $file = $c; break } }
+        if (-not $file -and $LocalOnly) { return $false }
         if (-not $file) {
             $url = "$($script:NA_ModuleBase)/v$SCRIPT_VERSION/modules/$($script:NA_ModuleFile)"
             Show-Progress -Activity 'NetAgent' -Status "Downloading the NetAgent module (v$SCRIPT_VERSION)..." -Percent 20 -Id 3
@@ -18055,7 +18067,9 @@ function UI-BuildState {
     } @{ lang = 'en-US'; providers = @() }
     $o.netagent = UI-Try {
         if ($null -eq $script:NA_State) { NA-LoadState }
-        # the module is loaded on demand (netagent.load): until then only the saved settings are known
+        # the module is loaded on demand (netagent.load, a task that may run in a separate process and
+        # leaves a verified copy in the cache): pick up a local copy here, never download from this thread
+        if (-not $script:NA_Loaded) { [void](Use-NetAgent -Quiet -LocalOnly) }
         if (-not $script:NA_Loaded) { return [ordered]@{ loaded = $false; error = [string]$script:NA_LoadError; url = [string]$script:NA_State.Config.Url; model = [string]$script:NA_State.Config.Model; actions = @(); presets = @(); deleted = @($script:NA_State.Deleted).Count } }
         $cat = NA-WebCatalog
         [ordered]@{ loaded = $true; error = ''; url = [string]$script:NA_State.Config.Url; model = [string]$script:NA_State.Config.Model; actions = $cat.actions; presets = $cat.presets; deleted = @($script:NA_State.Deleted).Count }
@@ -22975,13 +22989,19 @@ function naListHtml(act, cur) {
     }).join('');
   }).join('');
 }
-function naLoad() {
+function naLoad(manual) {
+  if (manual) { S.naTries = 0; }
+  S.naTries = (S.naTries || 0) + 1;
   S.naLoadFailed = false; S.naLoading = true; render(true);
   job('netagent.load', {}, 'NetAgent - ' + t('Loading the module'), { silent: false }).then(function (r) {
-    S.naLoading = false; S.naLoadFailed = !(r && r.state === 'done'); render(true);
-  }, function () { S.naLoading = false; S.naLoadFailed = true; render(true); });
+    var ok = r && r.state === 'done';
+    return loadState().then(function () {
+      var na = st().netagent || {};
+      S.naLoading = false; S.naLoadFailed = !ok || (na.loaded === false && S.naTries >= 2); render(true);
+    });
+  }).catch(function () { S.naLoading = false; S.naLoadFailed = true; render(true); });
 }
-A.naLoad = function () { naLoad(); };
+A.naLoad = function () { naLoad(true); };
 PAGES.netagent = {
   render: function () {
     var na = st().netagent || {};

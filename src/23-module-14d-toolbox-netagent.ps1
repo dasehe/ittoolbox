@@ -111,11 +111,12 @@ function Get-NetAgentModuleSha([string]$Path) {
 function Get-NetAgentModuleCache { return (Join-Path (Join-Path (Get-ItbRoot) 'modules') ("ITToolBox.NetAgent-$SCRIPT_VERSION.ps1")) }
 
 # Loads the module into this script's scope. Returns $true when NetAgent is ready; on failure
-# the reason is in $script:NA_LoadError (and is shown unless -Quiet).
+# the reason is in $script:NA_LoadError (and is shown unless -Quiet). -LocalOnly never downloads
+# (used by the web UI server, whose download runs as a task in a separate process).
 function Use-NetAgent {
-    param([switch]$Quiet)
+    param([switch]$Quiet, [switch]$LocalOnly)
     if ($script:NA_Loaded) { return $true }
-    $script:NA_LoadError = ''
+    if (-not $LocalOnly) { $script:NA_LoadError = '' }
     $want = [string]$script:NA_ModuleSha256
     $file = $null
     try {
@@ -129,6 +130,7 @@ function Use-NetAgent {
         $cache = Get-NetAgentModuleCache
         $cands += $cache
         foreach ($c in $cands) { if ((Test-Path -LiteralPath $c -PathType Leaf) -and ((Get-NetAgentModuleSha $c) -eq $want)) { $file = $c; break } }
+        if (-not $file -and $LocalOnly) { return $false }
         if (-not $file) {
             $url = "$($script:NA_ModuleBase)/v$SCRIPT_VERSION/modules/$($script:NA_ModuleFile)"
             Show-Progress -Activity 'NetAgent' -Status "Downloading the NetAgent module (v$SCRIPT_VERSION)..." -Percent 20 -Id 3
