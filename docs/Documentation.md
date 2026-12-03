@@ -1,8 +1,8 @@
-# ITToolBox v4.34.1 - Product documentation and user manual
+# ITToolBox v4.35.0 - Product documentation and user manual
 
 **Language:** English · [Español (España)](Documentacion.md)
 
-> Documented version: **4.34.1** (script `ITToolBox.ps1` on GitHub `dasehe/ittoolbox`). This document is updated with every new version.
+> Documented version: **4.35.0** (script `ITToolBox.ps1` on GitHub `dasehe/ittoolbox`). This document is updated with every new version.
 
 ---
 
@@ -137,6 +137,7 @@ Two roles inside the same script. Orders travel over **WinRM** (PowerShell remot
 ### 3.5 NetAgent (menu [7])
 Natural-language network agent on a local or LAN Ollama, **and a network tool usable without AI**. `[1]` quick actions and presets (no AI), `[2]` agent with AI, `[3]` offline self-test, `[4]` advanced options.
 - **On-demand module (4.34.0):** the NetAgent code is `modules/ITToolBox.NetAgent.ps1`, not part of `ITToolBox.ps1`. The first time NetAgent is opened (console, web, AI) it is taken from a `modules` folder next to the script, from the cache (`<data folder>\modules\ITToolBox.NetAgent-<version>.ps1`) or downloaded from `https://raw.githubusercontent.com/dasehe/ittoolbox/v<version>/modules/ITToolBox.NetAgent.ps1`, and loaded only if its SHA-256 matches the one built into the script (`$script:NA_ModuleSha256`). The web page shows *Loading the NetAgent module...* and the download in the task panel, then opens as before. Settings, custom actions and presets are still stored in the script (NETAGENT block).
+- **Module version (4.35.0):** by default the **latest published** module is used (the version tags are read from GitHub when NetAgent is opened; if the newest tag has no module, the previous one is used). Console `[7]` > `[5]` and web NetAgent > *Module version* show the last 3 tags (latest published, this ITToolBox, loaded) to fix one, or *Always the latest published*. The choice is the NetAgent setting `ModuleVersion`. Versions known to this ITToolBox are checked against their built-in SHA-256 (`$script:NA_ModuleHashes`); newer ones against the `.sha256` file published in the same tag. A module with another API is not loaded.
 - **Without AI (4.30.0):** `Invoke-NetAgent -NoAI` / `[1]`; inside the AI chat, `/rapido`. Numbered list of actions by group (Local network, Wi-Fi, Discovery, Diagnostics, DNS, Connections & security, Files, Other); parameters are asked one by one with their default (`!` cancels) and `[!]` actions are confirmed according to their risk. **Presets** = action + values: 6 built in (My Wi-Fi, Internet?, public IPs, live hosts, ping 8.8.8.8, resolve google.com) and your own (`P<n>` runs, `E` changes values on the fly, `D<n>` deletes yours). Stored in `NA_State.Presets` and exported with the settings (NetAgent group). Web: NetAgent page with the action list, presets and a form (`netagent.plan` / `netagent.run` / `netagent.preset`; preview and confirmation before risky actions).
 - **Advanced options (4.31.0):** console `[7]` > `[4]` (or `[A]` in the quick menu) and web NetAgent > *Advanced options*: **create, edit, duplicate and delete actions** (title, description, risk, powershell / cmd interpreter, command with `{name}` placeholders that become parameters, timeout and parameters `name | type | required/optional | description`). Built-in command actions can be fully edited (a modified copy with the same name; *Restore original* removes it); native-code ones are duplicated to change title, description, risk or parameters; deleting a built-in can be undone (*Bring back deleted built-ins*). Everything is saved in the app and travels with settings export / import (NetAgent group: `Custom`, `Deleted`, `Presets`). Actions are shown with a **readable title**, by group, sorted and searchable. An action without a description is described by what it runs, and the AI (`netagent_list` / `netagent_run`, and the NetAgent chat) works out whether it is what the user needs.
 - **NetAgent web page (4.31.0):** at the top the **Start NetAgent** button, *Advanced options*, self-test and the provider / model; below, actions and presets.
@@ -320,7 +321,7 @@ Conventions: in lists, **number** = tick / untick, **T** = all, action letter = 
 |---|---|
 | "Winget not detected" | Install *App Installer* from Microsoft Store or let the script try |
 | "The script ... requires elevation" | Open PowerShell as Administrator |
-| NetAgent does not open: *NetAgent module not available* | No access to GitHub (or a proxy blocks raw.githubusercontent.com): copy `modules/ITToolBox.NetAgent.ps1` of the same version into a `modules` folder next to `ITToolBox.ps1`. *Integrity check failed*: the file is not the one of this version; download it again from the `v<version>` tag |
+| NetAgent does not open: *NetAgent module not available* | Pick another version (`[5]` / *Choose version*). No access to GitHub (or a proxy blocks raw.githubusercontent.com / api.github.com): copy `modules/ITToolBox.NetAgent.ps1` of the same version into a `modules` folder next to `ITToolBox.ps1`. *Integrity check failed*: the file is not the one of this version; download it again from the `v<version>` tag |
 | Defender blocks ITToolBox (e.g. `VirTool:PowerShell/Revwinrez.A`, `Trojan:Win32/Powbr.A!MTB` "This script contains malicious content") | False positive caused by WinRM / SYSTEM tasks: add an exclusion for the script folder (on agents `%ProgramData%\ITToolBox\Agent`, automatic since 4.32.1), restore the file from Protection history and, optionally, submit it to Microsoft as a false positive (WDSI) |
 | An app fails with a code other than 0 | `0x8A15002B` / `0x8A150061` = already installed; use `F` to force |
 | `Script path unavailable` | Run the file from disk in a writable folder (not through a pipe / stdin) |
@@ -350,6 +351,7 @@ Conventions: in lists, **number** = tick / untick, **T** = all, action letter = 
 
 | Version | Main changes |
 |---|---|
+| **4.35.0** | NetAgent module version: latest published by default (falls back to the previous tag), console `[7]` > `[5]` / web *Module version* to pick one of the last 3 tags; built-in or published SHA-256, API check. |
 | **4.34.1** | Web NetAgent page no longer stays on "Loading the NetAgent module..." (the download runs in a separate process; the server now uses the verified local copy) and stops with Retry after a failure. Scheduled tasks created while running as SYSTEM now run as SYSTEM. |
 | **4.34.0** | NetAgent becomes an on-demand module (`modules/ITToolBox.NetAgent.ps1`): downloaded from the version's GitHub tag the first time it is used, SHA-256 checked, loaded into ITToolBox; settings stay in the script. |
 | **4.33.2** | Agent update without the smoke test on the target (it helped trigger the Defender false positive `Trojan:Win32/Powbr.A!MTB`); SHA-256, syntax check, backup and rollback unchanged. |

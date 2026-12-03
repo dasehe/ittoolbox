@@ -258,10 +258,12 @@ function UI-BuildState {
         if ($null -eq $script:NA_State) { NA-LoadState }
         # the module is loaded on demand (netagent.load, a task that may run in a separate process and
         # leaves a verified copy in the cache): pick up a local copy here, never download from this thread
-        if (-not $script:NA_Loaded) { [void](Use-NetAgent -Quiet -LocalOnly) }
-        if (-not $script:NA_Loaded) { return [ordered]@{ loaded = $false; error = [string]$script:NA_LoadError; url = [string]$script:NA_State.Config.Url; model = [string]$script:NA_State.Config.Model; actions = @(); presets = @(); deleted = @($script:NA_State.Deleted).Count } }
+        $want = Get-NetAgentPref; if (-not $want) { $want = Get-NetAgentLastTag }
+        if (-not $script:NA_Loaded -or ($want -and $want -ne $script:NA_ModuleTag)) { [void](Use-NetAgent -Quiet -LocalOnly -Force) }
+        $mod = [ordered]@{ tag = [string]$script:NA_ModuleTag; trust = [string]$script:NA_ModuleTrust; pref = (Get-NetAgentPref) }
+        if (-not $script:NA_Loaded) { return [ordered]@{ loaded = $false; module = $mod; error = [string]$script:NA_LoadError; url = [string]$script:NA_State.Config.Url; model = [string]$script:NA_State.Config.Model; actions = @(); presets = @(); deleted = @($script:NA_State.Deleted).Count } }
         $cat = NA-WebCatalog
-        [ordered]@{ loaded = $true; error = ''; url = [string]$script:NA_State.Config.Url; model = [string]$script:NA_State.Config.Model; actions = $cat.actions; presets = $cat.presets; deleted = @($script:NA_State.Deleted).Count }
+        [ordered]@{ loaded = $true; module = $mod; error = ''; url = [string]$script:NA_State.Config.Url; model = [string]$script:NA_State.Config.Model; actions = $cat.actions; presets = $cat.presets; deleted = @($script:NA_State.Deleted).Count }
     } @{ loaded = $false; error = ''; url = ''; model = ''; actions = @(); presets = @(); deleted = 0 }
     $o.actions = @(UI-Try {
         if ($null -eq $script:AI_Actions) { AI-BuildActions }
@@ -1616,8 +1618,25 @@ function UI-BuildOps {
     UI-Op 'netagent.selftest' $true $false 'NetAgent self-test' { param($a) UI-NeedNetAgent; [void](Invoke-NetAgent -SelfTest) }
     UI-Op 'netagent.load' $true $false 'NetAgent module' {
         param($a)
-        if (-not (Use-NetAgent)) { throw $script:NA_LoadError }
-        Write-Host "  NetAgent module ready: $($script:NA_ModulePath)" -ForegroundColor Green
+        $v = UI-Str $a.version 20
+        if ($v -and $v -notmatch '^v\d+\.\d+\.\d+$') { throw 'Invalid version.' }
+        [void](Use-NetAgent -Refresh -Force -Version $v)
+        if (-not $script:NA_Loaded -or $script:NA_LoadError) { throw $(if ($script:NA_LoadError) { $script:NA_LoadError } else { 'NetAgent module not available.' }) }
+        Write-Host "  NetAgent module $($script:NA_ModuleTag) ready ($($script:NA_ModuleTrust)): $($script:NA_ModulePath)" -ForegroundColor Green
+    }
+    UI-Op 'netagent.versions' $false $false 'NetAgent module versions' {
+        param($a)
+        $rows = @(Get-NetAgentTags -Max 3 -Refresh)
+        UI-Result @{ pref = (Get-NetAgentPref); loaded = [string]$script:NA_ModuleTag; tags = @(foreach ($r in $rows) { [ordered]@{ tag = $r.Tag; latest = [bool]$r.Latest; known = [bool]$r.Known; own = [bool]$r.Own } }) }
+    }
+    UI-Op 'netagent.setVersion' $false $true 'NetAgent module version' {
+        param($a)
+        $v = UI-Str $a.version 20
+        if ($v -and $v -notmatch '^v\d+\.\d+\.\d+$') { throw 'Invalid version.' }
+        if ($null -eq $script:NA_State) { NA-LoadState }
+        $script:NA_State.Config.ModuleVersion = $v
+        NA-SaveState
+        UI-Result 1
     }
 
     # ---------------- Web UI itself ----------------
@@ -2908,7 +2927,10 @@ var ES = {
   'Press "Check installed" to list only the apps installed on this PC.': 'Pulsa "Comprobar instaladas" para ver solo las apps instaladas en este equipo.',
   'Show the Actions page (advanced)': 'Mostrar la p\u00e1gina Acciones (avanzado)', 'Advanced': 'Avanzado', 'Language and translation (classic menu)': 'Idioma y traducci\u00f3n (men\u00fa cl\u00e1sico)',
   'Natural-language network agent on a local or LAN Ollama: ping sweep, discovery, nmap, public IPs, Wi-Fi access points, DNS, traceroute...': 'Agente de red en lenguaje natural con Ollama local o en la LAN: barrido ping, descubrimiento, nmap, IPs p\u00fablicas, puntos de acceso Wi-Fi, DNS, traceroute...',
-  'Loading the module': 'Cargando el modulo', 'The NetAgent module could not be loaded.': 'No se pudo cargar el modulo NetAgent.', 'Retry': 'Reintentar',
+  'Loading the module': 'Cargando el modulo',
+  'Module': 'Modulo', 'Module version': 'Version del modulo', 'NetAgent module version': 'Version del modulo NetAgent', 'fixed version': 'version fija', 'latest published': 'ultima publicada', 'this ITToolBox': 'este ITToolBox', 'loaded': 'cargada', 'built-in checksum': 'checksum incorporado', 'checksum from the tag': 'checksum de la etiqueta', 'checksum published with the tag': 'checksum publicado en la etiqueta',
+  'Always the latest published (default)': 'Siempre la ultima publicada (por defecto)', 'Use this version': 'Usar esta version', 'Choose version': 'Elegir version', 'No versions found on GitHub.': 'No se encontraron versiones en GitHub.', 'Reading the versions from GitHub...': 'Leyendo las versiones de GitHub...',
+  'NetAgent module downloaded from the GitHub version tags. By default the latest published one is used.': 'Modulo NetAgent descargado de las etiquetas de version de GitHub. Por defecto se usa la ultima publicada.', 'The NetAgent module could not be loaded.': 'No se pudo cargar el modulo NetAgent.', 'Retry': 'Reintentar',
   'Loading the NetAgent module (downloaded from GitHub the first time, SHA-256 checked)...': 'Cargando el modulo NetAgent (se descarga de GitHub la primera vez y se comprueba su SHA-256)...',
   'Open NetAgent': 'Abrir NetAgent', 'Self-test': 'Autotest', 'Offline checks, no Ollama needed.': 'Comprobaciones sin conexi\u00f3n; no necesita Ollama.',
   'NetAgent runs in the task panel: type your requests there; /salir closes it.': 'NetAgent se ejecuta en el panel de tareas: escribe all\u00ed tus peticiones; /salir lo cierra.', 'Classic console': 'Consola cl\u00e1sica',
@@ -5178,11 +5200,11 @@ function naListHtml(act, cur) {
     }).join('');
   }).join('');
 }
-function naLoad(manual) {
+function naLoad(manual, version) {
   if (manual) { S.naTries = 0; }
   S.naTries = (S.naTries || 0) + 1;
   S.naLoadFailed = false; S.naLoading = true; render(true);
-  job('netagent.load', {}, 'NetAgent - ' + t('Loading the module'), { silent: false }).then(function (r) {
+  job('netagent.load', { version: version || '' }, 'NetAgent - ' + t('Loading the module') + (version ? ' ' + version : ''), { silent: false }).then(function (r) {
     var ok = r && r.state === 'done';
     return loadState().then(function () {
       var na = st().netagent || {};
@@ -5191,18 +5213,39 @@ function naLoad(manual) {
   }).catch(function () { S.naLoading = false; S.naLoadFailed = true; render(true); });
 }
 A.naLoad = function () { naLoad(true); };
+/* module version: last 3 published tags, or always the latest (default) */
+A.naVer = function () {
+  quick('netagent.versions', {}, null, t('Reading the versions from GitHub...')).then(function (r) {
+    r = r || {}; var cur = r.pref || '';
+    var row = function (v, label, sub) {
+      return '<label style="display:flex;gap:10px;align-items:flex-start;padding:8px 4px;cursor:pointer"><input type="radio" name="naver" value="' + esc(v) + '"' + (v === cur ? ' checked' : '') + '><span><b>' + esc(label) + '</b>' + (sub ? '<br><span class="muted small">' + esc(sub) + '</span>' : '') + '</span></label>';
+    };
+    var body = '<div class="sub">' + esc(t('NetAgent module downloaded from the GitHub version tags. By default the latest published one is used.')) + '</div>' +
+      row('', t('Always the latest published (default)'), '') +
+      arr(r.tags).map(function (x) {
+        var m = []; if (x.latest) { m.push(t('latest published')); } if (x.own) { m.push(t('this ITToolBox')); } if (x.tag === r.loaded) { m.push(t('loaded')); }
+        m.push(x.known ? t('built-in checksum') : t('checksum from the tag'));
+        return row(x.tag, x.tag, m.join(' \u00b7 '));
+      }).join('') + (arr(r.tags).length ? '' : '<div class="c-err mt">' + esc(t('No versions found on GitHub.')) + '</div>');
+    var pick = null;
+    return modal({ title: t('NetAgent module version'), body: body, buttons: [{ label: t('Cancel'), value: null }, { label: t('Use this version'), kind: 'pri', value: 'ok' }],
+      validate: function (el) { var c = el.querySelector('input[name=naver]:checked'); if (!c) { return false; } pick = c.value; return true; } })
+      .then(function (v) { if (v !== 'ok' || pick === null) { return; } return quick('netagent.setVersion', { version: pick }).then(function () { naLoad(true, pick); }); });
+  }).catch(function () { });
+};
 PAGES.netagent = {
   render: function () {
     var na = st().netagent || {};
     if (na.loaded === false) {
       if (!S.naLoading && !S.naLoadFailed) { S.naLoading = true; setTimeout(naLoad, 0); }
-      var msg = S.naLoadFailed ? '<div class="c-err">' + esc(t('The NetAgent module could not be loaded.') + (na.error ? ' ' + na.error : '')) + '</div><div class="btns mt">' + btn(t('Retry'), 'naLoad', { kind: 'pri', ic: 'play' }) + '</div>'
+      var msg = S.naLoadFailed ? '<div class="c-err">' + esc(t('The NetAgent module could not be loaded.') + (na.error ? ' ' + na.error : '')) + '</div><div class="btns mt">' + btn(t('Retry'), 'naLoad', { kind: 'pri', ic: 'play' }) + btn(t('Choose version'), 'naVer', { ic: 'gear' }) + '</div>'
         : '<div style="display:flex;gap:10px;align-items:center"><div class="spin"></div><span>' + esc(t('Loading the NetAgent module (downloaded from GitHub the first time, SHA-256 checked)...')) + '</span></div>';
       return '<div class="card"><h3>' + ico('wifi') + 'NetAgent</h3>' + msg + '</div>';
     }
     var cur = naDef(S.f.naAct), pres = naPres();
     var top = '<div class="grid g2" style="align-items:start"><div class="card"><h3>' + ico('wifi') + 'NetAgent</h3><div class="sub">' + esc(t('Network tools without AI: pick an action or a preset, fill the form and run it. The AI chat is optional.')) + '</div>' +
-      '<div class="btns">' + btn(t('Start NetAgent'), 'menuRun', { kind: 'pri', ic: 'play', data: 'data-id="Invoke-NetAgent"' }) + btn(t('Advanced options'), 'naAdv', { ic: 'gear' }) + btn(t('Self-test'), 'naTest', { ic: 'check' }) + '</div></div>' + naLlmCard() + '</div>';
+      '<div class="btns">' + btn(t('Start NetAgent'), 'menuRun', { kind: 'pri', ic: 'play', data: 'data-id="Invoke-NetAgent"' }) + btn(t('Advanced options'), 'naAdv', { ic: 'gear' }) + btn(t('Self-test'), 'naTest', { ic: 'check' }) + '</div>' +
+      '<div class="muted small mt">' + esc(t('Module')) + ': <b>' + esc((na.module || {}).tag || '-') + '</b> \u00b7 ' + esc((na.module || {}).pref ? t('fixed version') : t('latest published')) + ' \u00b7 ' + esc(t((na.module || {}).trust || '')) + ' <button class="btn sm ghost" data-a="naVer">' + ico('gear') + esc(t('Module version')) + '</button></div></div>' + naLlmCard() + '</div>';
     if (S.f.naAdv) { return hdr('NetAgent', '', '') + top + naAdvHtml(); }
     var presH = pres.length ? '<div class="muted small" style="padding:4px 10px 2px;text-transform:uppercase;letter-spacing:.7px">' + esc(t('Presets')) + '</div>' + pres.map(function (p, i) {
       return '<div style="display:flex;gap:4px;align-items:center"><button data-a="naPreset" data-i="' + i + '" style="flex:1;text-align:left"><span class="nm">' + esc(p.name) + '</span></button>' + (p.builtin ? '' : '<button data-a="naPresetDel" data-i="' + i + '" class="ghost" title="' + esc(t('Delete')) + '">' + ico('trash') + '</button>') + '</div>';

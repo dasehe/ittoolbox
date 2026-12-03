@@ -4,7 +4,7 @@ Caja de herramientas para administradores de sistemas **Windows** en **un único
 
 **Idioma:** [English](README.md) · Español (España)
 
-**Versión actual:** 4.34.1 · [Documentación completa](docs/Documentacion.md) ([EN](docs/Documentation.md)) · [Changelog](CHANGELOG.md)
+**Versión actual:** 4.35.0 · [Documentación completa](docs/Documentacion.md) ([EN](docs/Documentation.md)) · [Changelog](CHANGELOG.md)
 
 ## Características
 
@@ -47,7 +47,7 @@ Opciones de la interfaz web: `-Port <n>`, `-Lan` (accesible desde la red local),
 | Archivo | Contenido |
 |---|---|
 | `ITToolBox.ps1` | El programa completo (un solo archivo, ASCII puro) |
-| `modules/ITToolBox.NetAgent.ps1` | Módulo NetAgent, se descarga bajo demanda (con comprobación SHA-256) la primera vez que se abre NetAgent; cópialo a una carpeta `modules` junto al script para usarlo sin conexión |
+| `modules/ITToolBox.NetAgent.ps1` (+ `.sha256`) | Módulo NetAgent, se descarga bajo demanda (con comprobación SHA-256) de la última etiqueta de versión publicada, o de la versión elegida en NetAgent; cópialo a una carpeta `modules` junto al script para usarlo sin conexión |
 | `docs/Documentacion.md` / `docs/Documentation.md` | Brochure, características, especificaciones técnicas, manual de usuario y solución de problemas (español / inglés) |
 | `CHANGELOG.md` | Historial detallado de versiones |
 

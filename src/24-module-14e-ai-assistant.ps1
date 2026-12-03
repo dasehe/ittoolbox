@@ -3581,7 +3581,7 @@ function AI-BuildActions {
     # ---------------- NetAgent bridge and generic function call ----------------
     AI-Def 'netagent_list' 'netagent' 'safe' 'Lists ALL the NetAgent actions (built-in and the ones the user created or modified: ping, discovery, Wi-Fi AP, DNS, ports, traceroute, firewall, custom commands...) with title, description and parameters, and the saved presets. If an action has no description, the text shows what it runs: infer from it whether it is what the user needs. Use it before netagent_run.' ([ordered]@{ filter = (AI-PS 'Optional word to filter by (e.g. wifi, dns, port)') }) @() {
         param($a, $ctx)
-        if (-not (Use-NetAgent -Quiet)) { return "ERROR: $($script:NA_LoadError)" }
+        if (-not (Use-NetAgent -Quiet -Refresh)) { return "ERROR: $($script:NA_LoadError)" }
         $c = NA-WebCatalog
         $f = ([string]$a.filter).ToLowerInvariant()
         $rows = @()
@@ -3603,7 +3603,7 @@ function AI-BuildActions {
         return [string]$r
     } {
         param($a)
-        if (-not (Use-NetAgent -Quiet)) { return @{ Error = $script:NA_LoadError } }
+        if (-not (Use-NetAgent -Quiet -Refresh)) { return @{ Error = $script:NA_LoadError } }
         [void](NA-WebCatalog)
         $name = [string]$a.action; $av = [ordered]@{}
         if ($a.preset) {

@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.34.1
+    ITToolBox v4.35.0
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -61,6 +61,16 @@
                    Description, Code }
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
+
+    CHANGELOG v4.35.0:
+      NEW   NetAgent module version: by default ITToolBox uses the LATEST published module (it asks GitHub for
+            the version tags when NetAgent is opened; if that tag has no module it falls back to the previous
+            one, then to the last used and to its own version). NetAgent menu [5] / web "Module version" list
+            the last 3 tags (latest published, this ITToolBox, loaded) and fix one, or go back to "always the
+            latest". The choice is a NetAgent setting (Config.ModuleVersion, exported with the app settings).
+      SEC   Versions known to this ITToolBox must match their built-in SHA-256 (tools/build.ps1 writes the
+            checksums of every version tag); newer ones must match modules/ITToolBox.NetAgent.ps1.sha256
+            published in the same tag. A module with another API ($script:NA_ModuleApi) is not loaded.
 
     CHANGELOG v4.34.1:
       FIX   Web UI, NetAgent page: the module download runs as a task in a separate process, so the web

@@ -626,6 +626,7 @@ function Invoke-SettingsImport {
             if ($n.Config -is [System.Collections.IDictionary]) {
                 foreach ($k in 'Url', 'Model', 'MaxSteps', 'HistoryTurns', 'Detail', 'Iface') { if ($n.Config.Contains($k) -and $null -ne $n.Config[$k]) { $script:NA_State.Config[$k] = $n.Config[$k] } }
                 if ([string]$script:NA_State.Config.Url -notmatch '^https?://[^\s]+$') { $script:NA_State.Config.Url = 'http://localhost:11434' }
+                if ($n.Config.Contains('ModuleVersion')) { $mv = [string]$n.Config['ModuleVersion']; $script:NA_State.Config.ModuleVersion = $(if ($mv -match '^v\d+\.\d+\.\d+$') { $mv } else { '' }) }
             }
             if (@($custom).Count -gt 0 -and -not (Use-NetAgent -Quiet)) { Write-Host " NetAgent custom actions skipped: $($script:NA_LoadError)" -ForegroundColor Yellow; $custom = @() }
             foreach ($c in $custom) {
@@ -1160,7 +1161,11 @@ function Show-DataSyncMenu {
 }
 
 function Show-NetAgentMenu {
-    if (-not (Use-NetAgent)) { [void](Read-Host "  Press Enter to continue"); return }
+    if (-not (Use-NetAgent -Refresh)) {
+        # the chosen / latest version could not be loaded: let the user pick another one
+        if ((Read-Host "  [5] Choose another module version, Enter to go back").Trim() -eq '5') { Show-NetAgentModuleMenu }
+        if (-not $script:NA_Loaded) { return }
+    }
     do {
         Show-Header
         Show-PageTitle "NETAGENT"
@@ -1170,12 +1175,14 @@ function Show-NetAgentMenu {
         Write-Host "  [2] Open NetAgent with AI  (natural language via Ollama; /rapido returns to the quick menu)" -ForegroundColor Yellow
         Write-Host "  [3] NetAgent self-test  (offline checks, no Ollama needed)" -ForegroundColor DarkGray
         Write-Host "  [4] Advanced options  (create, edit, duplicate and delete actions)" -ForegroundColor DarkGray
-        Show-PageFooter "[1-4] Choose`n[V] Back to main menu"
+        Write-Host ("  [5] Module version  (loaded: {0}{1})" -f $script:NA_ModuleTag, $(if (Get-NetAgentPref) { ', fixed' } else { ', latest published' })) -ForegroundColor DarkGray
+        Show-PageFooter "[1-5] Choose`n[V] Back to main menu"
         switch ((Read-Host).Trim().ToUpper()) {
             "1" { Invoke-NetAgent -NoAI }
             "2" { Invoke-NetAgent }
             "3" { [void](Invoke-NetAgent -SelfTest); [void](Read-Host "  Press Enter to continue") }
             "4" { NA-LoadState; NA-LoadActions; NA-AdvMenu }
+            "5" { Show-NetAgentModuleMenu }
             "V" { return }
         }
     } while ($true)

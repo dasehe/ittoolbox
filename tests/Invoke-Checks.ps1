@@ -354,7 +354,7 @@ Check 'netagent module: built, ASCII, parses, checksum built into the script' {
     $sha = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($modPath))).Replace('-', '')
     $main = [System.IO.File]::ReadAllText($path)
     (@($e).Count -eq 0) -and (@([IO.File]::ReadAllBytes($modPath) | Where-Object { $_ -gt 127 }).Count -eq 0) -and $main.Contains("`$script:NA_ModuleSha256 = '$sha'") -and
-    ($main -notmatch '(?m)^function NA-Dispatch\b') -and ($modText -match '(?m)^function NA-Dispatch\b') -and $main.Contains('/v$SCRIPT_VERSION/modules/')
+    ($main -notmatch '(?m)^function NA-Dispatch\b') -and ($modText -match '(?m)^function NA-Dispatch\b') -and $main.Contains('/$Tag/modules/') -and $main.Contains('$script:NA_ModuleHashes = [ordered]@{ ''v')
 }
 Check 'netagent module: on-demand loader (local copy, cache, mocked download, bad checksum refused)' {
     $exe = (Get-Process -Id $PID).Path
@@ -386,6 +386,57 @@ $cache = Get-NetAgentModuleCache
     if ($r.local -ne 'True,True,False,False,False,False') { throw "local: $($r.local)" }
     if ($r.download -ne 'True,True,True,True,True,False') { throw "download: $($r.download)" }
     if ($r.bad -ne 'False,False,True,False,True,True') { throw "bad checksum: $($r.bad)" }
+    $true
+}
+Check 'netagent module versions: last 3 tags, newer tag with published checksum, fallback, API, preference' {
+    $exe = (Get-Process -Id $PID).Path
+    $d = Join-Path $tmpDir 'naver'; New-Item -ItemType Directory -Path $d -Force | Out-Null
+    $child = Join-Path $d 'child.ps1'
+    $body = @'
+param($Lib, $Mod, $Mode, $Root)
+$ErrorActionPreference = 'Continue'
+. $Lib
+function Get-ItbRoot { return $Root }
+function Show-Message { param($m, $t) }
+function NA-SaveState { }
+$ScriptPath = Join-Path $Root 'ITToolBox.ps1'
+$script:Src = $Mod; $script:Fail99 = $false
+if ($Mode -eq 'api') { $script:Src = Join-Path $Root 'api.ps1'; [IO.File]::WriteAllText($script:Src, ([IO.File]::ReadAllText($Mod) -replace '(?m)^\$script:NA_ModuleApi = 1', '$script:NA_ModuleApi = 99')) }
+$script:PubSha = Get-NetAgentModuleSha $script:Src
+if ($Mode -eq 'unknownbad') { $script:PubSha = ('0' * 64) }
+if ($Mode -eq 'fallback') { $script:Fail99 = $true }
+function Invoke-RestMethod { param($Uri, $Headers, $TimeoutSec, $ErrorAction) return @('v4.33.2', "v$SCRIPT_VERSION", 'v9.9.9', 'v4.40.0', 'junk', 'v4.34.0') | ForEach-Object { [pscustomobject]@{ name = $_ } } }
+function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing, $TimeoutSec, $ErrorAction)
+    if ($script:Fail99 -and $Uri -like '*/v9.9.9/*') { throw '404 Not Found' }
+    if ($script:Fail99 -and $Uri -like '*/v4.40.0/*') { throw '404 Not Found' }
+    if ($Uri -like '*.sha256') { [IO.File]::WriteAllText($OutFile, "$($script:PubSha)  ITToolBox.NetAgent.ps1`n") } else { Copy-Item -LiteralPath $script:Src -Destination $OutFile } }
+$r = ''
+switch ($Mode) {
+    'tags' { $t = @(Get-NetAgentTags -Max 3 -Refresh); $r = (($t | ForEach-Object { $_.Tag + ':' + [int]$_.Latest + [int]$_.Known + [int]$_.Own }) -join ',') }
+    'unknown' { $ok = Use-NetAgent -Quiet -Version 'v9.9.9'; $r = "$ok,$($script:NA_ModuleTag),$($script:NA_ModuleTrust)" }
+    'unknownbad' { $ok = Use-NetAgent -Quiet -Version 'v9.9.9'; $r = "$ok,$([bool]($script:NA_LoadError -match 'integrity'))" }
+    'fallback' { $ok = Use-NetAgent -Quiet -Refresh; $r = "$ok,$($script:NA_ModuleTag),$(Get-NetAgentLastTag)" }
+    'api' { $ok = Use-NetAgent -Quiet -Version 'v9.9.9'; $r = "$ok,$([bool]($script:NA_LoadError -match 'API 99'))" }
+    'pref' { NA-LoadState; $script:NA_State.Config.ModuleVersion = 'v9.9.9'; $ok = Use-NetAgent -Quiet; $r = "$ok,$($script:NA_ModuleTag)" }
+}
+"RESULT=$r"
+'@
+    [IO.File]::WriteAllText($child, $body)
+    $v = "v$([regex]::Match($text, '\$SCRIPT_VERSION\s*=\s*"([\d.]+)"').Groups[1].Value)"
+    $exp = [ordered]@{
+        tags = $(if ([version]$v.Substring(1) -lt [version]'4.40.0') { "v9.9.9:100,v4.40.0:000,$($v):011" } else { "v9.9.9:100,$($v):011,v4.40.0:000" })
+        unknown = 'True,v9.9.9,checksum published with the tag'
+        unknownbad = 'False,True'
+        fallback = "True,$v,$v"
+        api = 'False,True'
+        pref = 'True,v9.9.9'
+    }
+    foreach ($m in @($exp.Keys)) {
+        $root = Join-Path $d $m; New-Item -ItemType Directory -Path $root -Force | Out-Null
+        $o = & $exe -NoProfile -NonInteractive -File $child -Lib $lib -Mod $modPath -Mode $m -Root $root 2>&1 | Out-String
+        $got = [regex]::Match($o, 'RESULT=(.*)').Groups[1].Value.Trim()
+        if ($null -ne $exp[$m] -and $got -ne $exp[$m]) { throw "$($m): got '$got', expected '$($exp[$m])'" }
+    }
     $true
 }
 Check 'netagent wifi panel: connected AP, same-SSID BSSIDs, security level' {

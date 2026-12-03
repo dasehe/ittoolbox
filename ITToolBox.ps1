@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.34.1
+    ITToolBox v4.35.0
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -61,6 +61,16 @@
                    Description, Code }
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
+
+    CHANGELOG v4.35.0:
+      NEW   NetAgent module version: by default ITToolBox uses the LATEST published module (it asks GitHub for
+            the version tags when NetAgent is opened; if that tag has no module it falls back to the previous
+            one, then to the last used and to its own version). NetAgent menu [5] / web "Module version" list
+            the last 3 tags (latest published, this ITToolBox, loaded) and fix one, or go back to "always the
+            latest". The choice is a NetAgent setting (Config.ModuleVersion, exported with the app settings).
+      SEC   Versions known to this ITToolBox must match their built-in SHA-256 (tools/build.ps1 writes the
+            checksums of every version tag); newer ones must match modules/ITToolBox.NetAgent.ps1.sha256
+            published in the same tag. A module with another API ($script:NA_ModuleApi) is not loaded.
 
     CHANGELOG v4.34.1:
       FIX   Web UI, NetAgent page: the module download runs as a task in a separate process, so the web
@@ -761,7 +771,7 @@ try {
 try { $Host.UI.RawUI.BackgroundColor = "Black" } catch {}
 Clear-Host
 
-$SCRIPT_VERSION    = "4.34.1"
+$SCRIPT_VERSION    = "4.35.0"
 $script:CliArgs    = @($args)                # command line (-UI -Port N -Lan -NoBrowser -UISelfTest), read by Module 16
 $ScriptPath        = $PSCommandPath          # Path to this script (for self-modification)
 $script:AppsConfig = @()                     # App database (in memory)
@@ -10144,7 +10154,7 @@ function NA-ToHash($o) {
 
 function NA-NewState {
     return [ordered]@{
-        Config    = [ordered]@{ Url = 'http://localhost:11434'; Model = ''; MaxSteps = 8; HistoryTurns = 6; Detail = $false; NmapAsked = $false; Iface = '' }
+        Config    = [ordered]@{ Url = 'http://localhost:11434'; Model = ''; MaxSteps = 8; HistoryTurns = 6; Detail = $false; NmapAsked = $false; Iface = ''; ModuleVersion = '' }
         Custom    = @()
         Overrides = [ordered]@{}
         Deleted   = @()
@@ -10189,85 +10199,203 @@ function NA-SaveState {
     } catch { Write-Host "[NetAgent] Could not save state: $($_.Exception.Message)" -ForegroundColor Yellow }
 }
 
-# ---- On-demand module (v4.34.0) -----------------------------------------------------------
+# ---- On-demand module (v4.34.0; version choice v4.35.0) -------------------------------------
 # The NetAgent code (UI, processes, network, Wi-Fi, actions, Ollama agent) lives in
-# modules/ITToolBox.NetAgent.ps1. It is loaded the first time NetAgent is used: from the
-# "modules" folder next to this script, from the local cache, or downloaded from the GitHub
-# tag of this version. It is loaded ONLY if its SHA-256 matches the value below (written by
-# tools/build.ps1). State and persistence (above) stay in this script.
+# modules/ITToolBox.NetAgent.ps1, published with every version tag (vX.Y.Z) of the repository.
+# By default the LATEST published version is used (if its tag has no module, the previous one);
+# NetAgent menu [5] / web "Module version" pick one of the last 3 tags (Config.ModuleVersion).
+# Integrity: a version this script knows must match its built-in SHA-256 ($script:NA_ModuleHashes,
+# written by tools/build.ps1); a newer one must match the .sha256 file published in the same tag.
+# The module must declare the same API ($script:NA_ModuleApi). State and persistence stay above.
 $script:NA_ModuleFile   = 'ITToolBox.NetAgent.ps1'
-$script:NA_ModuleSha256 = 'B415F525BEE04C55131BF2AAB42737BA22123FD79BB49D9F138D487966F82315'
+$script:NA_ModuleSha256 = '7DC27737042B885660A40F031F62A3F998A103419FEF5285B119073A61B22952'
+$script:NA_ModuleHashes = [ordered]@{ 'v4.35.0' = '7DC27737042B885660A40F031F62A3F998A103419FEF5285B119073A61B22952'; 'v4.34.1' = 'B415F525BEE04C55131BF2AAB42737BA22123FD79BB49D9F138D487966F82315'; 'v4.34.0' = 'B415F525BEE04C55131BF2AAB42737BA22123FD79BB49D9F138D487966F82315' }
+$script:NA_ApiVersion   = 1
+$script:NA_ModuleMinTag = '4.34.0'
 $script:NA_ModuleBase   = 'https://raw.githubusercontent.com/dasehe/ittoolbox'
+$script:NA_TagsApi      = 'https://api.github.com/repos/dasehe/ittoolbox/tags?per_page=100'
 $script:NA_Loaded       = $false
 $script:NA_ModulePath   = ''
+$script:NA_ModuleTag    = ''
+$script:NA_ModuleTrust  = ''
 $script:NA_LoadError    = ''
+$script:NA_TagList      = $null
 
 function Get-NetAgentModuleSha([string]$Path) {
     $s = [System.Security.Cryptography.SHA256]::Create()
     try { return [BitConverter]::ToString($s.ComputeHash([IO.File]::ReadAllBytes($Path))).Replace('-', '') } finally { $s.Dispose() }
 }
+function Get-NetAgentModuleDir { return (Join-Path (Get-ItbRoot) 'modules') }
+function Get-NetAgentModuleCache([string]$Tag = "v$SCRIPT_VERSION") { return (Join-Path (Get-NetAgentModuleDir) ("ITToolBox.NetAgent-" + $Tag.TrimStart('v') + '.ps1')) }
+function Get-NetAgentLastTag {
+    $f = Join-Path (Get-NetAgentModuleDir) 'netagent-last.txt'
+    try { if (Test-Path -LiteralPath $f) { $t = ([IO.File]::ReadAllText($f)).Trim(); if ($t -match '^v\d+\.\d+\.\d+$') { return $t } } } catch { }
+    return ''
+}
+function Get-NetAgentPref {
+    if ($null -eq $script:NA_State) { try { NA-LoadState } catch { } }
+    $v = ''; try { $v = [string]$script:NA_State.Config.ModuleVersion } catch { }
+    if ($v -match '^v\d+\.\d+\.\d+$') { return $v } else { return '' }
+}
 
-function Get-NetAgentModuleCache { return (Join-Path (Join-Path (Get-ItbRoot) 'modules') ("ITToolBox.NetAgent-$SCRIPT_VERSION.ps1")) }
+# Last -Max version tags (newest first) that carry the module. Rows: Tag, Latest, Known, Own.
+function Get-NetAgentTags {
+    param([int]$Max = 3, [switch]$Refresh)
+    if ($Refresh -or $null -eq $script:NA_TagList) {
+        $pp = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'
+        try { $r = Invoke-RestMethod -Uri $script:NA_TagsApi -Headers @{ 'User-Agent' = 'ITToolBox'; 'Accept' = 'application/vnd.github+json' } -TimeoutSec 20 -ErrorAction Stop }
+        finally { $ProgressPreference = $pp }
+        $min = [version]$script:NA_ModuleMinTag
+        $script:NA_TagList = @(@($r) | ForEach-Object { [string]$_.name } | Where-Object { $_ -match '^v\d+\.\d+\.\d+$' -and [version]$_.Substring(1) -ge $min } |
+            Sort-Object { [version]$_.Substring(1) } -Descending -Unique)
+    }
+    $i = 0
+    return @(foreach ($t in @($script:NA_TagList | Select-Object -First $Max)) {
+        [pscustomobject]@{ Tag = $t; Latest = ($i++ -eq 0); Known = $script:NA_ModuleHashes.Contains($t); Own = ($t -eq "v$SCRIPT_VERSION") }
+    })
+}
 
-# Loads the module into this script's scope. Returns $true when NetAgent is ready; on failure
-# the reason is in $script:NA_LoadError (and is shown unless -Quiet). -LocalOnly never downloads
-# (used by the web UI server, whose download runs as a task in a separate process).
-function Use-NetAgent {
-    param([switch]$Quiet, [switch]$LocalOnly)
-    if ($script:NA_Loaded) { return $true }
-    if (-not $LocalOnly) { $script:NA_LoadError = '' }
-    $want = [string]$script:NA_ModuleSha256
-    $file = $null
+# Verified copy of the module of one tag: local "modules" folder (built-in checksum only), cache, or
+# download. Returns @{ Path; Trust } or throws with the reason.
+function Get-NetAgentModuleFile {
+    param([Parameter(Mandatory)][string]$Tag, [switch]$LocalOnly)
+    if ($Tag -notmatch '^v\d+\.\d+\.\d+$') { throw "invalid version '$Tag'" }
+    $known = [string]$script:NA_ModuleHashes[$Tag]
+    if ($known -and -not [string]::IsNullOrEmpty($ScriptPath)) {
+        $dir = Split-Path -Parent $ScriptPath
+        foreach ($c in @((Join-Path (Join-Path $dir 'modules') $script:NA_ModuleFile), (Join-Path $dir $script:NA_ModuleFile))) {
+            if ((Test-Path -LiteralPath $c -PathType Leaf) -and ((Get-NetAgentModuleSha $c) -eq $known)) { return @{ Path = $c; Trust = 'built-in checksum' } }
+        }
+    }
+    $cache = Get-NetAgentModuleCache $Tag
+    if (Test-Path -LiteralPath $cache -PathType Leaf) {
+        $h = Get-NetAgentModuleSha $cache
+        if ($known) { if ($h -eq $known) { return @{ Path = $cache; Trust = 'built-in checksum' } } }
+        else {
+            $side = ''; try { $side = ([IO.File]::ReadAllText("$cache.sha256")).Trim() } catch { }
+            if ($side -and $h -eq $side) { return @{ Path = $cache; Trust = 'checksum published with the tag' } }
+        }
+    }
+    if ($LocalOnly) { throw "no verified local copy of $Tag" }
+    $url = "$($script:NA_ModuleBase)/$Tag/modules/$($script:NA_ModuleFile)"
+    Show-Progress -Activity 'NetAgent' -Status "Downloading the NetAgent module ($Tag)..." -Percent 20 -Id 3
+    Write-Host "  Downloading the NetAgent module ($Tag): $url" -ForegroundColor Gray
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ('itb_netagent_' + [Guid]::NewGuid().ToString('N') + '.ps1')
+    $pp = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'
     try {
-        if ($want -notmatch '^[0-9A-F]{64}$') { throw 'this build of ITToolBox has no NetAgent module checksum.' }
-        $cands = @()
-        if (-not [string]::IsNullOrEmpty($ScriptPath)) {
-            $dir = Split-Path -Parent $ScriptPath
-            $cands += (Join-Path (Join-Path $dir 'modules') $script:NA_ModuleFile)
-            $cands += (Join-Path $dir $script:NA_ModuleFile)
-        }
-        $cache = Get-NetAgentModuleCache
-        $cands += $cache
-        foreach ($c in $cands) { if ((Test-Path -LiteralPath $c -PathType Leaf) -and ((Get-NetAgentModuleSha $c) -eq $want)) { $file = $c; break } }
-        if (-not $file -and $LocalOnly) { return $false }
-        if (-not $file) {
-            $url = "$($script:NA_ModuleBase)/v$SCRIPT_VERSION/modules/$($script:NA_ModuleFile)"
-            Show-Progress -Activity 'NetAgent' -Status "Downloading the NetAgent module (v$SCRIPT_VERSION)..." -Percent 20 -Id 3
-            if (-not $Quiet) { Write-Host "  Downloading the NetAgent module: $url" -ForegroundColor Gray }
-            $tmp = Join-Path ([IO.Path]::GetTempPath()) ('itb_netagent_' + [Guid]::NewGuid().ToString('N') + '.ps1')
+        try { Invoke-WebRequest -Uri $url -OutFile $tmp -UseBasicParsing -TimeoutSec 60 -ErrorAction Stop }
+        catch { throw "the $Tag tag has no NetAgent module or GitHub could not be reached ($("$($_.Exception.Message)".Split("`n")[0]))" }
+        Show-Progress -Activity 'NetAgent' -Status 'Checking the SHA-256 of the module...' -Percent 70 -Id 3
+        $got = Get-NetAgentModuleSha $tmp
+        if ($known) {
+            if ($got -ne $known) { throw "integrity check failed for $Tag (SHA-256 $got, expected $known). The module was NOT loaded." }
+            $trust = 'built-in checksum'
+        } else {
+            $st = Join-Path ([IO.Path]::GetTempPath()) ('itb_netagent_' + [Guid]::NewGuid().ToString('N') + '.sha256')
             try {
-                $pp = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'
-                try { Invoke-WebRequest -Uri $url -OutFile $tmp -UseBasicParsing -TimeoutSec 60 -ErrorAction Stop } finally { $ProgressPreference = $pp }
-                Show-Progress -Activity 'NetAgent' -Status 'Checking the SHA-256 of the module...' -Percent 70 -Id 3
-                $got = Get-NetAgentModuleSha $tmp
-                if ($got -ne $want) { throw "integrity check failed (SHA-256 $got, expected $want). The module was NOT loaded." }
-                $cd = Split-Path -Parent $cache
-                if (-not (Test-Path -LiteralPath $cd)) { New-Item -ItemType Directory -Path $cd -Force | Out-Null }
-                Move-Item -LiteralPath $tmp -Destination $cache -Force
-                $file = $cache
-            } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+                try { Invoke-WebRequest -Uri "$url.sha256" -OutFile $st -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop } catch { throw "$Tag is newer than this ITToolBox and publishes no checksum: the module was NOT loaded." }
+                $pub = ([regex]::Match([IO.File]::ReadAllText($st), '\b[0-9A-Fa-f]{64}\b').Value).ToUpperInvariant()
+            } finally { Remove-Item -LiteralPath $st -Force -ErrorAction SilentlyContinue }
+            if (-not $pub -or $got -ne $pub) { throw "integrity check failed for $Tag (SHA-256 $got, published $pub). The module was NOT loaded." }
+            $trust = 'checksum published with the tag'
         }
-        Show-Progress -Activity 'NetAgent' -Status 'Loading the NetAgent module...' -Percent 90 -Id 3
+        $cd = Split-Path -Parent $cache
+        if (-not (Test-Path -LiteralPath $cd)) { New-Item -ItemType Directory -Path $cd -Force | Out-Null }
+        Move-Item -LiteralPath $tmp -Destination $cache -Force
+        [IO.File]::WriteAllText("$cache.sha256", $got)
+        return @{ Path = $cache; Trust = $trust }
+    } finally { $ProgressPreference = $pp; Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+}
+
+# Loads the module into this script's scope. Returns $true when NetAgent is ready; on failure the reason
+# is in $script:NA_LoadError (shown unless -Quiet). -Version: a tag (default: preference, else the latest
+# published). -Refresh: ask GitHub which tag is the latest (opening NetAgent); without it the last tag
+# used is reused. -LocalOnly never downloads (web UI server: the download runs as a task in another
+# process). -Force reloads even if a module is already loaded (version change).
+function Use-NetAgent {
+    param([string]$Version = '', [switch]$Quiet, [switch]$LocalOnly, [switch]$Refresh, [switch]$Force)
+    if ($script:NA_Loaded -and -not $Force -and (-not $Version -or $Version -eq $script:NA_ModuleTag)) { return $true }
+    if (-not $LocalOnly) { $script:NA_LoadError = '' }
+    $ok = $false
+    try {
+        $order = New-Object System.Collections.ArrayList
+        $pref = $(if ($Version) { $Version } else { Get-NetAgentPref })
+        if ($pref) { [void]$order.Add($pref) }
+        else {
+            $last = Get-NetAgentLastTag
+            if ($Refresh -and -not $LocalOnly) {
+                Show-Progress -Activity 'NetAgent' -Status 'Looking for the latest published NetAgent module...' -Percent 5 -Id 3
+                try { foreach ($t in @(Get-NetAgentTags -Max 3 -Refresh)) { [void]$order.Add($t.Tag) } }
+                catch { if (-not $Quiet) { Write-Host "  GitHub version list not available ($("$($_.Exception.Message)".Split("`n")[0])): using the local / built-in version." -ForegroundColor Yellow } }
+            }
+            foreach ($t in @($last, "v$SCRIPT_VERSION")) { if ($t -and -not $order.Contains($t)) { [void]$order.Add($t) } }
+        }
+        $m = $null; $tag = ''; $errs = @()
+        foreach ($t in $order) {
+            try { $m = Get-NetAgentModuleFile -Tag $t -LocalOnly:$LocalOnly; $tag = $t; break }
+            catch { $errs += "$($t): $("$($_.Exception.Message)".Split("`n")[0])" }
+        }
+        if (-not $m) { throw ($errs -join ' | ') }
+        Show-Progress -Activity 'NetAgent' -Status "Loading the NetAgent module ($tag)..." -Percent 90 -Id 3
         $tk = $null; $er = $null
-        $ast = [System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$tk, [ref]$er)
-        if ($er -and @($er).Count -gt 0) { throw "the module does not parse: $($er[0].Message)" }
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($m.Path, [ref]$tk, [ref]$er)
+        if ($er -and @($er).Count -gt 0) { throw "the $tag module does not parse: $($er[0].Message)" }
+        $api = 1
+        $as = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq '$script:NA_ModuleApi' }, $false)
+        if ($as -and $as.Right.Extent.Text -match '^\s*(\d+)\s*$') { $api = [int]$Matches[1] }
+        if ($api -ne $script:NA_ApiVersion) { throw "the $tag module needs a different ITToolBox (module API $api, this ITToolBox $($script:NA_ApiVersion)): choose another version or update ITToolBox" }
         $names = @($ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.FunctionDefinitionAst] } | ForEach-Object { $_.Name })
-        . $file
+        . $m.Path
         # dot-sourcing inside this function defines the functions here: publish them to the script scope
         foreach ($n in $names) { Set-Item -LiteralPath "function:script:$n" -Value (Get-Item -LiteralPath "function:$n").ScriptBlock }
-        $script:NA_ModulePath = $file
-        $script:NA_Loaded = $true
+        $script:NA_ModulePath = $m.Path; $script:NA_ModuleTag = $tag; $script:NA_ModuleTrust = [string]$m.Trust
+        $script:NA_Loaded = $true; $script:NA_LoadError = ''; $ok = $true
+        if (-not $LocalOnly) {
+            try { $d = Get-NetAgentModuleDir; if (-not (Test-Path -LiteralPath $d)) { New-Item -ItemType Directory -Path $d -Force | Out-Null }; [IO.File]::WriteAllText((Join-Path $d 'netagent-last.txt'), $tag) } catch { }
+        }
+        if (-not $Quiet -and $tag -ne $order[0]) { Write-Host "  NetAgent module $tag loaded ($($order[0]) was not available)." -ForegroundColor Yellow }
     } catch {
-        $script:NA_LoadError = "NetAgent module not available: $("$($_.Exception.Message)".Split("`n")[0])"
-        if (-not $Quiet) { Show-Message $script:NA_LoadError 'Error' }
+        if (-not $LocalOnly) { $script:NA_LoadError = "NetAgent module not available: $("$($_.Exception.Message)".Split("`n")[0])" }
+        if (-not $Quiet -and -not $LocalOnly) { Show-Message $script:NA_LoadError 'Error' }
     } finally { Complete-Progress -Id 3 }
-    return [bool]$script:NA_Loaded
+    return [bool]($ok -or $script:NA_Loaded)
+}
+
+# NetAgent menu [5]: pick the module version (last 3 tags) or "always the latest published".
+function Show-NetAgentModuleMenu {
+    Show-Header
+    Show-PageTitle "NETAGENT MODULE VERSION"
+    $pref = Get-NetAgentPref
+    Write-Host ("  Loaded:     " + $(if ($script:NA_Loaded) { "$($script:NA_ModuleTag)  ($($script:NA_ModuleTrust))" } else { '-' })) -ForegroundColor Gray
+    Write-Host ("  Preference: " + $(if ($pref) { $pref } else { 'always the latest published (default)' })) -ForegroundColor Gray
+    Write-Host ""
+    $tags = @()
+    try { $tags = @(Get-NetAgentTags -Max 3 -Refresh) } catch { Show-Message "Could not read the versions from GitHub: $("$($_.Exception.Message)".Split("`n")[0])" 'Warning' }
+    for ($i = 0; $i -lt $tags.Count; $i++) {
+        $t = $tags[$i]; $marks = @()
+        if ($t.Latest) { $marks += 'latest published' }
+        if ($t.Own) { $marks += 'this ITToolBox' }
+        if ($t.Tag -eq $script:NA_ModuleTag) { $marks += 'loaded' }
+        $marks += $(if ($t.Known) { 'built-in checksum' } else { 'checksum from the tag' })
+        Write-Host ("  [{0}] {1,-10} {2}" -f ($i + 1), $t.Tag, ($marks -join ', ')) -ForegroundColor $(if ($t.Tag -eq $script:NA_ModuleTag) { 'Green' } else { 'White' })
+    }
+    Write-Host "  [A] Always the latest published (default)" -ForegroundColor Yellow
+    Show-PageFooter "[1-$($tags.Count)] Use that version`n[A] Latest published   [V] Back"
+    $c = (Read-Host).Trim().ToUpper()
+    $new = $null
+    if ($c -eq 'A') { $new = '' }
+    elseif ($c -match '^\d+$' -and [int]$c -ge 1 -and [int]$c -le $tags.Count) { $new = $tags[[int]$c - 1].Tag }
+    if ($null -eq $new) { return }
+    if ($null -eq $script:NA_State) { NA-LoadState }
+    $script:NA_State.Config.ModuleVersion = $new; NA-SaveState
+    if (Use-NetAgent -Version $new -Refresh -Force) { Show-Message "NetAgent module $($script:NA_ModuleTag) loaded ($($script:NA_ModuleTrust))." 'Success' }
+    Wait-KeyPress
 }
 
 # Entry point used by menus, the web UI and the AI: loads the module, then runs the real one
 # (which replaces this function in the script scope).
 function Invoke-NetAgent {
-    if (-not (Use-NetAgent)) { return }
+    if (-not (Use-NetAgent -Refresh)) { return }
     Invoke-NetAgent @args
 }
 
@@ -13871,7 +13999,7 @@ function AI-BuildActions {
     # ---------------- NetAgent bridge and generic function call ----------------
     AI-Def 'netagent_list' 'netagent' 'safe' 'Lists ALL the NetAgent actions (built-in and the ones the user created or modified: ping, discovery, Wi-Fi AP, DNS, ports, traceroute, firewall, custom commands...) with title, description and parameters, and the saved presets. If an action has no description, the text shows what it runs: infer from it whether it is what the user needs. Use it before netagent_run.' ([ordered]@{ filter = (AI-PS 'Optional word to filter by (e.g. wifi, dns, port)') }) @() {
         param($a, $ctx)
-        if (-not (Use-NetAgent -Quiet)) { return "ERROR: $($script:NA_LoadError)" }
+        if (-not (Use-NetAgent -Quiet -Refresh)) { return "ERROR: $($script:NA_LoadError)" }
         $c = NA-WebCatalog
         $f = ([string]$a.filter).ToLowerInvariant()
         $rows = @()
@@ -13893,7 +14021,7 @@ function AI-BuildActions {
         return [string]$r
     } {
         param($a)
-        if (-not (Use-NetAgent -Quiet)) { return @{ Error = $script:NA_LoadError } }
+        if (-not (Use-NetAgent -Quiet -Refresh)) { return @{ Error = $script:NA_LoadError } }
         [void](NA-WebCatalog)
         $name = [string]$a.action; $av = [ordered]@{}
         if ($a.preset) {
@@ -17171,6 +17299,7 @@ function Invoke-SettingsImport {
             if ($n.Config -is [System.Collections.IDictionary]) {
                 foreach ($k in 'Url', 'Model', 'MaxSteps', 'HistoryTurns', 'Detail', 'Iface') { if ($n.Config.Contains($k) -and $null -ne $n.Config[$k]) { $script:NA_State.Config[$k] = $n.Config[$k] } }
                 if ([string]$script:NA_State.Config.Url -notmatch '^https?://[^\s]+$') { $script:NA_State.Config.Url = 'http://localhost:11434' }
+                if ($n.Config.Contains('ModuleVersion')) { $mv = [string]$n.Config['ModuleVersion']; $script:NA_State.Config.ModuleVersion = $(if ($mv -match '^v\d+\.\d+\.\d+$') { $mv } else { '' }) }
             }
             if (@($custom).Count -gt 0 -and -not (Use-NetAgent -Quiet)) { Write-Host " NetAgent custom actions skipped: $($script:NA_LoadError)" -ForegroundColor Yellow; $custom = @() }
             foreach ($c in $custom) {
@@ -17705,7 +17834,11 @@ function Show-DataSyncMenu {
 }
 
 function Show-NetAgentMenu {
-    if (-not (Use-NetAgent)) { [void](Read-Host "  Press Enter to continue"); return }
+    if (-not (Use-NetAgent -Refresh)) {
+        # the chosen / latest version could not be loaded: let the user pick another one
+        if ((Read-Host "  [5] Choose another module version, Enter to go back").Trim() -eq '5') { Show-NetAgentModuleMenu }
+        if (-not $script:NA_Loaded) { return }
+    }
     do {
         Show-Header
         Show-PageTitle "NETAGENT"
@@ -17715,12 +17848,14 @@ function Show-NetAgentMenu {
         Write-Host "  [2] Open NetAgent with AI  (natural language via Ollama; /rapido returns to the quick menu)" -ForegroundColor Yellow
         Write-Host "  [3] NetAgent self-test  (offline checks, no Ollama needed)" -ForegroundColor DarkGray
         Write-Host "  [4] Advanced options  (create, edit, duplicate and delete actions)" -ForegroundColor DarkGray
-        Show-PageFooter "[1-4] Choose`n[V] Back to main menu"
+        Write-Host ("  [5] Module version  (loaded: {0}{1})" -f $script:NA_ModuleTag, $(if (Get-NetAgentPref) { ', fixed' } else { ', latest published' })) -ForegroundColor DarkGray
+        Show-PageFooter "[1-5] Choose`n[V] Back to main menu"
         switch ((Read-Host).Trim().ToUpper()) {
             "1" { Invoke-NetAgent -NoAI }
             "2" { Invoke-NetAgent }
             "3" { [void](Invoke-NetAgent -SelfTest); [void](Read-Host "  Press Enter to continue") }
             "4" { NA-LoadState; NA-LoadActions; NA-AdvMenu }
+            "5" { Show-NetAgentModuleMenu }
             "V" { return }
         }
     } while ($true)
@@ -18069,10 +18204,12 @@ function UI-BuildState {
         if ($null -eq $script:NA_State) { NA-LoadState }
         # the module is loaded on demand (netagent.load, a task that may run in a separate process and
         # leaves a verified copy in the cache): pick up a local copy here, never download from this thread
-        if (-not $script:NA_Loaded) { [void](Use-NetAgent -Quiet -LocalOnly) }
-        if (-not $script:NA_Loaded) { return [ordered]@{ loaded = $false; error = [string]$script:NA_LoadError; url = [string]$script:NA_State.Config.Url; model = [string]$script:NA_State.Config.Model; actions = @(); presets = @(); deleted = @($script:NA_State.Deleted).Count } }
+        $want = Get-NetAgentPref; if (-not $want) { $want = Get-NetAgentLastTag }
+        if (-not $script:NA_Loaded -or ($want -and $want -ne $script:NA_ModuleTag)) { [void](Use-NetAgent -Quiet -LocalOnly -Force) }
+        $mod = [ordered]@{ tag = [string]$script:NA_ModuleTag; trust = [string]$script:NA_ModuleTrust; pref = (Get-NetAgentPref) }
+        if (-not $script:NA_Loaded) { return [ordered]@{ loaded = $false; module = $mod; error = [string]$script:NA_LoadError; url = [string]$script:NA_State.Config.Url; model = [string]$script:NA_State.Config.Model; actions = @(); presets = @(); deleted = @($script:NA_State.Deleted).Count } }
         $cat = NA-WebCatalog
-        [ordered]@{ loaded = $true; error = ''; url = [string]$script:NA_State.Config.Url; model = [string]$script:NA_State.Config.Model; actions = $cat.actions; presets = $cat.presets; deleted = @($script:NA_State.Deleted).Count }
+        [ordered]@{ loaded = $true; module = $mod; error = ''; url = [string]$script:NA_State.Config.Url; model = [string]$script:NA_State.Config.Model; actions = $cat.actions; presets = $cat.presets; deleted = @($script:NA_State.Deleted).Count }
     } @{ loaded = $false; error = ''; url = ''; model = ''; actions = @(); presets = @(); deleted = 0 }
     $o.actions = @(UI-Try {
         if ($null -eq $script:AI_Actions) { AI-BuildActions }
@@ -19427,8 +19564,25 @@ function UI-BuildOps {
     UI-Op 'netagent.selftest' $true $false 'NetAgent self-test' { param($a) UI-NeedNetAgent; [void](Invoke-NetAgent -SelfTest) }
     UI-Op 'netagent.load' $true $false 'NetAgent module' {
         param($a)
-        if (-not (Use-NetAgent)) { throw $script:NA_LoadError }
-        Write-Host "  NetAgent module ready: $($script:NA_ModulePath)" -ForegroundColor Green
+        $v = UI-Str $a.version 20
+        if ($v -and $v -notmatch '^v\d+\.\d+\.\d+$') { throw 'Invalid version.' }
+        [void](Use-NetAgent -Refresh -Force -Version $v)
+        if (-not $script:NA_Loaded -or $script:NA_LoadError) { throw $(if ($script:NA_LoadError) { $script:NA_LoadError } else { 'NetAgent module not available.' }) }
+        Write-Host "  NetAgent module $($script:NA_ModuleTag) ready ($($script:NA_ModuleTrust)): $($script:NA_ModulePath)" -ForegroundColor Green
+    }
+    UI-Op 'netagent.versions' $false $false 'NetAgent module versions' {
+        param($a)
+        $rows = @(Get-NetAgentTags -Max 3 -Refresh)
+        UI-Result @{ pref = (Get-NetAgentPref); loaded = [string]$script:NA_ModuleTag; tags = @(foreach ($r in $rows) { [ordered]@{ tag = $r.Tag; latest = [bool]$r.Latest; known = [bool]$r.Known; own = [bool]$r.Own } }) }
+    }
+    UI-Op 'netagent.setVersion' $false $true 'NetAgent module version' {
+        param($a)
+        $v = UI-Str $a.version 20
+        if ($v -and $v -notmatch '^v\d+\.\d+\.\d+$') { throw 'Invalid version.' }
+        if ($null -eq $script:NA_State) { NA-LoadState }
+        $script:NA_State.Config.ModuleVersion = $v
+        NA-SaveState
+        UI-Result 1
     }
 
     # ---------------- Web UI itself ----------------
@@ -20719,7 +20873,10 @@ var ES = {
   'Press "Check installed" to list only the apps installed on this PC.': 'Pulsa "Comprobar instaladas" para ver solo las apps instaladas en este equipo.',
   'Show the Actions page (advanced)': 'Mostrar la p\u00e1gina Acciones (avanzado)', 'Advanced': 'Avanzado', 'Language and translation (classic menu)': 'Idioma y traducci\u00f3n (men\u00fa cl\u00e1sico)',
   'Natural-language network agent on a local or LAN Ollama: ping sweep, discovery, nmap, public IPs, Wi-Fi access points, DNS, traceroute...': 'Agente de red en lenguaje natural con Ollama local o en la LAN: barrido ping, descubrimiento, nmap, IPs p\u00fablicas, puntos de acceso Wi-Fi, DNS, traceroute...',
-  'Loading the module': 'Cargando el modulo', 'The NetAgent module could not be loaded.': 'No se pudo cargar el modulo NetAgent.', 'Retry': 'Reintentar',
+  'Loading the module': 'Cargando el modulo',
+  'Module': 'Modulo', 'Module version': 'Version del modulo', 'NetAgent module version': 'Version del modulo NetAgent', 'fixed version': 'version fija', 'latest published': 'ultima publicada', 'this ITToolBox': 'este ITToolBox', 'loaded': 'cargada', 'built-in checksum': 'checksum incorporado', 'checksum from the tag': 'checksum de la etiqueta', 'checksum published with the tag': 'checksum publicado en la etiqueta',
+  'Always the latest published (default)': 'Siempre la ultima publicada (por defecto)', 'Use this version': 'Usar esta version', 'Choose version': 'Elegir version', 'No versions found on GitHub.': 'No se encontraron versiones en GitHub.', 'Reading the versions from GitHub...': 'Leyendo las versiones de GitHub...',
+  'NetAgent module downloaded from the GitHub version tags. By default the latest published one is used.': 'Modulo NetAgent descargado de las etiquetas de version de GitHub. Por defecto se usa la ultima publicada.', 'The NetAgent module could not be loaded.': 'No se pudo cargar el modulo NetAgent.', 'Retry': 'Reintentar',
   'Loading the NetAgent module (downloaded from GitHub the first time, SHA-256 checked)...': 'Cargando el modulo NetAgent (se descarga de GitHub la primera vez y se comprueba su SHA-256)...',
   'Open NetAgent': 'Abrir NetAgent', 'Self-test': 'Autotest', 'Offline checks, no Ollama needed.': 'Comprobaciones sin conexi\u00f3n; no necesita Ollama.',
   'NetAgent runs in the task panel: type your requests there; /salir closes it.': 'NetAgent se ejecuta en el panel de tareas: escribe all\u00ed tus peticiones; /salir lo cierra.', 'Classic console': 'Consola cl\u00e1sica',
@@ -22989,11 +23146,11 @@ function naListHtml(act, cur) {
     }).join('');
   }).join('');
 }
-function naLoad(manual) {
+function naLoad(manual, version) {
   if (manual) { S.naTries = 0; }
   S.naTries = (S.naTries || 0) + 1;
   S.naLoadFailed = false; S.naLoading = true; render(true);
-  job('netagent.load', {}, 'NetAgent - ' + t('Loading the module'), { silent: false }).then(function (r) {
+  job('netagent.load', { version: version || '' }, 'NetAgent - ' + t('Loading the module') + (version ? ' ' + version : ''), { silent: false }).then(function (r) {
     var ok = r && r.state === 'done';
     return loadState().then(function () {
       var na = st().netagent || {};
@@ -23002,18 +23159,39 @@ function naLoad(manual) {
   }).catch(function () { S.naLoading = false; S.naLoadFailed = true; render(true); });
 }
 A.naLoad = function () { naLoad(true); };
+/* module version: last 3 published tags, or always the latest (default) */
+A.naVer = function () {
+  quick('netagent.versions', {}, null, t('Reading the versions from GitHub...')).then(function (r) {
+    r = r || {}; var cur = r.pref || '';
+    var row = function (v, label, sub) {
+      return '<label style="display:flex;gap:10px;align-items:flex-start;padding:8px 4px;cursor:pointer"><input type="radio" name="naver" value="' + esc(v) + '"' + (v === cur ? ' checked' : '') + '><span><b>' + esc(label) + '</b>' + (sub ? '<br><span class="muted small">' + esc(sub) + '</span>' : '') + '</span></label>';
+    };
+    var body = '<div class="sub">' + esc(t('NetAgent module downloaded from the GitHub version tags. By default the latest published one is used.')) + '</div>' +
+      row('', t('Always the latest published (default)'), '') +
+      arr(r.tags).map(function (x) {
+        var m = []; if (x.latest) { m.push(t('latest published')); } if (x.own) { m.push(t('this ITToolBox')); } if (x.tag === r.loaded) { m.push(t('loaded')); }
+        m.push(x.known ? t('built-in checksum') : t('checksum from the tag'));
+        return row(x.tag, x.tag, m.join(' \u00b7 '));
+      }).join('') + (arr(r.tags).length ? '' : '<div class="c-err mt">' + esc(t('No versions found on GitHub.')) + '</div>');
+    var pick = null;
+    return modal({ title: t('NetAgent module version'), body: body, buttons: [{ label: t('Cancel'), value: null }, { label: t('Use this version'), kind: 'pri', value: 'ok' }],
+      validate: function (el) { var c = el.querySelector('input[name=naver]:checked'); if (!c) { return false; } pick = c.value; return true; } })
+      .then(function (v) { if (v !== 'ok' || pick === null) { return; } return quick('netagent.setVersion', { version: pick }).then(function () { naLoad(true, pick); }); });
+  }).catch(function () { });
+};
 PAGES.netagent = {
   render: function () {
     var na = st().netagent || {};
     if (na.loaded === false) {
       if (!S.naLoading && !S.naLoadFailed) { S.naLoading = true; setTimeout(naLoad, 0); }
-      var msg = S.naLoadFailed ? '<div class="c-err">' + esc(t('The NetAgent module could not be loaded.') + (na.error ? ' ' + na.error : '')) + '</div><div class="btns mt">' + btn(t('Retry'), 'naLoad', { kind: 'pri', ic: 'play' }) + '</div>'
+      var msg = S.naLoadFailed ? '<div class="c-err">' + esc(t('The NetAgent module could not be loaded.') + (na.error ? ' ' + na.error : '')) + '</div><div class="btns mt">' + btn(t('Retry'), 'naLoad', { kind: 'pri', ic: 'play' }) + btn(t('Choose version'), 'naVer', { ic: 'gear' }) + '</div>'
         : '<div style="display:flex;gap:10px;align-items:center"><div class="spin"></div><span>' + esc(t('Loading the NetAgent module (downloaded from GitHub the first time, SHA-256 checked)...')) + '</span></div>';
       return '<div class="card"><h3>' + ico('wifi') + 'NetAgent</h3>' + msg + '</div>';
     }
     var cur = naDef(S.f.naAct), pres = naPres();
     var top = '<div class="grid g2" style="align-items:start"><div class="card"><h3>' + ico('wifi') + 'NetAgent</h3><div class="sub">' + esc(t('Network tools without AI: pick an action or a preset, fill the form and run it. The AI chat is optional.')) + '</div>' +
-      '<div class="btns">' + btn(t('Start NetAgent'), 'menuRun', { kind: 'pri', ic: 'play', data: 'data-id="Invoke-NetAgent"' }) + btn(t('Advanced options'), 'naAdv', { ic: 'gear' }) + btn(t('Self-test'), 'naTest', { ic: 'check' }) + '</div></div>' + naLlmCard() + '</div>';
+      '<div class="btns">' + btn(t('Start NetAgent'), 'menuRun', { kind: 'pri', ic: 'play', data: 'data-id="Invoke-NetAgent"' }) + btn(t('Advanced options'), 'naAdv', { ic: 'gear' }) + btn(t('Self-test'), 'naTest', { ic: 'check' }) + '</div>' +
+      '<div class="muted small mt">' + esc(t('Module')) + ': <b>' + esc((na.module || {}).tag || '-') + '</b> \u00b7 ' + esc((na.module || {}).pref ? t('fixed version') : t('latest published')) + ' \u00b7 ' + esc(t((na.module || {}).trust || '')) + ' <button class="btn sm ghost" data-a="naVer">' + ico('gear') + esc(t('Module version')) + '</button></div></div>' + naLlmCard() + '</div>';
     if (S.f.naAdv) { return hdr('NetAgent', '', '') + top + naAdvHtml(); }
     var presH = pres.length ? '<div class="muted small" style="padding:4px 10px 2px;text-transform:uppercase;letter-spacing:.7px">' + esc(t('Presets')) + '</div>' + pres.map(function (p, i) {
       return '<div style="display:flex;gap:4px;align-items:center"><button data-a="naPreset" data-i="' + i + '" style="flex:1;text-align:left"><span class="nm">' + esc(p.name) + '</span></button>' + (p.builtin ? '' : '<button data-a="naPresetDel" data-i="' + i + '" class="ghost" title="' + esc(t('Delete')) + '">' + ico('trash') + '</button>') + '</div>';

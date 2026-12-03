@@ -2,7 +2,9 @@
 .SYNOPSIS
     Builds ITToolBox.ps1 from src/*.ps1 (concatenation in file-name order, byte for byte) and the
     NetAgent module modules/ITToolBox.NetAgent.ps1 from modules/netagent/*.ps1. The SHA-256 of the
-    module is written into src/ ($script:NA_ModuleSha256) before ITToolBox.ps1 is joined.
+    module is written into src/ ($script:NA_ModuleSha256), with the checksums of the module in every
+    version tag of the repository ($script:NA_ModuleHashes, read with git) and next to the module
+    (modules/ITToolBox.NetAgent.ps1.sha256, published with the tag for newer ITToolBox versions).
 .PARAMETER Check
     Do not write: verify that src/ and modules/netagent/ produce exactly the current ITToolBox.ps1
     and module, and that the checksum in src/ is the module's.
@@ -51,13 +53,40 @@ $shaLine = "`$script:NA_ModuleSha256 = '$sha'"
 $naSrc = @(Get-ChildItem (Resolve-Path $SrcDir) -Filter '*.ps1' | Where-Object { [IO.File]::ReadAllText($_.FullName) -match $shaRx })
 if ($naSrc.Count -ne 1) { throw "Expected exactly one src file with `$script:NA_ModuleSha256 (found $($naSrc.Count))" }
 $naTxt = [IO.File]::ReadAllText($naSrc[0].FullName, [Text.Encoding]::ASCII)
+# Checksums of the module in the version tags (git), plus this version
+$ver = [regex]::Match([IO.File]::ReadAllText((@(Get-ChildItem (Resolve-Path $SrcDir) -Filter '*.ps1' | Where-Object { [IO.File]::ReadAllText($_.FullName) -match '(?m)^\$SCRIPT_VERSION\s*=' })[0]).FullName), '(?m)^\$SCRIPT_VERSION\s*=\s*"([\d.]+)"').Groups[1].Value
+$hashes = @{}; $hashes["v$ver"] = $sha
+$repo = Split-Path -Parent (Resolve-Path $SrcDir)
+function Get-GitBlob([string]$Spec) {
+    $pi = New-Object Diagnostics.ProcessStartInfo 'git'
+    $pi.Arguments = "-C `"$repo`" cat-file blob $Spec"; $pi.RedirectStandardOutput = $true; $pi.RedirectStandardError = $true; $pi.UseShellExecute = $false
+    $pr = [Diagnostics.Process]::Start($pi); $ms2 = New-Object IO.MemoryStream; $pr.StandardOutput.BaseStream.CopyTo($ms2); $pr.WaitForExit()
+    if ($pr.ExitCode -ne 0) { return $null }; return , $ms2.ToArray()
+}
+$gitTags = @()
+try { $gitTags = @(& git -C $repo tag --list 'v*' 2>$null | Where-Object { $_ -match '^v\d+\.\d+\.\d+$' }) } catch { }
+foreach ($t in $gitTags) {
+    if ($hashes.ContainsKey($t)) { continue }
+    $b = Get-GitBlob "${t}:modules/ITToolBox.NetAgent.ps1"
+    if ($b) { $hashes[$t] = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($b)).Replace('-', '') }
+}
+$hRx = "(?m)^\`$script:NA_ModuleHashes = \[ordered\]@\{[^\r\n]*\}"
+$hLine = '$script:NA_ModuleHashes = [ordered]@{ ' + ((@($hashes.Keys | Sort-Object { [version]$_.Substring(1) } -Descending) | ForEach-Object { "'$_' = '$($hashes[$_])'" }) -join '; ') + ' }'
+$shaFile = "$ModTarget.sha256"
+$shaText = "$sha  ITToolBox.NetAgent.ps1`n"
 if ($Check) {
     if (-not $naTxt.Contains($shaLine)) { Write-Host "The NetAgent checksum in src/ is not the module's ($sha): run tools/build.ps1."; exit 1 }
     if (-not (Test-Same $mod $ModTarget)) { Write-Host "modules/netagent/ does not build $ModTarget exactly: run tools/build.ps1."; exit 1 }
+    if (-not (Test-Path -LiteralPath $shaFile) -or [IO.File]::ReadAllText($shaFile) -ne $shaText) { Write-Host "$shaFile is not the module's checksum: run tools/build.ps1."; exit 1 }
+    $cur = [regex]::Match($naTxt, $hRx).Value
+    foreach ($k in $hashes.Keys) { if (-not $cur.Contains("'$k' = '$($hashes[$k])'")) { Write-Host "The NetAgent checksum list in src/ lacks or differs for $($k): run tools/build.ps1."; exit 1 } }
 } else {
+    if (-not [regex]::IsMatch($naTxt, $hRx)) { throw 'No $script:NA_ModuleHashes line in src/' }
     $new = [regex]::Replace($naTxt, $shaRx, $shaLine.Replace('$', '$$'))
+    $new = [regex]::Replace($new, $hRx, $hLine.Replace('$', '$$'))
     if ($new -ne $naTxt) { [IO.File]::WriteAllBytes($naSrc[0].FullName, [Text.Encoding]::ASCII.GetBytes($new)) }
     [IO.File]::WriteAllBytes($ModTarget, $mod)
+    [IO.File]::WriteAllBytes($shaFile, [Text.Encoding]::ASCII.GetBytes($shaText))
     Write-Host ("Built {0} ({1} bytes, SHA-256 {2})" -f $ModTarget, $mod.Length, $sha)
 }
 
