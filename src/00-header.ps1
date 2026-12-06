@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.37.1
+    ITToolBox v4.37.2
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -61,6 +61,12 @@
                    Description, Code }
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
+
+    CHANGELOG v4.37.2:
+      CHG   NetAgent texts are their own language pack (i18n/es-ES.netagent.json, ~490 strings) instead of
+            part of the main one. It is only downloaded when the program is NOT in English and NetAgent is
+            used (same tag, SHA-256 pinned). If it cannot be downloaded or fails the check, NetAgent stays in
+            English and the reason is shown.
 
     CHANGELOG v4.37.1:
       FIX   Going back to English after another language left the (pass-through) Write-Host / Read-Host

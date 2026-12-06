@@ -502,7 +502,7 @@ $script:AI_TrActive  = $false
 # that is downloaded from the tag of THIS version, checked against the SHA-256 pinned below
 # (written by tools/build.ps1) and cached in the ITToolBox folder. A folder "i18n" next to the
 # script is used first (hash checked). Anything not in the pack stays in English.
-$script:I18N_PackSha  = [ordered]@{ 'es-ES' = '7FE6D128BB7D2D2A572BC9ABEC60BB8577C8305654D891CCFC7C14B4C833B28A' }
+$script:I18N_PackSha  = [ordered]@{ 'es-ES' = '40515A3509BF11802B208AC2978DFF27B0F32EB26324077923F27CB816FFD9A7'; 'es-ES.netagent' = '80E8FB51399F07E0DF5FAB5EB87A220361818036EE0B407758DC6F9FED8D6FC2' }
 $script:I18N_PackBase = 'https://raw.githubusercontent.com/dasehe/ittoolbox'
 $script:AI_PackFail   = @{}
 
@@ -585,12 +585,28 @@ function AI-TrAdd([string]$En, [string]$Tr) {
     $script:AI_TrTpl += ,@{ Rx = (New-Object System.Text.RegularExpressions.Regex($rx, 'Singleline')); Idx = @($idx); Out = $Tr; Len = $lit }
 }
 
+# Adds the translations of an on-demand module (pack "<lang>.<name>", e.g. es-ES.netagent) to the tables.
+# Only for a language that has such a pack (English has none). If it cannot be had, English is kept and the
+# reason is shown (AI-PackPath). Returns $true when the module texts are translated.
+function AI-TrLoadModule {
+    param([Parameter(Mandatory)][string]$Name, [string]$Lang = $script:AI_Lang, [switch]$LocalOnly)
+    $key = "$Lang.$Name"
+    if (-not (AI-PackHas $key)) { return $false }
+    $pk = AI-PackRead -Lang $key -LocalOnly:$LocalOnly
+    if ($null -eq $pk -or $null -eq $pk.text) { return $false }
+    foreach ($p in @($pk.text)) { AI-TrAdd ([string]$p[0]) ([string]$p[1]) }
+    $script:AI_TrTpl = @($script:AI_TrTpl | Sort-Object { -[int]$_.Len })
+    $script:AI_TrActive = $true
+    return $true
+}
+
 function AI-TrLoad([string]$Lang, [switch]$LocalOnly) {
     $script:AI_TrExact = @{}; $script:AI_TrTpl = @()
     if (AI-PackHas $Lang) {
         $pk = AI-PackRead -Lang $Lang -LocalOnly:$LocalOnly
         if ($null -ne $pk -and $null -ne $pk.text) { foreach ($p in @($pk.text)) { AI-TrAdd ([string]$p[0]) ([string]$p[1]) } }
     }
+    if ($script:NA_Loaded -and (AI-PackHas "$Lang.netagent")) { [void](AI-TrLoadModule -Name 'netagent' -Lang $Lang -LocalOnly:$LocalOnly) }
     $f = AI-I18nFile $Lang
     if (Test-Path -LiteralPath $f) {
         try {

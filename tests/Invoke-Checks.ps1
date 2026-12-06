@@ -495,7 +495,7 @@ Check 'netagent i18n: English module texts, Spanish through the es-ES pack' {
     $script:NA_State = NA-NewState; NA-LoadActions
     $oldActive = $script:AI_TrActive; $oldLang = $script:AI_Lang
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ('itb_na_' + [Guid]::NewGuid().ToString('N')); [void](New-Item -ItemType Directory -Path (Join-Path $tmp 'packs'))
-    Copy-Item -LiteralPath (Join-Path (Join-Path (Split-Path -Parent $path) 'i18n') 'es-ES.json') -Destination (AI-PackCache 'es-ES' | ForEach-Object { Join-Path (Join-Path $tmp 'packs') (Split-Path -Leaf $_) })
+    foreach ($pn in 'es-ES', 'es-ES.netagent') { Copy-Item -LiteralPath (Join-Path (Join-Path (Split-Path -Parent $path) 'i18n') "$pn.json") -Destination (Join-Path (Join-Path $tmp 'packs') (Split-Path -Leaf (AI-PackCache $pn))) }
     function Get-ItbRoot { return $tmp }
     try {
         $d = NA-DescOf $script:NA_Actions['ipconfig_all']
@@ -514,7 +514,7 @@ Check 'language packs: pinned checksum, local copy, verified download, English l
     $repoPack = Join-Path (Join-Path (Split-Path -Parent $path) 'i18n') 'es-ES.json'
     $pinned = ([string]$script:I18N_PackSha['es-ES']) -eq (AI-PackSha $repoPack)
     $pj = [IO.File]::ReadAllText($repoPack) | ConvertFrom-Json
-    $shape = ($pj.language -eq 'es-ES') -and @($pj.text).Count -gt 2000 -and @($pj.web).Count -gt 700 -and (@($pj.text)[0].Count -eq 2)
+    $shape = ($pj.language -eq 'es-ES') -and @($pj.text).Count -gt 1900 -and @($pj.web).Count -gt 700 -and (@($pj.text)[0].Count -eq 2)
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ('itb_pk_' + [Guid]::NewGuid().ToString('N')); [void](New-Item -ItemType Directory -Path $tmp)
     $oldPath = $ScriptPath
     try {
@@ -537,6 +537,25 @@ Check 'language packs: pinned checksum, local copy, verified download, English l
         $rej = ((AI-PackPath -Lang 'es-ES') -eq '') -and -not (Test-Path -LiteralPath $got) -and $script:AI_PackFail.ContainsKey('es-ES')
         $pinned -and $shape -and $none -and $dl -and $again -and $web -and $rej
     } finally { $ScriptPath = $oldPath; $script:AI_PackFail = @{}; Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+Check 'netagent texts are a separate pack: not in the main pack, only for a non-English program, English + warning when it cannot be had' {
+    $dir = Join-Path (Split-Path -Parent $path) 'i18n'
+    $main = [IO.File]::ReadAllText((Join-Path $dir 'es-ES.json')) | ConvertFrom-Json
+    $mod = [IO.File]::ReadAllText((Join-Path $dir 'es-ES.netagent.json')) | ConvertFrom-Json
+    $split = (@($mod.text).Count -gt 300) -and ($null -eq $mod.web) -and -not (@($main.text | Where-Object { $_[0] -eq 'Ping sweep of a network' }).Count) -and (@($mod.text | Where-Object { $_[0] -eq 'Ping sweep of a network' }).Count -eq 1)
+    $pinned = ([string]$script:I18N_PackSha['es-ES.netagent']) -eq (AI-PackSha (Join-Path $dir 'es-ES.netagent.json'))
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ('itb_nm_' + [Guid]::NewGuid().ToString('N')); [void](New-Item -ItemType Directory -Path $tmp)
+    $oldPath = $ScriptPath; $oldEx = $script:AI_TrExact; $oldTp = $script:AI_TrTpl; $oldAct = $script:AI_TrActive
+    try {
+        function Get-ItbRoot { return $tmp }
+        $ScriptPath = Join-Path $tmp 'x.ps1'
+        function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing, $TimeoutSec, $ErrorAction) throw 'offline' }
+        $script:AI_PackFail = @{}; $script:AI_TrExact = @{}; $script:AI_TrTpl = @()
+        $eng = -not (AI-TrLoadModule -Name 'netagent' -Lang 'en-US')
+        $fail = -not (AI-TrLoadModule -Name 'netagent' -Lang 'es-ES') -and $script:AI_TrExact.Count -eq 0 -and $script:AI_PackFail.ContainsKey('es-ES.netagent')
+        $split -and $pinned -and $eng -and $fail
+    } finally { $ScriptPath = $oldPath; $script:AI_PackFail = @{}; $script:AI_TrExact = $oldEx; $script:AI_TrTpl = $oldTp; $script:AI_TrActive = $oldAct; Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 Check 'language switch: es-ES installs the output hooks, en-US removes them (no hooks in English)' {

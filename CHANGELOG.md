@@ -3,6 +3,12 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.37.2:
+  CHG   NetAgent texts are their own language pack (i18n/es-ES.netagent.json, ~490 strings) instead of
+        part of the main one. It is only downloaded when the program is NOT in English and NetAgent is
+        used (same tag, SHA-256 pinned). If it cannot be downloaded or fails the check, NetAgent stays in
+        English and the reason is shown.
+
 CHANGELOG v4.37.1:
   FIX   Going back to English after another language left the (pass-through) Write-Host / Read-Host
         proxies installed: they were not removed. English now runs with no proxies at all.

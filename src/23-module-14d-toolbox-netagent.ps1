@@ -100,7 +100,7 @@ function NA-SaveState {
 # The module must declare the same API ($script:NA_ModuleApi). State and persistence stay above.
 $script:NA_ModuleFile   = 'ITToolBox.NetAgent.ps1'
 $script:NA_ModuleSha256 = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'
-$script:NA_ModuleHashes = [ordered]@{ 'v4.37.1' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.0' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.36.0' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.35.0' = '7DC27737042B885660A40F031F62A3F998A103419FEF5285B119073A61B22952'; 'v4.34.1' = 'B415F525BEE04C55131BF2AAB42737BA22123FD79BB49D9F138D487966F82315'; 'v4.34.0' = 'B415F525BEE04C55131BF2AAB42737BA22123FD79BB49D9F138D487966F82315' }
+$script:NA_ModuleHashes = [ordered]@{ 'v4.37.2' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.1' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.0' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.36.0' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.35.0' = '7DC27737042B885660A40F031F62A3F998A103419FEF5285B119073A61B22952'; 'v4.34.1' = 'B415F525BEE04C55131BF2AAB42737BA22123FD79BB49D9F138D487966F82315'; 'v4.34.0' = 'B415F525BEE04C55131BF2AAB42737BA22123FD79BB49D9F138D487966F82315' }
 $script:NA_ApiVersion   = 1
 $script:NA_ModuleMinTag = '4.34.0'
 $script:NA_ModuleBase   = 'https://raw.githubusercontent.com/dasehe/ittoolbox'
@@ -241,6 +241,8 @@ function Use-NetAgent {
         foreach ($n in $names) { Set-Item -LiteralPath "function:script:$n" -Value (Get-Item -LiteralPath "function:$n").ScriptBlock }
         $script:NA_ModulePath = $m.Path; $script:NA_ModuleTag = $tag; $script:NA_ModuleTrust = [string]$m.Trust
         $script:NA_Loaded = $true; $script:NA_LoadError = ''; $ok = $true
+        # the Spanish texts of the module are a separate pack, only fetched when the program is not in English
+        if ($script:AI_TrActive) { [void](AI-TrLoadModule -Name 'netagent' -LocalOnly:$LocalOnly) }
         if (-not $LocalOnly) {
             try { $d = Get-NetAgentModuleDir; if (-not (Test-Path -LiteralPath $d)) { New-Item -ItemType Directory -Path $d -Force | Out-Null }; [IO.File]::WriteAllText((Join-Path $d 'netagent-last.txt'), $tag) } catch { }
         }

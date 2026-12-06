@@ -99,7 +99,8 @@ foreach ($pf in @(Get-ChildItem (Resolve-Path $PackDir) -Filter '*.json' | Sort-
     $pb = [IO.File]::ReadAllBytes($pf.FullName)
     if (@($pb | Where-Object { $_ -gt 127 }).Count -gt 0) { throw "$($pf.Name) is not pure ASCII (use \u escapes)" }
     $pj = [Text.Encoding]::ASCII.GetString($pb) | ConvertFrom-Json
-    if ([string]$pj.language -ne $pf.BaseName -or $null -eq $pj.text -or $null -eq $pj.web) { throw "$($pf.Name) must have language = '$($pf.BaseName)', text and web" }
+    $isMod = $pf.BaseName.Contains('.')   # <lang>.<module>.json: module texts only, no web dictionary
+    if ([string]$pj.language -ne $pf.BaseName.Split('.')[0] -or $null -eq $pj.text -or (-not $isMod -and $null -eq $pj.web)) { throw "$($pf.Name) must have language = '$($pf.BaseName.Split('.')[0])', text$(if (-not $isMod) { ' and web' })" }
     $packSha[$pf.BaseName] = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($pb)).Replace('-', '')
 }
 $pkRx = "(?m)^\`$script:I18N_PackSha\s*= \[ordered\]@\{[^\r\n]*\}"

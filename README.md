@@ -4,7 +4,7 @@
 
 Toolbox for **Windows** system administrators in **a single PowerShell file** (`ITToolBox.ps1`), with no installation and no dependencies. It manages the software of one or many PCs, keeps it in sync from a shared catalog and can be used from the console, from a **built-in web UI** or in **natural language** with a local AI. The program runs in **English** by default, with **Spanish (Spain)** selectable in Settings.
 
-**Current version:** 4.37.1 · [Full documentation](docs/Documentation.md) ([ES](docs/Documentacion.md)) · [Changelog](CHANGELOG.md)
+**Current version:** 4.37.2 · [Full documentation](docs/Documentation.md) ([ES](docs/Documentacion.md)) · [Changelog](CHANGELOG.md)
 
 ## Features
 
@@ -49,6 +49,7 @@ Web UI options: `-Port <n>`, `-Lan` (reachable from the local network), `-NoBrow
 | `ITToolBox.ps1` | The whole program (one file, pure ASCII) |
 | `modules/ITToolBox.NetAgent.ps1` (+ `.sha256`) | NetAgent module, downloaded on demand (SHA-256 checked) from the latest published version tag, or the version chosen in NetAgent; copy it to a `modules` folder next to the script for offline use |
 | `i18n/es-ES.json` | Spanish (Spain) language pack (console and web texts), downloaded when Spanish is chosen (SHA-256 checked) from the tag of the running version; copy it to an `i18n` folder next to the script for offline use |
+| `i18n/es-ES.netagent.json` | Spanish texts of the NetAgent module: only downloaded when the program is in Spanish and NetAgent is used (same checks); otherwise NetAgent is in English |
 | `docs/Documentation.md` / `docs/Documentacion.md` | Brochure, features, technical specification, user manual and troubleshooting (English / Spanish) |
 | `CHANGELOG.md` | Detailed version history |
 

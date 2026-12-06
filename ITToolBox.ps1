@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.37.1
+    ITToolBox v4.37.2
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -61,6 +61,12 @@
                    Description, Code }
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
+
+    CHANGELOG v4.37.2:
+      CHG   NetAgent texts are their own language pack (i18n/es-ES.netagent.json, ~490 strings) instead of
+            part of the main one. It is only downloaded when the program is NOT in English and NetAgent is
+            used (same tag, SHA-256 pinned). If it cannot be downloaded or fails the check, NetAgent stays in
+            English and the reason is shown.
 
     CHANGELOG v4.37.1:
       FIX   Going back to English after another language left the (pass-through) Write-Host / Read-Host
@@ -801,7 +807,7 @@ try {
 try { $Host.UI.RawUI.BackgroundColor = "Black" } catch {}
 Clear-Host
 
-$SCRIPT_VERSION    = "4.37.1"
+$SCRIPT_VERSION    = "4.37.2"
 $script:CliArgs    = @($args)                # command line (-UI -Port N -Lan -NoBrowser -UISelfTest), read by Module 16
 $ScriptPath        = $PSCommandPath          # Path to this script (for self-modification)
 $script:AppsConfig = @()                     # App database (in memory)
@@ -10239,7 +10245,7 @@ function NA-SaveState {
 # The module must declare the same API ($script:NA_ModuleApi). State and persistence stay above.
 $script:NA_ModuleFile   = 'ITToolBox.NetAgent.ps1'
 $script:NA_ModuleSha256 = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'
-$script:NA_ModuleHashes = [ordered]@{ 'v4.37.1' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.0' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.36.0' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.35.0' = '7DC27737042B885660A40F031F62A3F998A103419FEF5285B119073A61B22952'; 'v4.34.1' = 'B415F525BEE04C55131BF2AAB42737BA22123FD79BB49D9F138D487966F82315'; 'v4.34.0' = 'B415F525BEE04C55131BF2AAB42737BA22123FD79BB49D9F138D487966F82315' }
+$script:NA_ModuleHashes = [ordered]@{ 'v4.37.2' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.1' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.0' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.36.0' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.35.0' = '7DC27737042B885660A40F031F62A3F998A103419FEF5285B119073A61B22952'; 'v4.34.1' = 'B415F525BEE04C55131BF2AAB42737BA22123FD79BB49D9F138D487966F82315'; 'v4.34.0' = 'B415F525BEE04C55131BF2AAB42737BA22123FD79BB49D9F138D487966F82315' }
 $script:NA_ApiVersion   = 1
 $script:NA_ModuleMinTag = '4.34.0'
 $script:NA_ModuleBase   = 'https://raw.githubusercontent.com/dasehe/ittoolbox'
@@ -10380,6 +10386,8 @@ function Use-NetAgent {
         foreach ($n in $names) { Set-Item -LiteralPath "function:script:$n" -Value (Get-Item -LiteralPath "function:$n").ScriptBlock }
         $script:NA_ModulePath = $m.Path; $script:NA_ModuleTag = $tag; $script:NA_ModuleTrust = [string]$m.Trust
         $script:NA_Loaded = $true; $script:NA_LoadError = ''; $ok = $true
+        # the Spanish texts of the module are a separate pack, only fetched when the program is not in English
+        if ($script:AI_TrActive) { [void](AI-TrLoadModule -Name 'netagent' -LocalOnly:$LocalOnly) }
         if (-not $LocalOnly) {
             try { $d = Get-NetAgentModuleDir; if (-not (Test-Path -LiteralPath $d)) { New-Item -ItemType Directory -Path $d -Force | Out-Null }; [IO.File]::WriteAllText((Join-Path $d 'netagent-last.txt'), $tag) } catch { }
         }
@@ -10950,7 +10958,7 @@ $script:AI_TrActive  = $false
 # that is downloaded from the tag of THIS version, checked against the SHA-256 pinned below
 # (written by tools/build.ps1) and cached in the ITToolBox folder. A folder "i18n" next to the
 # script is used first (hash checked). Anything not in the pack stays in English.
-$script:I18N_PackSha  = [ordered]@{ 'es-ES' = '7FE6D128BB7D2D2A572BC9ABEC60BB8577C8305654D891CCFC7C14B4C833B28A' }
+$script:I18N_PackSha  = [ordered]@{ 'es-ES' = '40515A3509BF11802B208AC2978DFF27B0F32EB26324077923F27CB816FFD9A7'; 'es-ES.netagent' = '80E8FB51399F07E0DF5FAB5EB87A220361818036EE0B407758DC6F9FED8D6FC2' }
 $script:I18N_PackBase = 'https://raw.githubusercontent.com/dasehe/ittoolbox'
 $script:AI_PackFail   = @{}
 
@@ -11033,12 +11041,28 @@ function AI-TrAdd([string]$En, [string]$Tr) {
     $script:AI_TrTpl += ,@{ Rx = (New-Object System.Text.RegularExpressions.Regex($rx, 'Singleline')); Idx = @($idx); Out = $Tr; Len = $lit }
 }
 
+# Adds the translations of an on-demand module (pack "<lang>.<name>", e.g. es-ES.netagent) to the tables.
+# Only for a language that has such a pack (English has none). If it cannot be had, English is kept and the
+# reason is shown (AI-PackPath). Returns $true when the module texts are translated.
+function AI-TrLoadModule {
+    param([Parameter(Mandatory)][string]$Name, [string]$Lang = $script:AI_Lang, [switch]$LocalOnly)
+    $key = "$Lang.$Name"
+    if (-not (AI-PackHas $key)) { return $false }
+    $pk = AI-PackRead -Lang $key -LocalOnly:$LocalOnly
+    if ($null -eq $pk -or $null -eq $pk.text) { return $false }
+    foreach ($p in @($pk.text)) { AI-TrAdd ([string]$p[0]) ([string]$p[1]) }
+    $script:AI_TrTpl = @($script:AI_TrTpl | Sort-Object { -[int]$_.Len })
+    $script:AI_TrActive = $true
+    return $true
+}
+
 function AI-TrLoad([string]$Lang, [switch]$LocalOnly) {
     $script:AI_TrExact = @{}; $script:AI_TrTpl = @()
     if (AI-PackHas $Lang) {
         $pk = AI-PackRead -Lang $Lang -LocalOnly:$LocalOnly
         if ($null -ne $pk -and $null -ne $pk.text) { foreach ($p in @($pk.text)) { AI-TrAdd ([string]$p[0]) ([string]$p[1]) } }
     }
+    if ($script:NA_Loaded -and (AI-PackHas "$Lang.netagent")) { [void](AI-TrLoadModule -Name 'netagent' -Lang $Lang -LocalOnly:$LocalOnly) }
     $f = AI-I18nFile $Lang
     if (Test-Path -LiteralPath $f) {
         try {
