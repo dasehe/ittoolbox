@@ -3,6 +3,10 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.37.1:
+  FIX   Going back to English after another language left the (pass-through) Write-Host / Read-Host
+        proxies installed: they were not removed. English now runs with no proxies at all.
+
 CHANGELOG v4.37.0:
   NEW   Language packs. The program (console and web UI, and NetAgent) is English only: it carries no
         translation tables and, in English, no translation code runs (no output hooks). Choosing Spanish

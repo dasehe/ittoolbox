@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.37.0
+    ITToolBox v4.37.1
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -61,6 +61,10 @@
                    Description, Code }
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
+
+    CHANGELOG v4.37.1:
+      FIX   Going back to English after another language left the (pass-through) Write-Host / Read-Host
+            proxies installed: they were not removed. English now runs with no proxies at all.
 
     CHANGELOG v4.37.0:
       NEW   Language packs. The program (console and web UI, and NetAgent) is English only: it carries no

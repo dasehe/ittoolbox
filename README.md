@@ -4,7 +4,7 @@
 
 Toolbox for **Windows** system administrators in **a single PowerShell file** (`ITToolBox.ps1`), with no installation and no dependencies. It manages the software of one or many PCs, keeps it in sync from a shared catalog and can be used from the console, from a **built-in web UI** or in **natural language** with a local AI. The program runs in **English** by default, with **Spanish (Spain)** selectable in Settings.
 
-**Current version:** 4.37.0 · [Full documentation](docs/Documentation.md) ([ES](docs/Documentacion.md)) · [Changelog](CHANGELOG.md)
+**Current version:** 4.37.1 · [Full documentation](docs/Documentation.md) ([ES](docs/Documentacion.md)) · [Changelog](CHANGELOG.md)
 
 ## Features
 

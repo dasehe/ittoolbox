@@ -645,7 +645,7 @@ function AI-ApplyLanguage {
     AI-TrLoad $lang -LocalOnly:$LocalOnly
     $script:AI_TrActive = (($script:AI_TrExact.Count + $script:AI_TrTpl.Count) -gt 0)
     if (-not $script:AI_TrActive) {
-        foreach ($fn in 'Write-Host', 'Read-Host') { if (Test-Path "function:global:$fn") { Remove-Item "function:global:$fn" -ErrorAction SilentlyContinue } }
+        foreach ($fn in 'Write-Host', 'Read-Host') { if (Test-Path "function:global:$fn") { Remove-Item "function:$fn" -Force -ErrorAction SilentlyContinue } }
         return
     }
     if (-not (Test-Path 'function:global:Write-Host')) {

@@ -1,8 +1,8 @@
-# ITToolBox v4.37.0 - Documentacion de producto y manual de usuario
+# ITToolBox v4.37.1 - Documentacion de producto y manual de usuario
 
 **Idioma:** [English](Documentation.md) · Español (España)
 
-> Version documentada: **4.37.0** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
+> Version documentada: **4.37.1** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
 
 ---
 
@@ -358,6 +358,7 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 
 | Version | Cambios principales |
 |---|---|
+| **4.37.1** | Volver a ingles quita los proxies de salida (en ingles no se ejecuta ninguno). |
 | **4.37.0** | **Paquetes de idioma:** el programa es solo ingles (sin tablas ni codigo de traduccion en modo ingles; ~310 KB menos). Elegir espanol descarga `i18n/es-ES.json` de la etiqueta Git de la version, comprueba su SHA-256 (fijado en el script) y lo aplica; queda en `<carpeta de datos>\packs`; una carpeta `i18n` junto al script se usa primero. La web lo descarga como tarea y carga el diccionario de `/api/i18n`. |
 | **4.36.0** | Modulo NetAgent con el ingles como idioma base (acciones, parametros, presets, paneles, mensajes, ayuda, prompts de la IA), espanol mediante el diccionario es-ES; la pagina web de NetAgent traduce descripciones y presets integrados; los modulos antiguos en espanol tambien se ven en ingles. |
 | **4.35.0** | Version del modulo NetAgent: por defecto la ultima publicada (si falta, la etiqueta anterior), consola `[7]` > `[5]` / web *Version del modulo* para elegir una de las 3 ultimas etiquetas; SHA-256 incorporado o publicado, comprobacion de API. |

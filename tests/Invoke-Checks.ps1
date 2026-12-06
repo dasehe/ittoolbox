@@ -539,6 +539,26 @@ Check 'language packs: pinned checksum, local copy, verified download, English l
     } finally { $ScriptPath = $oldPath; $script:AI_PackFail = @{}; Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
+Check 'language switch: es-ES installs the output hooks, en-US removes them (no hooks in English)' {
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ('itb_sw_' + [Guid]::NewGuid().ToString('N')); [void](New-Item -ItemType Directory -Path (Join-Path $tmp 'packs'))
+    Copy-Item -LiteralPath (Join-Path (Join-Path (Split-Path -Parent $path) 'i18n') 'es-ES.json') -Destination (Join-Path (Join-Path $tmp 'packs') (Split-Path -Leaf (AI-PackCache 'es-ES')))
+    function Get-ItbRoot { return $tmp }
+    $oldState = $script:AI_State; $oldActive = $script:AI_TrActive; $oldLang = $script:AI_Lang
+    try {
+        $script:AI_State = AI-NewState
+        $r1 = AI-SetLanguage 'es' -LocalOnly
+        $es = $r1 -and $script:AI_State.Lang -eq 'es-ES' -and $script:AI_TrActive -and (Test-Path 'function:global:Write-Host') -and ((AI-Tr 'Cancelled by the user') -ne 'Cancelled by the user')
+        $r2 = AI-SetLanguage 'English' -LocalOnly
+        $en = $r2 -and $script:AI_State.Lang -eq 'en-US' -and -not $script:AI_TrActive -and -not (Test-Path 'function:global:Write-Host') -and -not (Test-Path 'function:global:Read-Host') -and $script:AI_TrExact.Count -eq 0
+        $es -and $en
+    } finally {
+        if (Test-Path 'function:global:Write-Host') { Remove-Item 'function:Write-Host' -Force -ErrorAction SilentlyContinue }
+        if (Test-Path 'function:global:Read-Host') { Remove-Item 'function:Read-Host' -Force -ErrorAction SilentlyContinue }
+        $script:AI_State = $oldState; $script:AI_TrActive = $oldActive; $script:AI_Lang = $oldLang
+        Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 Check 'netagent advanced: edit, duplicate, delete, reset, titles, export-ready, AI description' {
     function NA-SaveState { }
     $script:NA_State = NA-NewState; NA-LoadActions

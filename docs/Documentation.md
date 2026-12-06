@@ -1,8 +1,8 @@
-# ITToolBox v4.37.0 - Product documentation and user manual
+# ITToolBox v4.37.1 - Product documentation and user manual
 
 **Language:** English · [Español (España)](Documentacion.md)
 
-> Documented version: **4.37.0** (script `ITToolBox.ps1` on GitHub `dasehe/ittoolbox`). This document is updated with every new version.
+> Documented version: **4.37.1** (script `ITToolBox.ps1` on GitHub `dasehe/ittoolbox`). This document is updated with every new version.
 
 ---
 
@@ -353,6 +353,7 @@ Conventions: in lists, **number** = tick / untick, **T** = all, action letter = 
 
 | Version | Main changes |
 |---|---|
+| **4.37.1** | Going back to English removes the output proxies (none run in English). |
 | **4.37.0** | **Language packs:** the program is English only (no translation tables or code in English mode; ~310 KB less). Choosing Spanish downloads `i18n/es-ES.json` from the version's Git tag, checks its SHA-256 (pinned in the script) and applies it; cached in `<data folder>\packs`; a folder `i18n` next to the script is used first. The web UI downloads it as a task and loads the dictionary from `/api/i18n`. |
 | **4.36.0** | NetAgent module in English as source language (actions, parameters, presets, panels, messages, help, AI prompts), Spanish via the es-ES dictionary; the web NetAgent page translates descriptions and built-in presets; older Spanish modules shown in English too. |
 | **4.35.0** | NetAgent module version: latest published by default (falls back to the previous tag), console `[7]` > `[5]` / web *Module version* to pick one of the last 3 tags; built-in or published SHA-256, API check. |
