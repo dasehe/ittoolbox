@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.36.0
+    ITToolBox v4.37.0
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -61,6 +61,21 @@
                    Description, Code }
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
+
+    CHANGELOG v4.37.0:
+      NEW   Language packs. The program (console and web UI, and NetAgent) is English only: it carries no
+            translation tables and, in English, no translation code runs (no output hooks). Choosing Spanish
+            (menu [2] / web "Program language" / "Interface language") downloads the es-ES pack
+            (i18n/es-ES.json) from the Git tag of this version, checks its SHA-256 and applies it at once;
+            it is cached in %LOCALAPPDATA%\ITToolBox\packs and used offline afterwards. A folder "i18n" next
+            to the script is used first. Anything not in the pack stays in English. The web UI downloads the
+            pack as a task (the server never downloads itself) and loads its dictionary from /api/i18n.
+      SEC   The pack must match the SHA-256 pinned in the script ($script:I18N_PackSha, written by
+            tools/build.ps1 -which also validates the packs-); a failed check or download leaves English.
+      CHG   The built-in es-ES and en-US dictionaries and the web "ES" dictionary are gone from the script
+            (~310 KB less). The en-US table that mapped the Spanish texts of NetAgent modules v4.34.0-v4.35.0
+            to English is gone too: those older modules (only if chosen on purpose) show in Spanish.
+            Translations by the AI and import / export of translation files are unchanged.
 
     CHANGELOG v4.36.0:
       CHG   NetAgent module: English is now its source language, like the rest of ITToolBox. Action and

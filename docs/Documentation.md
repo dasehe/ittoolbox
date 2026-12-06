@@ -1,8 +1,8 @@
-# ITToolBox v4.36.0 - Product documentation and user manual
+# ITToolBox v4.37.0 - Product documentation and user manual
 
 **Language:** English · [Español (España)](Documentacion.md)
 
-> Documented version: **4.36.0** (script `ITToolBox.ps1` on GitHub `dasehe/ittoolbox`). This document is updated with every new version.
+> Documented version: **4.37.0** (script `ITToolBox.ps1` on GitHub `dasehe/ittoolbox`). This document is updated with every new version.
 
 ---
 
@@ -22,7 +22,7 @@
 - **Local AI:** drive the whole application by talking (Ollama, LM Studio or any OpenAI-compatible server, on the PC or on the LAN). The AI can only run registered actions, never free commands. Typo tolerant: if a name is not in the catalog it proposes the closest matches and a Winget / MS Store search.
 - **NetAgent:** network tools with or without AI (ping, discovery, nmap, Wi-Fi, DNS, traceroute...).
 - **Secure by design:** all remote code is shown and approved, certificates pinned by SHA-256, API keys encrypted with DPAPI, the script is never rewritten if it does not parse.
-- **Bilingual:** English (default) and Spanish (Spain), extensible to other languages with AI translation.
+- **Bilingual:** English (the program's only built-in language) and Spanish (Spain) as a **language pack downloaded from Git when you choose it**; other languages by AI translation.
 
 **For whom:** system administrators, IT support teams, labs and anyone who prepares or maintains many Windows PCs.
 
@@ -138,7 +138,7 @@ Two roles inside the same script. Orders travel over **WinRM** (PowerShell remot
 Natural-language network agent on a local or LAN Ollama, **and a network tool usable without AI**. `[1]` quick actions and presets (no AI), `[2]` agent with AI, `[3]` offline self-test, `[4]` advanced options.
 - **On-demand module (4.34.0):** the NetAgent code is `modules/ITToolBox.NetAgent.ps1`, not part of `ITToolBox.ps1`. The first time NetAgent is opened (console, web, AI) it is taken from a `modules` folder next to the script, from the cache (`<data folder>\modules\ITToolBox.NetAgent-<version>.ps1`) or downloaded from `https://raw.githubusercontent.com/dasehe/ittoolbox/v<version>/modules/ITToolBox.NetAgent.ps1`, and loaded only if its SHA-256 matches the one built into the script (`$script:NA_ModuleSha256`). The web page shows *Loading the NetAgent module...* and the download in the task panel, then opens as before. Settings, custom actions and presets are still stored in the script (NETAGENT block).
 - **Module version (4.35.0):** by default the **latest published** module is used (the version tags are read from GitHub when NetAgent is opened; if the newest tag has no module, the previous one is used). Console `[7]` > `[5]` and web NetAgent > *Module version* show the last 3 tags (latest published, this ITToolBox, loaded) to fix one, or *Always the latest published*. The choice is the NetAgent setting `ModuleVersion`. Versions known to this ITToolBox are checked against their built-in SHA-256 (`$script:NA_ModuleHashes`); newer ones against the `.sha256` file published in the same tag. A module with another API is not loaded.
-- **Language (4.36.0):** the module is written in English, like the rest of ITToolBox; with the program in Spanish its texts (actions, parameters, built-in presets, panels, messages, help) come from the es-ES dictionary, and anything not translated is shown in English. Slash commands work in English (`/help`, `/actions`, `/file`...) and in Spanish (`/ayuda`, `/acciones`, `/archivo`...).
+- **Language (4.36.0):** the module is written in English, like the rest of ITToolBox; with the program in Spanish its texts (actions, parameters, built-in presets, panels, messages, help) come from the es-ES language pack (4.37.0), and anything not translated is shown in English. Modules 4.35.0 and older (only if chosen on purpose) are still in Spanish. Slash commands work in English (`/help`, `/actions`, `/file`...) and in Spanish (`/ayuda`, `/acciones`, `/archivo`...).
 - **Without AI (4.30.0):** `Invoke-NetAgent -NoAI` / `[1]`; inside the AI chat, `/rapido`. Numbered list of actions by group (Local network, Wi-Fi, Discovery, Diagnostics, DNS, Connections & security, Files, Other); parameters are asked one by one with their default (`!` cancels) and `[!]` actions are confirmed according to their risk. **Presets** = action + values: 6 built in (My Wi-Fi, Internet?, public IPs, live hosts, ping 8.8.8.8, resolve google.com) and your own (`P<n>` runs, `E` changes values on the fly, `D<n>` deletes yours). Stored in `NA_State.Presets` and exported with the settings (NetAgent group). Web: NetAgent page with the action list, presets and a form (`netagent.plan` / `netagent.run` / `netagent.preset`; preview and confirmation before risky actions).
 - **Advanced options (4.31.0):** console `[7]` > `[4]` (or `[A]` in the quick menu) and web NetAgent > *Advanced options*: **create, edit, duplicate and delete actions** (title, description, risk, powershell / cmd interpreter, command with `{name}` placeholders that become parameters, timeout and parameters `name | type | required/optional | description`). Built-in command actions can be fully edited (a modified copy with the same name; *Restore original* removes it); native-code ones are duplicated to change title, description, risk or parameters; deleting a built-in can be undone (*Bring back deleted built-ins*). Everything is saved in the app and travels with settings export / import (NetAgent group: `Custom`, `Deleted`, `Presets`). Actions are shown with a **readable title**, by group, sorted and searchable. An action without a description is described by what it runs, and the AI (`netagent_list` / `netagent_run`, and the NetAgent chat) works out whether it is what the user needs.
 - **NetAgent web page (4.31.0):** at the top the **Start NetAgent** button, *Advanced options*, self-test and the provider / model; below, actions and presets.
@@ -168,7 +168,7 @@ Natural-language network agent on a local or LAN Ollama, **and a network tool us
 - **Closing the window (4.27.0):** closing the console with X stops background processes (HTTP server unless "keep on exit", Ollama started by ITToolBox, web workers).
 
 ### 3.8 Settings (menu [S])
-`[1]` Language: **English (default)**, **Spanish (Spain, es-ES)**, another language translated by the AI, export / import `<data>/i18n/<language>.json`. `[2]` Startup mode: Ask / **UI Mode** / **Verbose Mode** / **AI Mode** / **Agent Mode**. Each option lives in one place only: startup sync and certificates in Data & sync, HTTP server start in Services, AI providers in AI Mode.
+`[1]` Language: **English (default)**, **Spanish (Spain, es-ES; the pack is downloaded)**, another language translated by the AI, export / import `<data>/i18n/<language>.json`. `[2]` Startup mode: Ask / **UI Mode** / **Verbose Mode** / **AI Mode** / **Agent Mode**. Each option lives in one place only: startup sync and certificates in Data & sync, HTTP server start in Services, AI providers in AI Mode.
 
 ### 3.9 Web UI (menu [W], `-UI`)
 - **Start:** `.\ITToolBox.ps1 -UI` (options `-Port N`, `-Lan`, `-NoBrowser`); also main menu `[W]`, start screen (`[1]` UI Mode) or Settings > Startup mode = UI. The default browser opens (as the desktop user, not elevated). In the console: `[O]` reopens the browser, `[Q]` stops the UI and returns to the classic menu.
@@ -255,7 +255,7 @@ Catalog max. 5 MB, 2000 apps, 200 packs, 500 scripts; single script max. 262144 
 1. Save `ITToolBox.ps1` in a writable folder (it rewrites itself).
 2. Open **PowerShell as Administrator** and run `.\ITToolBox.ps1` (if needed, `Set-ExecutionPolicy Bypass -Scope Process`).
 3. Start screen: `[1]` **UI Mode** (web UI, ENTER), `[2]` **Verbose Mode** (console menus), `[3]` **AI Mode**, `[4]` **Agent Mode**. To skip it: `[S]` > `[2]`.
-4. The program starts in **English**. For Spanish (Spain): `[S]` > `[1]` > `[2]`, or on the web Settings > *Program language* / *Interface language*.
+4. The program starts in **English**. For Spanish (Spain): `[S]` > `[1]` > `[2]`, or on the web Settings > *Program language* / *Interface language*; the first time, the Spanish pack is downloaded from the Git tag of this version (a few seconds, task panel on the web) and used offline afterwards.
 5. If winget is missing, the script tries to install it.
 
 ### 5.2 Main menu
@@ -322,6 +322,7 @@ Conventions: in lists, **number** = tick / untick, **T** = all, action letter = 
 |---|---|
 | "Winget not detected" | Install *App Installer* from Microsoft Store or let the script try |
 | "The script ... requires elevation" | Open PowerShell as Administrator |
+| Spanish does not appear / stays in English | No access to GitHub (or a proxy blocks raw.githubusercontent.com) or the check failed: the program says so and keeps English. Copy `i18n/es-ES.json` of the same version into an `i18n` folder next to `ITToolBox.ps1`, or retry with `[S]` > `[1]` > `[2]`. A file that is not the one of this version is rejected (SHA-256) |
 | NetAgent does not open: *NetAgent module not available* | Pick another version (`[5]` / *Choose version*). No access to GitHub (or a proxy blocks raw.githubusercontent.com / api.github.com): copy `modules/ITToolBox.NetAgent.ps1` of the same version into a `modules` folder next to `ITToolBox.ps1`. *Integrity check failed*: the file is not the one of this version; download it again from the `v<version>` tag |
 | Defender blocks ITToolBox (e.g. `VirTool:PowerShell/Revwinrez.A`, `Trojan:Win32/Powbr.A!MTB` "This script contains malicious content") | False positive caused by WinRM / SYSTEM tasks: add an exclusion for the script folder (on agents `%ProgramData%\ITToolBox\Agent`, automatic since 4.32.1), restore the file from Protection history and, optionally, submit it to Microsoft as a false positive (WDSI) |
 | An app fails with a code other than 0 | `0x8A15002B` / `0x8A150061` = already installed; use `F` to force |
@@ -352,6 +353,7 @@ Conventions: in lists, **number** = tick / untick, **T** = all, action letter = 
 
 | Version | Main changes |
 |---|---|
+| **4.37.0** | **Language packs:** the program is English only (no translation tables or code in English mode; ~310 KB less). Choosing Spanish downloads `i18n/es-ES.json` from the version's Git tag, checks its SHA-256 (pinned in the script) and applies it; cached in `<data folder>\packs`; a folder `i18n` next to the script is used first. The web UI downloads it as a task and loads the dictionary from `/api/i18n`. |
 | **4.36.0** | NetAgent module in English as source language (actions, parameters, presets, panels, messages, help, AI prompts), Spanish via the es-ES dictionary; the web NetAgent page translates descriptions and built-in presets; older Spanish modules shown in English too. |
 | **4.35.0** | NetAgent module version: latest published by default (falls back to the previous tag), console `[7]` > `[5]` / web *Module version* to pick one of the last 3 tags; built-in or published SHA-256, API check. |
 | **4.34.1** | Web NetAgent page no longer stays on "Loading the NetAgent module..." (the download runs in a separate process; the server now uses the verified local copy) and stops with Retry after a failure. Scheduled tasks created while running as SYSTEM now run as SYSTEM. |

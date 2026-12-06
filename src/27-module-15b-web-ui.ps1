@@ -23,7 +23,7 @@
 # Pure ASCII, PS 5.1 and 7+. Internal prefix: functions UI-*, variables $script:UI_*.
 # ============================================================================
 
-$script:UI_Version    = '1.17.0'
+$script:UI_Version    = '1.18.0'
 $script:UI_Sync       = $null       # synchronized hashtable shared with the listener runspace
 $script:UI_Job        = $null       # task running on the main thread
 $script:UI_JobActive  = $false      # prompts / screen clears / output are bridged to the browser
@@ -1515,9 +1515,30 @@ function UI-BuildOps {
     UI-Op 'lang.set' $false $true 'Language' {
         param($a)
         if ($null -eq $script:AI_State) { AI-LoadState }
-        if (-not (AI-SetLanguage (UI-Str $a.lang 20))) { throw 'Invalid language code.' }
+        $lc = UI-Str $a.lang 20
+        # an official language needs its pack on disk first (the page downloads it with i18n.pack)
+        if ((AI-PackHas $lc) -and -not (AI-PackPath -Lang $lc -LocalOnly)) { throw "The $lc translation is not downloaded yet." }
+        if (-not (AI-SetLanguage $lc -LocalOnly)) { throw 'Invalid language code.' }
         UI-EnsureHooks
         UI-Result $script:AI_State.Lang
+    }
+    # Language packs: i18n.pack downloads in a worker process (the server never downloads itself); i18n.refresh
+    # (quick) puts the verified local pack in the dictionary the page asks for at /api/i18n.
+    UI-Op 'i18n.pack' $true $false 'Language pack' {
+        param($a)
+        $lc = UI-Str $a.lang 20
+        if (-not (AI-PackHas $lc)) { throw 'Unknown language pack.' }
+        $script:AI_PackFail.Remove($lc)
+        if (-not (AI-PackPath -Lang $lc)) { throw "Could not download the $lc translation." }
+        Write-Host "  The $lc translation is ready." -ForegroundColor Green
+    }
+    UI-Op 'i18n.refresh' $false $false 'Language pack' {
+        param($a)
+        $lc = UI-Str $a.lang 20
+        if (-not (AI-PackHas $lc)) { throw 'Unknown language pack.' }
+        $j = AI-PackWebJson $lc
+        if ($j) { $script:UI_Sync.I18n[$lc] = $j }
+        UI-Result ([bool]$j)
     }
 
     # ---------------- AI action registry (auto-generated forms) ----------------
@@ -1930,7 +1951,7 @@ function UI-WorkerMain {
         $spec = $c.SendAsync($req).GetAwaiter().GetResult().Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
     } catch { return }
     if (-not $spec -or -not $spec.ok) { return }
-    try { AI-LoadState; AI-ApplyLanguage } catch { }
+    try { AI-LoadState; AI-ApplyLanguage -LocalOnly } catch { }
     try { NA-LoadState } catch { }
     if ($spec.hist) { $script:AI_History.Clear(); foreach ($m in @($spec.hist)) { if ($m) { [void]$script:AI_History.Add((UI-ToHash $m)) } } }
     $script:UI_Sync = [hashtable]::Synchronized(@{ Jobs = [hashtable]::Synchronized(@{}); Running = [hashtable]::Synchronized(@{}); Stop = $false; Busy = $false; JobId = ''; State = '{}'; Seq = 0; Queue = $null })
@@ -2041,6 +2062,12 @@ function Handle($ctx) {
     if (-not (Authed $req)) { W $ctx 401 '{"ok":false,"error":"unauthorized"}' $null $null; return }
     if ($m -eq 'GET') {
         if ($path -eq '/api/state') { W $ctx 200 ([string]$sync.State) $null $null; return }
+        if ($path -eq '/api/i18n') {
+            $lc = [string]$req.QueryString['lang']; $w = ''
+            if ($lc -match '^[a-z]{2,3}-[A-Z]{2}$' -and $sync.I18n) { $w = [string]$sync.I18n[$lc] }
+            if ($w) { W $ctx 200 ('{"ok":true,"lang":"' + $lc + '","web":' + $w + '}') $null $null } else { W $ctx 200 '{"ok":false}' $null $null }
+            return
+        }
         if ($path -eq '/api/ping') { $rk = @($sync.Running.Keys); W $ctx 200 (J @{ ok = $true; busy = [bool]($rk.Count -gt 0); job = [string]($rk | Select-Object -First 1); jobs = @($rk); seq = [int]$sync.Seq; stop = [bool]$sync.Stopping }) $null $null; return }
         if ($path -eq '/api/job') {
             $j = $sync.Jobs[[string]$req.QueryString['id']]
@@ -2175,7 +2202,7 @@ function Start-WebUI {
 
     $sync = [hashtable]::Synchronized(@{
         Queue = (New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]'); Html = $script:UI_Html; Token = (UI-NewToken); Port = $Port; Lan = $useLan
-        Stop = $false; Stopping = $false; Ready = $false; Error = ''; Busy = $false; JobId = ''; State = '{}'; Seq = 0; Jobs = [hashtable]::Synchronized(@{}); Running = [hashtable]::Synchronized(@{}); WorkerToken = (UI-NewToken); HttpsPort = 0
+        Stop = $false; Stopping = $false; Ready = $false; Error = ''; Busy = $false; JobId = ''; State = '{}'; Seq = 0; Jobs = [hashtable]::Synchronized(@{}); Running = [hashtable]::Synchronized(@{}); WorkerToken = (UI-NewToken); HttpsPort = 0; I18n = [hashtable]::Synchronized(@{})
     })
     $script:UI_Sync = $sync; $script:UI_Port = $Port; $script:UI_Lan = $useLan; $script:UI_StopAfter = $false
     $script:UI_HttpsPort = 0; $script:UI_CertFp = ''
@@ -2273,7 +2300,7 @@ function UI-SelfTest {
     $h = UI-ToHash ('{"a":[1],"b":{"c":"x"},"d":[]}' | ConvertFrom-Json)
     T 'JSON -> hashtable (arrays kept)' (($h.a -is [array]) -and @($h.a).Count -eq 1 -and $h.b.c -eq 'x' -and ($h.d -is [array]) -and @($h.d).Count -eq 0)
     $sync = [hashtable]::Synchronized(@{ Queue = (New-Object 'System.Collections.Concurrent.ConcurrentQueue[object]'); Html = $script:UI_Html; Token = (UI-NewToken); Port = 0; Lan = $false
-        Stop = $false; Stopping = $false; Ready = $false; Error = ''; Busy = $false; JobId = ''; State = '{}'; Seq = 0; Jobs = [hashtable]::Synchronized(@{}); Running = [hashtable]::Synchronized(@{}); WorkerToken = (UI-NewToken) })
+        Stop = $false; Stopping = $false; Ready = $false; Error = ''; Busy = $false; JobId = ''; State = '{}'; Seq = 0; Jobs = [hashtable]::Synchronized(@{}); Running = [hashtable]::Synchronized(@{}); WorkerToken = (UI-NewToken); I18n = [hashtable]::Synchronized(@{}) })
     $script:UI_Sync = $sync
     UI-BuildOps
     $bad = @($script:UI_Ops.Values | Where-Object { -not $_.Do -or -not $_.Name })
@@ -2807,243 +2834,8 @@ function fmtTime(ms) { var s = Math.floor(ms / 1000); return (s >= 60 ? Math.flo
 function debounce(fn, ms) { var t; return function () { var a = arguments, th = this; clearTimeout(t); t = setTimeout(function () { fn.apply(th, a); }, ms); }; }
 
 /* ---------------------------------------------------------------- i18n --- */
-var ES = {
-  'Local network': 'Red local', 'Discovery': 'Descubrimiento', 'Diagnostics': 'Diagn\u00f3stico', 'Connections and security': 'Conexiones y seguridad', 'Other': 'Otras',
-  'Local networks (IP and mask)': 'Redes locales (IP y m\u00e1scara)',
-  'Public IP': 'IP p\u00fablica',
-  'Ping sweep of a network': 'Barrido ping de una red',
-  'Discover devices on the network': 'Descubrir equipos de la red',
-  'Detailed network scan (nmap)': 'Escaneo detallado de la red (nmap)',
-  'Scan the ports of a host': 'Escanear los puertos de un equipo',
-  'ARP table': 'Tabla ARP',
-  'Wi-Fi: connected AP, BSSID and signal': 'Wi-Fi: AP conectado, BSSID y se\u00f1al',
-  'Network interfaces': 'Interfaces de red',
-  'Check network tools (nmap, tshark...)': 'Comprobar herramientas de red (nmap, tshark...)',
-  'Trace the route to a host': 'Trazar la ruta hasta un equipo',
-  'Resolve a name (DNS)': 'Resolver un nombre (DNS)',
-  'Full IP configuration': 'Configuraci\u00f3n IP completa',
-  'Ports listening on this PC': 'Puertos en escucha de este PC',
-  'Test a TCP port': 'Probar un puerto TCP',
-  'Ping a host': 'Hacer ping a un equipo',
-  'Path MTU to a host': 'MTU de la ruta hasta un equipo',
-  'Active connections': 'Conexiones activas',
-  'Routing table': 'Tabla de rutas',
-  'Check the default gateway': 'Comprobar la puerta de enlace',
-  'DNS servers in use': 'Servidores DNS en uso',
-  'Resolve a name using a given DNS server': 'Resolver un nombre con un servidor DNS concreto',
-  'Reverse DNS (IP to name)': 'DNS inverso (IP a nombre)',
-  'Check a web address (HTTP)': 'Comprobar una direcci\u00f3n web (HTTP)',
-  'Is there Internet?': '\u00bfHay Internet?',
-  'Network adapters status': 'Estado de los adaptadores de red',
-  'Adapter traffic': 'Tr\u00e1fico de los adaptadores',
-  'Windows Firewall status': 'Estado del Firewall de Windows',
-  'Saved Wi-Fi profiles': 'Perfiles Wi-Fi guardados',
-  'Shared folders (SMB)': 'Carpetas compartidas (SMB)',
-  'Wake a PC (Wake on LAN)': 'Encender un PC (Wake on LAN)',
-  'Flush the DNS cache': 'Vaciar la cach\u00e9 DNS',
-  'List the files of a folder': 'Listar los archivos de una carpeta',
-  'Read a text file': 'Leer un archivo de texto',
-  'Search text in files': 'Buscar texto en archivos',
-  'Find the connected AP in my list': 'Buscar el AP conectado en mi lista',
-  'Find an AP in Meraki': 'Buscar un AP en Meraki',
-  'Start NetAgent': 'Iniciar NetAgent', 'Advanced options': 'Opciones avanzadas', 'Actions': 'Acciones', 'New action': 'Nueva acci\u00f3n', 'Title': 'T\u00edtulo', 'Internal name': 'Nombre interno', 'Description': 'Descripci\u00f3n', 'Command': 'Comando', 'Shell': 'Int\u00e9rprete', 'Risk': 'Riesgo', 'Timeout (s)': 'Tiempo m\u00e1ximo (s)', 'Parameters': 'Par\u00e1metros', 'Duplicate': 'Duplicar', 'Restore original': 'Restaurar original', 'Bring back deleted built-ins': 'Recuperar las integradas borradas', 'Back to actions': 'Volver a las acciones', 'Edit': 'Editar', 'Delete action': 'Borrar acci\u00f3n', 'Name of the copy': 'Nombre de la copia', 'Built-in code: duplicate it to change title, description, risk or parameters.': 'C\u00f3digo integrado: dupl\u00edcalo para cambiar t\u00edtulo, descripci\u00f3n, riesgo o par\u00e1metros.', 'Use {name} placeholders in the command: each one becomes a parameter.': 'Usa marcadores {nombre} en el comando: cada uno pasa a ser un par\u00e1metro.', 'One per line: name | type | required or optional | description': 'Una por l\u00ednea: nombre | tipo | required u optional | descripci\u00f3n', 'Create, edit, duplicate or delete actions. They are saved in the app, exported with the NetAgent settings and the AI can use them.': 'Crea, edita, duplica o borra acciones. Se guardan en la app, se exportan con los ajustes de NetAgent y la IA puede usarlas.', 'custom': 'propia', 'modified': 'modificada',
-  'Presets': 'Presets', 'Save as preset': 'Guardar como preset', 'Preset name': 'Nombre del preset', 'Delete preset': 'Borrar preset', 'Pick an action or a preset on the left.': 'Elige una acci\u00f3n o un preset a la izquierda.',
-  'Network tools without AI: pick an action or a preset, fill the form and run it. The AI chat is optional.': 'Herramientas de red sin IA: elige una acci\u00f3n o un preset, rellena el formulario y ejec\u00fatalo. El chat con IA es opcional.',
-  'Use this folder': 'Usar esta carpeta',
-  'Add selected': 'A\u00f1adir seleccionados',
-  'Type a path and press Enter': 'Escribe una ruta y pulsa Enter',
-  '(drives)': '(unidades)',
-  'Choose a local folder': 'Elige una carpeta local',
-  'Choose local files / folders': 'Elige archivos / carpetas locales',
-  'Open a folder first.': 'Abre primero una carpeta.',
-  'Tick at least one file or folder.': 'Marca al menos un archivo o carpeta.',
-  'Run with': 'Ejecutar con',
-  'Current account (this script\'s permissions)': 'Cuenta actual (permisos de este script)',
-  'Saved: automatic per PC': 'Guardada: autom\u00e1tica por PC',
-  'Saved': 'Guardada',
-  'Another user (asked in the console)': 'Otro usuario (se pide en la consola)',
-  'Credentials': 'Credenciales',
-  'Add credential': 'A\u00f1adir credencial',
-  'Edit credential': 'Editar credencial',
-  'Saved logins to use on one or several PCs (also this one). Passwords are protected with Windows DPAPI: only you, on this PC, can use them.': 'Accesos guardados para usar en uno o varios PCs (tambi\u00e9n este). Las contrase\u00f1as se protegen con DPAPI de Windows: solo t\u00fa, en este PC, puedes usarlas.',
-  'No saved credentials. Without one the script uses its own (current) permissions.': 'No hay credenciales guardadas. Sin ellas el script usa sus propios permisos (actuales).',
-  'User': 'Usuario',
-  'Password': 'Contrase\u00f1a',
-  'empty = keep': 'vac\u00edo = mantener',
-  'PCs that use it (names separated by space, * = all)': 'PCs que la usan (nombres separados por espacio, * = todos)',
-  'Note': 'Nota',
-  'Remote files': 'Archivos remotos',
-  'Back to Remote Box': 'Volver a Remote Box',
-  'Up': 'Subir',
-  'New folder': 'Nueva carpeta',
-  'New file': 'Nuevo archivo',
-  'Downloaded.': 'Descargado.',
-  'View / edit text': 'Ver / editar texto',
-  'Files': 'Archivos',
-  'Modified': 'Modificado',
-  'Empty folder.': 'Carpeta vac\u00eda.',
-  'Browse and change files on the remote PC with the permissions of the account you choose.': 'Explora y cambia archivos del PC remoto con los permisos de la cuenta que elijas.',
-  'The folder and everything inside it will be deleted.': 'Se borrar\u00e1 la carpeta y todo su contenido.',
-  'Local folder to save into (on this PC)': 'Carpeta local donde guardar (en este PC)',
-  'this PC name': 'nombre de este PC',
-  'Done.': 'Hecho.',
-  'Send files': 'Enviar archivos',
-  'Files / folders on this PC (one path per line)': 'Archivos / carpetas de este PC (una ruta por l\u00ednea)',
-  'Destination folder on the remote PCs': 'Carpeta de destino en los PCs remotos',
-  'Copies over WinRM in 1 MB chunks, with overall and per-file progress. Existing files with the same name are overwritten.': 'Copia por WinRM (m\u00e1x. 2 GB). Los archivos con el mismo nombre se sobrescriben.',
-  'Remote Box': 'Remote Box',
-  'Control other PCs from here (Orchestrator) or let this PC be controlled (Agent).': 'Controla otros PCs desde aqu\u00ed (Orquestador) o deja que este PC sea controlado (Agente).',
-  'Orchestrator': 'Orquestador',
-  'Agent': 'Agente',
-  'Active': 'Activo',
-  'Off': 'Apagado',
-  'Locked': 'Bloqueado',
-  'Controls other PCs: discover them, install apps / packs / scripts, wake, shut down and restart.': 'Controla otros PCs: descubrirlos, instalar apps / packs / scripts, encender, apagar y reiniciar.',
-  'This PC can be found and controlled by an orchestrator (WinRM + hidden startup task).': 'Este PC puede ser encontrado y controlado por un orquestador (WinRM + tarea de inicio oculta).',
-  'Enable Orchestrator': 'Activar Orquestador',
-  'A PC is either Orchestrator or Agent: turn the other one off first.': 'Un PC es Orquestador o Agente: apaga primero el otro.',
-  'Choose a role for this PC. A PC is either Orchestrator or Agent, never both.': 'Elige un rol para este PC. Un PC es Orquestador o Agente, nunca ambos.',
-  'Orchestrator enabled.': 'Orquestador activado.',
-  'Orchestrator off.': 'Orquestador apagado.',
-  'Answering now': 'Responden ahora',
-  'Wake on LAN ready': 'Listos para Wake on LAN',
-  'MAC unknown': 'MAC desconocida',
-  'Restart': 'Reiniciar',
-  'Shut down': 'Apagar',
-  'Scheduled': 'Programado',
-  'Cancel scheduled': 'Cancelar programado',
-  'Add to Wake on LAN': 'A\u00f1adir a Wake on LAN',
-  'Add the PCs found to Wake on LAN (MAC detected automatically)?': '\u00bfA\u00f1adir los PCs encontrados a Wake on LAN (MAC detectada autom\u00e1ticamente)?',
-  'magic packets sent': 'paquetes m\u00e1gicos enviados',
-  'Install on PCs': 'Instalar en PCs',
-  'Uninstall on PCs': 'Desinstalar en PCs',
-  'Applications': 'Aplicaciones',
-  'Filter...': 'Filtrar...',
-  'Select at least one application, pack or script.': 'Selecciona al menos una aplicaci\u00f3n, pack o script.',
-  'Needs PowerShell remoting on the targets and an admin account there. Scripts run on each PC with its own PowerShell.': 'Requiere PowerShell remoting en los destinos y una cuenta admin all\u00ed. Los scripts se ejecutan en cada PC con su propio PowerShell.',
-  'Scheduled restart / shutdown': 'Reinicio / apagado programado',
-  'When': 'Cu\u00e1ndo',
-  'Message for the user (optional)': 'Mensaje para el usuario (opcional)',
-  'Delay (optional)': 'Retraso (opcional)',
-  'Force: close apps without asking': 'Forzar: cerrar apps sin preguntar',
-  'PC': 'PC',
-  'Search': 'Buscar', 'Loading...': 'Cargando...', 'Refresh': 'Actualizar', 'Theme': 'Tema', 'Task': 'Tarea',
-  'General': 'General', 'Software': 'Software', 'Tools': 'Herramientas', 'System': 'Sistema',
-  'Dashboard': 'Inicio', 'Install': 'Instalar', 'Uninstall': 'Desinstalar', 'Updates': 'Actualizaciones', 'Catalog': 'Cat\u00e1logo',
-  'Scripts': 'Scripts', 'Wake on LAN': 'Wake on LAN', 'AI assistant': 'Asistente IA', 'AI Mode': 'Modo IA', 'Actions': 'Acciones',
-  'Install from a script': 'Instalar desde un script', 'Uninstall with a script': 'Desinstalar con un script', 'Classic menu of this page': 'Men\u00fa cl\u00e1sico de esta p\u00e1gina',
-  'Press "Check installed" to list only the apps installed on this PC.': 'Pulsa "Comprobar instaladas" para ver solo las apps instaladas en este equipo.',
-  'Show the Actions page (advanced)': 'Mostrar la p\u00e1gina Acciones (avanzado)', 'Advanced': 'Avanzado', 'Language and translation (classic menu)': 'Idioma y traducci\u00f3n (men\u00fa cl\u00e1sico)',
-  'Natural-language network agent on a local or LAN Ollama: ping sweep, discovery, nmap, public IPs, Wi-Fi access points, DNS, traceroute...': 'Agente de red en lenguaje natural con Ollama local o en la LAN: barrido ping, descubrimiento, nmap, IPs p\u00fablicas, puntos de acceso Wi-Fi, DNS, traceroute...',
-  'Loading the module': 'Cargando el modulo',
-  'Module': 'Modulo', 'Module version': 'Version del modulo', 'NetAgent module version': 'Version del modulo NetAgent', 'fixed version': 'version fija', 'latest published': 'ultima publicada', 'this ITToolBox': 'este ITToolBox', 'loaded': 'cargada', 'built-in checksum': 'checksum incorporado', 'checksum from the tag': 'checksum de la etiqueta', 'checksum published with the tag': 'checksum publicado en la etiqueta',
-  'Always the latest published (default)': 'Siempre la ultima publicada (por defecto)', 'Use this version': 'Usar esta version', 'Choose version': 'Elegir version', 'No versions found on GitHub.': 'No se encontraron versiones en GitHub.', 'Reading the versions from GitHub...': 'Leyendo las versiones de GitHub...',
-  'NetAgent module downloaded from the GitHub version tags. By default the latest published one is used.': 'Modulo NetAgent descargado de las etiquetas de version de GitHub. Por defecto se usa la ultima publicada.', 'The NetAgent module could not be loaded.': 'No se pudo cargar el modulo NetAgent.', 'Retry': 'Reintentar',
-  'Loading the NetAgent module (downloaded from GitHub the first time, SHA-256 checked)...': 'Cargando el modulo NetAgent (se descarga de GitHub la primera vez y se comprueba su SHA-256)...',
-  'Open NetAgent': 'Abrir NetAgent', 'Self-test': 'Autotest', 'Offline checks, no Ollama needed.': 'Comprobaciones sin conexi\u00f3n; no necesita Ollama.',
-  'NetAgent runs in the task panel: type your requests there; /salir closes it.': 'NetAgent se ejecuta en el panel de tareas: escribe all\u00ed tus peticiones; /salir lo cierra.', 'Classic console': 'Consola cl\u00e1sica',
-  'Data and sync': 'Datos y sync', 'Services': 'Servicios', 'Settings': 'Ajustes',
-  'PCs, default logins and login definitions (no passwords)': 'PCs, logins por defecto y definiciones de login (sin contrase\u00f1as)', 'Remote Box': 'Remote Box',
-  'Runs': 'Se ejecuta', 'Runs as': 'Cuenta', 'While I am logged on (as me)': 'Mientras tenga la sesi\u00f3n iniciada (como yo)', 'Even with nobody logged on (SYSTEM account)': 'Incluso sin nadie con sesi\u00f3n (cuenta SYSTEM)', 'SYSTEM (no session needed)': 'SYSTEM (sin sesi\u00f3n)',
-  'Offline': 'Sin conexi\u00f3n', 'No answer to ping or to the WinRM / file sharing ports. It is checked again in the background.': 'No responde a ping ni a los puertos WinRM / archivos. Se vuelve a comprobar en segundo plano.', 'Default credential for this PC': 'Credencial predeterminada de este PC', '(none: current account or the credential assigned in the list)': '(ninguna: cuenta actual o la credencial asignada en la lista)', 'Credential': 'Credencial', 'It is used when you leave "Run with" on its default. You can still choose another one each time.': 'Se usa cuando dejas "Ejecutar con" por defecto. Siempre puedes elegir otra.', "Each PC's default (else saved for it, else current account)": 'La predeterminada de cada PC (si no, la guardada para \u00e9l, si no, la cuenta actual)',
- 
-  'Connected': 'Conectado', 'Working...': 'Trabajando...', 'Disconnected': 'Desconectado',
-  'Apps': 'Apps', 'Categories': 'Categor\u00edas', 'Packs': 'Packs', 'Devices': 'Dispositivos', 'apps': 'apps',
-  'System information': 'Informaci\u00f3n del sistema', 'Platform': 'Plataforma', 'PowerShell': 'PowerShell', 'Administrator': 'Administrador',
-  'Package manager': 'Gestor de paquetes', 'Persistence': 'Persistencia', 'Script file': 'Archivo del script', 'yes': 's\u00ed', 'no': 'no',
-  'available': 'disponible', 'not available': 'no disponible', 'in the script file': 'en el propio script', 'memory only (console mode)': 'solo en memoria (modo consola)',
-  'Quick actions': 'Acciones r\u00e1pidas', 'Install apps': 'Instalar apps', 'Update all': 'Actualizar todo', 'Sync now': 'Sincronizar ahora', 'Wake devices': 'Encender equipos',
-  'Open console': 'Abrir consola', 'quit': 'salir', 'Cancelling...': 'Cancelando...', 'natural language': 'lenguaje natural', 'Run a script': 'Ejecutar un script', 'from the catalog': 'del cat\u00e1logo', 'pending upgrades': 'actualizaciones pendientes',
-  'default source': 'origen por defecto', 'Wake on LAN': 'Wake on LAN', 'classic menus': 'men\u00fas cl\u00e1sicos', 'library': 'biblioteca',
-  'HTTP server': 'Servidor HTTP', 'Running': 'En marcha', 'Stopped': 'Parado', 'AI': 'IA', 'Provider': 'Proveedor', 'Model': 'Modelo', 'not configured': 'sin configurar',
-  'Catalog sync': 'Sincronizaci\u00f3n del cat\u00e1logo', 'Default source': 'Origen por defecto', 'Last sync': '\u00daltima sincronizaci\u00f3n', 'never': 'nunca',
-  'Recent tasks': 'Tareas recientes', 'No tasks yet in this session.': 'A\u00fan no hay tareas en esta sesi\u00f3n.',
-  'Search apps...': 'Buscar apps...', 'All': 'Todas', 'All types': 'Todos los tipos', 'Check installed': 'Comprobar instaladas',
-  'Select visible': 'Seleccionar visibles', 'Clear': 'Limpiar', 'selected': 'seleccionadas', 'Add to pack': 'A\u00f1adir a pack', 'Installed': 'Instalada', 'Not installed': 'No instalada',
-  'Status': 'Estado', 'any': 'cualquiera', 'installed': 'instaladas', 'not installed': 'no instaladas',
-  'The catalog is empty': 'El cat\u00e1logo est\u00e1 vac\u00edo', 'Add apps in Catalog or sync a catalog from Data and sync.': 'A\u00f1ade apps en Cat\u00e1logo o sincroniza un cat\u00e1logo desde Datos y sync.',
-  'No apps match the filters.': 'Ninguna app coincide con los filtros.', 'Install selected': 'Instalar seleccionadas', 'Uninstall selected': 'Desinstalar seleccionadas',
-  'Install the whole category': 'Instalar la categor\u00eda entera', 'Install pack': 'Instalar pack', 'Uninstall pack': 'Desinstalar pack', 'View': 'Ver', 'No packs yet.': 'Todav\u00eda no hay packs.',
-  'Confirm install': 'Confirmar instalaci\u00f3n', 'Confirm uninstall': 'Confirmar desinstalaci\u00f3n', 'These apps will be installed:': 'Se instalar\u00e1n estas apps:',
-  'These apps will be uninstalled:': 'Se desinstalar\u00e1n estas apps:', 'Cancel': 'Cancelar', 'Continue': 'Continuar', 'OK': 'Aceptar', 'Close': 'Cerrar', 'Save': 'Guardar', 'Delete': 'Eliminar',
-  'Edit': 'Editar', 'Add': 'A\u00f1adir', 'Create': 'Crear', 'Rename': 'Renombrar', 'Move': 'Mover', 'Run': 'Ejecutar', 'Start': 'Iniciar', 'Stop': 'Detener', 'Kill': 'Matar', 'Back': 'Volver',
-  'Find pending updates': 'Buscar actualizaciones pendientes', 'Force-install selected': 'Forzar las seleccionadas', 'Second pass without admin': 'Segunda pasada sin admin',
-  'Pending updates': 'Actualizaciones pendientes', 'Press "Find pending updates" to read the list from the package manager.': 'Pulsa "Buscar actualizaciones pendientes" para leer la lista del gestor de paquetes.',
-  'Nothing pending.': 'Nada pendiente.', 'Name': 'Nombre', 'A task is already running': 'Ya hay una tarea en marcha', 'This action uses the same thing as that task (e.g. two installs or updates), so it cannot run at the same time. It was not started and nothing was sent to the running task.': 'Esta acci\u00f3n usa lo mismo que esa tarea (p. ej. dos instalaciones o actualizaciones), as\u00ed que no pueden ir a la vez. No se ha iniciado y no se ha enviado nada a la tarea en marcha.', 'Tasks': 'Tareas', 'Only one task can run at a time. The action you chose was not started and nothing was sent to the running task.': 'Solo puede ejecutarse una tarea a la vez. La acci\u00f3n elegida no se ha iniciado y no se ha enviado nada a la tarea en marcha.', 'Show the task': 'Ver la tarea', 'Stop it and continue': 'Detenerla y continuar', 'Stopping': 'Deteniendo', 'The task did not stop. Try again or use Cancel task.': 'La tarea no se detuvo. Int\u00e9ntalo de nuevo o usa Cancelar tarea.', 'App settings': 'Ajustes de la app', 'Web UI look, AI providers, NetAgent, sync, HTTP server, categories': 'Aspecto de la interfaz, proveedores IA, NetAgent, sync, servidor HTTP, categor\u00edas', 'Include the AI API keys in clear text (keep the file private)': 'Incluir las claves API de IA en texto claro (guarda el archivo en privado)', 'AI providers and models': 'Proveedores y modelos de IA', 'Active provider': 'Proveedor activo', 'Model': 'Modelo', 'not selected': 'sin elegir', 'No provider configured.': 'No hay ning\u00fan proveedor configurado.', 'Ollama, LM Studio or any OpenAI-compatible server, local or on the LAN.': 'Ollama, LM Studio o cualquier servidor compatible con OpenAI, local o en la LAN.', 'Manage providers': 'Gestionar proveedores', 'Type': 'Tipo', 'active': 'activo', 'Activate': 'Activar', 'Edit': 'Editar', 'Add provider': 'A\u00f1adir proveedor', 'Remove provider': 'Quitar proveedor', 'Edit provider': 'Editar proveedor', 'Ollama on the LAN': 'Ollama en la LAN', 'automatic': 'autom\u00e1tico', 'API key (optional)': 'Clave API (opcional)', 'saved - leave empty to keep it': 'guardada - d\u00e9jalo vac\u00edo para conservarla', '(load the list)': '(carga la lista)', 'Load models': 'Cargar modelos', 'Use as the active provider': 'Usar como proveedor activo', 'Connecting...': 'Conectando...', 'No connection': 'Sin conexi\u00f3n', 'Connected, but the server has no models (e.g. ollama pull gemma3).': 'Conectado, pero el servidor no tiene modelos (p. ej. ollama pull gemma3).', 'Connected': 'Conectado', 'models': 'modelos', 'Invalid URL: it must start with http:// or https://': 'URL no v\u00e1lida: debe empezar por http:// o https://', 'NetAgent model': 'Modelo de NetAgent', 'NetAgent needs an Ollama server (Ollama API). If its URL does not answer it uses the active AI provider.': 'NetAgent necesita un servidor Ollama (API de Ollama). Si su URL no responde usa el proveedor de IA activo.', 'Use the server of': 'Usar el servidor de', 'This server does not answer the Ollama API': 'Este servidor no responde a la API de Ollama', 'Choose a provider and a model first.': 'Elige primero un proveedor y un modelo.', 'Number or option': 'N\u00famero u opci\u00f3n', 'Type your answer': 'Escribe tu respuesta', 'Confirm': 'Confirmar', 'Yes': 'S\u00ed', 'No': 'No', 'Skip / back': 'Omitir / volver', 'Show the console output of tasks (classic view)': 'Mostrar la salida de consola de las tareas (vista cl\u00e1sica)', 'New category': 'Nueva categor\u00eda', 'The category is empty.': 'La categor\u00eda est\u00e1 vac\u00eda.', 'Always ask (UI / Verbose / AI)': 'Preguntar siempre (UI / Verbose / IA)', 'UI Mode (web interface)': 'Modo UI (interfaz web)', 'Verbose Mode (console menus)': 'Modo Verbose (men\u00fas de consola)', 'ID': 'ID', 'Category': 'Categor\u00eda', 'Type': 'Tipo', 'Parameters': 'Par\u00e1metros', 'Prerequisite': 'Prerrequisito', 'none': 'ninguno',
-  'Add app': 'A\u00f1adir app', 'Search winget': 'Buscar en winget', 'Manual (URL / script)': 'Manual (URL / script)', 'Edit app': 'Editar app', 'New app': 'Nueva app',
-  'Move to category': 'Mover a categor\u00eda', 'Delete selected': 'Eliminar seleccionadas', 'ID / URL': 'ID / URL', 'Installer template': 'Plantilla del instalador', 'Verify ID': 'Verificar ID',
-  'Prerequisite type': 'Tipo de prerrequisito', 'Prerequisite ID / URL': 'ID / URL del prerrequisito', 'Prerequisite parameters': 'Par\u00e1metros del prerrequisito', 'What the app does or what it is for': 'Qu\u00e9 hace la app o para qu\u00e9 sirve', 'Prerequisite SHA-256': 'SHA-256 del prerrequisito', 'optional - Download prerequisite only': 'opcional - solo prerrequisito Download', 'Installer SHA-256': 'SHA-256 del instalador', 'optional - the installer only runs if it matches': 'opcional - el instalador solo se ejecuta si coincide', 'Compute': 'Calcular', 'Uninstall match': 'Coincidencia para desinstalar', 'exact name in Apps and Features (* ? allowed) or MSI {ProductCode}': 'nombre exacto en Aplicaciones (* ? permitidos) o {ProductCode} MSI', 'On other PCs': 'En otros PCs', 'Inventory report': 'Informe de inventario', 'History': 'Historial', 'Inventory': 'Inventario', 'Filter (app, action, result, PC, date)': 'Filtrar (app, accion, resultado, PC, fecha)', 'Export CSV': 'Exportar CSV', 'Date': 'Fecha', 'Action': 'Acci\u00f3n', 'Result': 'Resultado', 'Source': 'Origen', 'Detail': 'Detalle', 'No entries yet.': 'A\u00fan no hay entradas.', 'Installs, uninstalls and updates are recorded here.': 'Aqu\u00ed se registran instalaciones, desinstalaciones y actualizaciones.', 'Exported': 'Exportado', 'Delete the whole history?': '\u00bfBorrar todo el historial?', 'Run inventory': 'Hacer inventario', 'Open HTML': 'Abrir HTML', 'Open CSV': 'Abrir CSV', 'Installed and available version of every catalog app.': 'Versi\u00f3n instalada y disponible de cada app del cat\u00e1logo.', 'The report is saved as CSV and HTML in the reports folder.': 'El informe se guarda en CSV y HTML en la carpeta reports.', 'with updates': 'con actualizaciones', 'Installed': 'Instalada', 'Version': 'Versi\u00f3n', 'update available': 'actualizaci\u00f3n disponible', 'Scheduled tasks': 'Tareas programadas', 'Windows Task Scheduler: runs ITToolBox hidden with -RunTask, elevated: as you (while logged on) or as SYSTEM (even with nobody logged on).': 'Programador de tareas de Windows: ejecuta ITToolBox oculto con -RunTask, elevado, como t\u00fa (con sesi\u00f3n) o como SYSTEM (incluso sin sesi\u00f3n).', 'Next run': 'Pr\u00f3xima', 'Last run': '\u00daltima', 'Run now': 'Ejecutar ahora', 'No ITToolBox tasks yet.': 'A\u00fan no hay tareas de ITToolBox.', 'New task': 'Nueva tarea', 'Task': 'Tarea', 'Frequency': 'Frecuencia', 'Daily': 'Diaria', 'Weekly': 'Semanal', 'Day (weekly)': 'D\u00eda (semanal)', 'Time': 'Hora', 'Monday': 'Lunes', 'Tuesday': 'Martes', 'Wednesday': 'Mi\u00e9rcoles', 'Thursday': 'Jueves', 'Friday': 'Viernes', 'Saturday': 'S\u00e1bado', 'Sunday': 'Domingo', 'Started in the background.': 'Iniciada en segundo plano.', 'Install on other PCs (WinRM):': 'Instalar en otros PCs (WinRM):', 'Uninstall on other PCs (WinRM):': 'Desinstalar en otros PCs (WinRM):', 'Computers': 'Equipos', 'Use other credentials (asked in the next step)': 'Usar otras credenciales (se piden en el siguiente paso)', 'Needs PowerShell remoting on the targets, an admin account there and winget for Winget / Store apps. Downloads run on each PC with the SHA-256 check.': 'Requiere PowerShell remoting en los destinos, una cuenta de administrador all\u00ed y winget para apps Winget / Store. Las descargas se ejecutan en cada PC con la comprobaci\u00f3n SHA-256.', 'Install on other PCs': 'Instalar en otros PCs', 'Uninstall on other PCs': 'Desinstalar en otros PCs', 'Update all apps (winget upgrade --all)': 'Actualizar todas las apps (winget upgrade --all)', 'Catalog sync from the default source (safe changes only, https)': 'Sincronizar el cat\u00e1logo desde el origen por defecto (solo cambios seguros, https)', 'Inventory report (CSV + HTML)': 'Informe de inventario (CSV + HTML)', 'latest release': '\u00faltima versi\u00f3n publicada', 'Check it against the vendor published hash if there is one.': 'Comprueba que coincide con el hash publicado por el fabricante, si lo hay.',
-  'Always ask (UI / Verbose / AI / Agent)': 'Preguntar siempre (UI / Verbose / IA / Agente)', 'Agent Mode (receive orders)': 'Modo Agente (recibir \u00f3rdenes)',
-   'Find the PCs that run ITToolBox and send them orders (WinRM).': 'Encuentra los PCs que ejecutan ITToolBox y env\u00eda-les \u00f3rdenes (WinRM).', 'Add PC': 'A\u00f1adir PC', 'Discover': 'Descubrir', 'answers': 'responde', 'manual': 'manual', 'not seen': 'no visto',
-  'WinRM off': 'WinRM apagado', 'Check every': 'Comprobar cada', 'Browse remote...': 'Examinar remoto...', 'Browse PC': 'Examinar PC', 'Choose a remote folder': 'Elegir una carpeta remota', 'Choose remote files / folders': 'Elegir archivos / carpetas remotos', 'New folder name': 'Nombre de la carpeta nueva', 'Create folder': 'Crear carpeta', 'Refreshes every': 'Se actualiza cada', 'Get files': 'Obtener archivos', 'Get': 'Obtener', 'Files / folders on the remote PCs (one path per line)': 'Archivos / carpetas en los PCs remotos (una ruta por l\u00ednea)', 'Copies over WinRM in 1 MB chunks, with overall and per-file progress. With several PCs, each one goes into its own sub folder. Existing files with the same name are overwritten.': 'Copia por WinRM en bloques de 1 MB, con progreso general y por archivo. Con varios PCs, cada uno va a su propia subcarpeta. Los archivos con el mismo nombre se sobrescriben.', 'How often the PCs are checked for the agent': 'Cada cu\u00e1nto se comprueba si los PCs tienen el agente', 'WoL only - no agent': 'Solo WoL - sin agente', 'No agent answered: only usable for Wake on LAN. It is checked again in the background.': 'Ning\u00fan agente respondi\u00f3: solo sirve para Wake on LAN. Se vuelve a comprobar en segundo plano.', 'Check apps': 'Comprobar apps', 'Check installed apps': 'Comprobar apps instaladas', 'Check': 'Comprobar', 'Apps to check (optional: IDs separated by spaces; empty = the whole catalog)': 'Apps a comprobar (opcional: IDs separados por espacios; vac\u00edo = todo el cat\u00e1logo)', 'Last seen': '\u00daltima vez', 'Install apps': 'Instalar apps', 'Uninstall apps': 'Desinstalar apps', 'Update all apps': 'Actualizar todas las apps', 'Wake on LAN: turn on the chosen PCs (needs Orchestrator)': 'Wake on LAN: encender los PCs elegidos (requiere Orquestador)', 'PCs to wake (empty = all known PCs)': 'PCs a encender (vac\u00edo = todos los conocidos)', 'Manual: type user and password now': 'Manual: escribir usuario y contrase\u00f1a ahora', 'Use': 'Usar', 'Used only for this action; it is not saved.': 'Solo se usa en esta acci\u00f3n; no se guarda.', 'Update ITToolBox': 'Actualizar ITToolBox', 'Older than this orchestrator. Select it and use Update ITToolBox.': 'M\u00e1s antigua que este orquestador. Selecci\u00f3nala y usa Actualizar ITToolBox.', 'Sends a clean copy of this version (no catalog, keys or settings) to the agent PCs. Each agent checks it, keeps a backup and goes back by itself if it does not start.': 'Env\u00eda una copia limpia de esta versi\u00f3n (sin cat\u00e1logo, claves ni ajustes) a los PCs agente. Cada agente la verifica, guarda copia de seguridad y vuelve atr\u00e1s solo si no arranca.', 'Reinstall even if the version is the same or newer': 'Reinstalar aunque la versi\u00f3n sea la misma o m\u00e1s nueva', 'Test connection': 'Probar conexi\u00f3n', 'Remove from list': 'Quitar de la lista',
-  'No PCs yet': 'A\u00fan no hay PCs', 'Run Discover (the PCs need agent mode ON) or add PCs by name / IP.': 'Pulsa Descubrir (los PCs necesitan el modo agente activado) o a\u00f1ade PCs por nombre / IP.', 'This PC: agent mode': 'Este PC: modo agente',
-  'Prepare this PC so another ITToolBox can find it and send it orders. Needs Administrator.': 'Prepara este PC para que otro ITToolBox lo encuentre y le env\u00ede \u00f3rdenes. Requiere Administrador.', 'Startup task': 'Tarea de inicio', 'Firewall (discovery)': 'Firewall (descubrimiento)',
-  'Answers discovery': 'Responde al descubrimiento', 'Allowed from': 'Permitido desde', 'Group': 'Grupo', 'Script copy': 'Copia del script', 'Prepare this PC': 'Preparar este PC', 'Turn off': 'Apagar', 'How it works': 'C\u00f3mo funciona',
-  'Other subnets / IPs (optional)': 'Otras subredes / IPs (opcional)', 'Group (optional)': 'Grupo (opcional)', 'Broadcasts do not cross routers: type the other subnets. The PCs must have agent mode ON.': 'Los broadcast no cruzan routers: escribe las otras subredes. Los PCs deben tener el modo agente activado.',
-  'Searching...': 'Buscando...', 'Loading Remote Box...': 'Cargando Remote Box...', 'Searching for PCs on the network...': 'Buscando PCs en la red...', 'Reading': 'Leyendo', 'Changing role...': 'Cambiando rol...', 'PC(s) found': 'PC(s) encontrados', 'Known PCs': 'PCs conocidos', 'Tip: the Remote PCs page finds the PCs that run ITToolBox and fills this list.': 'Consejo: la p\u00e1gina PCs remotos encuentra los PCs con ITToolBox y rellena esta lista.',
-  'Select the apps, then use "On other PCs"': 'Elige las apps y usa "En otros PCs"', 'Update': 'Actualizar', 'Prepare': 'Preparar', 'Who may connect': 'Qui\u00e9n puede conectar', 'This PC is NOT in a domain and is managed with a local administrator account': 'Este PC NO est\u00e1 en un dominio y se gestiona con una cuenta de administrador local',
-  'Enables WinRM, limits the firewall to the scope above, keeps a copy of the script and registers a hidden startup task (SYSTEM).': 'Activa WinRM, limita el firewall al \u00e1mbito indicado, guarda una copia del script y registra una tarea de inicio oculta (SYSTEM).',
-  'Removes the startup task, the discovery firewall rule and the agent folder.': 'Elimina la tarea de inicio, la regla de firewall de descubrimiento y la carpeta del agente.', 'Also turn WinRM off': 'Apagar tambi\u00e9n WinRM',
-  'Results': 'Resultados', 'Type a search term': 'Escribe un t\u00e9rmino de b\u00fasqueda', 'Pick': 'Elegir', 'Source': 'Origen',
-  'New name': 'Nuevo nombre', 'Delete category': 'Eliminar categor\u00eda', 'Move its apps to': 'Mover sus apps a', 'Delete its apps too': 'Eliminar tambi\u00e9n sus apps',
-  'New pack': 'Nuevo pack', 'Pack name': 'Nombre del pack', 'Edit apps': 'Editar apps', 'Export': 'Exportar', 'Import': 'Importar', 'In the pack': 'En el pack', 'Catalog apps': 'Apps del cat\u00e1logo',
-  'Add script': 'A\u00f1adir script', 'Run code once': 'Ejecutar c\u00f3digo una vez', 'Engine': 'Motor', 'Embedded': 'Embebido', 'Link (https)': 'Enlace (https)', 'Description': 'Descripci\u00f3n',
-  'Code': 'C\u00f3digo', 'Load .ps1 file': 'Cargar archivo .ps1', 'lines': 'l\u00edneas', 'Run selected': 'Ejecutar seleccionados', 'Engine for this run': 'Motor para esta ejecuci\u00f3n',
-  "Each script's own engine": 'El motor de cada script', 'The library is empty': 'La biblioteca est\u00e1 vac\u00eda', 'Add your PowerShell scripts to run them from here.': 'A\u00f1ade tus scripts PowerShell para ejecutarlos desde aqu\u00ed.',
-  'Arguments': 'Argumentos', 'Edit script': 'Editar script', 'New script': 'Nuevo script', 'Any (current host)': 'Cualquiera (host actual)',
-  'Refresh status': 'Actualizar estado', 'Auto refresh': 'Auto refresco', 'Add device': 'A\u00f1adir dispositivo', 'Scan network': 'Escanear red', 'Wake by MAC': 'Encender por MAC',
-  'Wake': 'Encender', 'Wake selected': 'Encender seleccionados', 'online': 'en l\u00ednea', 'offline': 'apagado', 'unknown': 'desconocido', 'Broadcast': 'Broadcast', 'Port': 'Puerto', 'IP': 'IP',
-  'No devices yet': 'A\u00fan no hay dispositivos', 'Add devices by MAC or scan the network.': 'A\u00f1ade dispositivos por MAC o escanea la red.', 'Device packs': 'Packs de dispositivos',
-  'Edit device': 'Editar dispositivo', 'New device': 'Nuevo dispositivo', 'automatic': 'autom\u00e1tico', 'Wake pack': 'Encender pack', 'Save selected': 'Guardar seleccionados', 'Found': 'Encontrados',
-  'Sync': 'Sincronizar', 'Export / Import': 'Exportar / Importar', 'Startup sync': 'Sync al inicio', 'Certificates': 'Certificados',
-  'Sync from the default source': 'Sincronizar desde el origen por defecto', 'Sync from another source': 'Sincronizar desde otro origen', 'URL or file path': 'URL o ruta de archivo',
-  'Change default': 'Cambiar por defecto', 'Reset default': 'Restablecer por defecto', 'Recent sources': 'Or\u00edgenes recientes', 'Export data': 'Exportar datos', 'Import data': 'Importar datos',
-  'Sections': 'Secciones', 'Download JSON': 'Descargar JSON', 'Choose a JSON file': 'Elige un archivo JSON', 'Enabled': 'Activado', 'Mode': 'Modo', 'Ask': 'Preguntar', 'Auto': 'Autom\u00e1tico',
-  'Source mode': 'Modo de origen', 'One shared file': 'Un archivo com\u00fan', 'One file per section': 'Un archivo por secci\u00f3n', 'Shared source': 'Origen com\u00fan',
-  'Apps source': 'Origen de apps', 'Scripts source': 'Origen de scripts', 'WoL source': 'Origen de WoL', 'Auto-start local server when a source is this PC': 'Arrancar el servidor local si un origen es este PC',
-  'Folder to share': 'Carpeta a compartir', 'Extra names treated as this PC': 'Nombres extra tratados como este PC', 'Run now': 'Ejecutar ahora', 'No pinned certificates.': 'No hay certificados fijados.',
-  'Remove': 'Quitar', 'Folder': 'Carpeta', 'Allow other PCs (LAN)': 'Permitir otros PCs (LAN)', 'Browse...': 'Examinar...', 'Auto-start with ITToolBox': 'Arrancar con ITToolBox',
-  'Keep running on exit': 'Seguir activo al salir', 'Served files': 'Archivos servidos', 'Set as default': 'Poner por defecto', 'Open folder': 'Abrir carpeta', 'Native server (no Python needed)': 'Servidor nativo (sin Python)',
-  'Web UI': 'Interfaz web', 'Address': 'Direcci\u00f3n', 'Network addresses': 'Direcciones de red', 'Open the browser automatically': 'Abrir el navegador autom\u00e1ticamente',
-  'Write a message...': 'Escribe un mensaje...', 'Send': 'Enviar', 'New conversation': 'Nueva conversaci\u00f3n', 'Configure providers': 'Configurar proveedores', 'AI console': 'Consola IA',
-  'Ask in natural language: install, packs, sync, Wake on LAN, scripts...': 'Pide en lenguaje natural: instalar, packs, sync, Wake on LAN, scripts...',
-  'Generated automatically from the action registry': 'Generado autom\u00e1ticamente desde el registro de acciones', 'Preview plan': 'Ver plan', 'Risk': 'Riesgo',
-  'safe': 'seguro', 'confirm': 'confirmar', 'danger': 'peligro', 'Required': 'Obligatorio', 'Pick an action on the left.': 'Elige una acci\u00f3n a la izquierda.', 'Filter actions...': 'Filtrar acciones...',
-  'One value per line': 'Un valor por l\u00ednea', 'Plan': 'Plan', 'Missing information': 'Falta informaci\u00f3n', 'This action needs your confirmation.': 'Esta acci\u00f3n necesita tu confirmaci\u00f3n.',
-  'Type YES to confirm': 'Escribe YES para confirmar', 'The classic menus run here exactly as in the console: every question appears in the task panel.': 'Los men\u00fas cl\u00e1sicos se ejecutan aqu\u00ed igual que en la consola: cada pregunta aparece en el panel de tareas.',
-  'Appearance': 'Apariencia', 'System': 'Sistema', 'Light': 'Claro', 'Dark': 'Oscuro', 'Accent color': 'Color de acento', 'Density': 'Densidad', 'Comfortable': 'C\u00f3moda', 'Compact': 'Compacta',
-  'Text size': 'Tama\u00f1o del texto', 'Collapsed sidebar': 'Barra lateral contra\u00edda', 'Behavior': 'Comportamiento', 'Start page': 'P\u00e1gina de inicio', 'Ask before installing': 'Preguntar antes de instalar',
-  'Close finished tasks automatically': 'Cerrar las tareas terminadas autom\u00e1ticamente', 'Wake on LAN refresh': 'Refresco de Wake on LAN', 'off': 'desactivado', 'Terminal': 'Terminal',
-  'Keep history when the screen is cleared': 'Conservar el historial al limpiar la pantalla', 'Show timestamps': 'Mostrar hora', 'Language': 'Idioma', 'Interface language': 'Idioma de la interfaz',
-  'Program language': 'Idioma del programa', 'Program start': 'Inicio del programa', 'Always ask': 'Preguntar siempre', 'Open the AI directly': 'Abrir la IA directamente', 'Classic menu': 'Men\u00fa cl\u00e1sico',
-  'Open the Web UI': 'Abrir la interfaz web', 'Web UI server': 'Servidor de la interfaz web', 'Default port': 'Puerto por defecto', 'Applies the next time the Web UI starts.': 'Se aplica la pr\u00f3xima vez que arranque la interfaz web.',
-  'About': 'Acerca de', 'Stop the Web UI': 'Detener la interfaz web', 'Reset interface settings': 'Restablecer ajustes de la interfaz', 'Automatic': 'Autom\u00e1tico',
-  'A task is already running.': 'Ya hay una tarea en marcha.', 'Running': 'En marcha', 'Done': 'Terminado', 'Failed': 'Fallido', 'Cancelled': 'Cancelado', 'Cancel task': 'Cancelar tarea',
-  'Answer': 'Responder', 'Type your answer and press Enter': 'Escribe tu respuesta y pulsa Intro', 'Minimize': 'Minimizar', 'Maximize': 'Maximizar', 'Waiting for your answer': 'Esperando tu respuesta',
-  'Saved.': 'Guardado.', 'Error': 'Error', 'Session expired': 'Sesi\u00f3n caducada', 'Open the link shown in the ITToolBox console again.': 'Abre de nuevo el enlace que muestra la consola de ITToolBox.',
-  'The Web UI was stopped. You can close this tab.': 'La interfaz web se ha detenido. Puedes cerrar esta pesta\u00f1a.', 'Connection lost. Retrying...': 'Conexi\u00f3n perdida. Reintentando...',
-  'Go to': 'Ir a', 'Command': 'Comando', 'Action': 'Acci\u00f3n', 'App': 'App', 'Nothing found.': 'Nada encontrado.', 'Type to search pages, commands, apps and actions': 'Escribe para buscar p\u00e1ginas, comandos, apps y acciones',
-  'Copied.': 'Copiado.', 'Copy': 'Copiar', 'Open': 'Abrir', 'Details': 'Detalles', 'Result': 'Resultado', 'Value': 'Valor', 'Network': 'Red', 'Users': 'Usuarios',
-  'Install applications': 'Instalar aplicaciones', 'Uninstall applications': 'Desinstalar aplicaciones', 'Update apps': 'Actualizar apps', 
-  'PowerShell scripts': 'Scripts PowerShell', 'Remote catalog sync': 'Sincronizaci\u00f3n de cat\u00e1logo remoto',
-  'Export / import data': 'Exportar / importar datos', 'Background services': 'Servicios en segundo plano', 'HTTP file server': 'Servidor de archivos HTTP', 'ITToolBox settings': 'Ajustes de ITToolBox',
-  'Language and translation': 'Idioma y traducci\u00f3n', 'AI assistant menu': 'Men\u00fa del asistente IA', 'Startup sync settings': 'Ajustes del sync al inicio', 'Trusted certificates': 'Certificados de confianza',
-  'AI providers and models': 'Proveedores y modelos de IA', 'Update everything (classic)': 'Actualizar todo (cl\u00e1sico)', 'AI chat (console)': 'Chat IA (consola)', 'Wake on LAN (classic)': 'Wake on LAN (cl\u00e1sico)',
-  'Category management': 'Gesti\u00f3n de categor\u00edas', 'Pack management': 'Gesti\u00f3n de packs', 'Edit apps (classic)': 'Editar apps (cl\u00e1sico)', 
-  'Cancel requested.': 'Cancelaci\u00f3n solicitada.', 'Checking...': 'Comprobando...', 'Task finished.': 'Tarea terminada.', 'Task failed.': 'La tarea ha fallado.',
-  'Added to the pack.': 'A\u00f1adidas al pack.', 'Choose a pack': 'Elige un pack', 'Choose a category': 'Elige una categor\u00eda', 'or type a new one': 'o escribe una nueva', 'Deleted.': 'Eliminado.',
-  'Delete these items?': '\u00bfEliminar estos elementos?', 'This cannot be undone.': 'No se puede deshacer.', 'Copy link': 'Copiar enlace', 'Select a folder first.': 'Elige primero una carpeta.',
-  'Start the server first.': 'Arranca primero el servidor.', 'Upload': 'Subir', 'Download': 'Descargar', 'Size': 'Tama\u00f1o', 'Kinds': 'Tipos', 'not an ITToolBox file': 'no es un archivo de ITToolBox',
-  'Import from this file': 'Importar desde este archivo', 'Hidden background process, keeps running while ITToolBox works.': 'Proceso oculto en segundo plano; sigue activo mientras usas ITToolBox.',
-  'Anyone on the network can read this folder while it runs.': 'Cualquiera en la red puede leer esta carpeta mientras est\u00e9 en marcha.', 'Pending answer in the task panel.': 'Respuesta pendiente en el panel de tareas.',
-  'Scan results': 'Resultados del escaneo', 'No devices found (they must be on).': 'No se encontraron dispositivos (deben estar encendidos).', 'already saved': 'ya guardado',
-  'Members': 'Miembros', 'New device pack': 'Nuevo pack de dispositivos', 'Edit device pack': 'Editar pack de dispositivos', 'Exported': 'Exportado', 'Imported file': 'Archivo importado',
-  'groups': 'grupos', 'actions': 'acciones', 'Plan preview': 'Vista previa del plan', 'No plan needed: safe action.': 'Sin plan: acci\u00f3n segura.', 'Restart the Web UI to apply.': 'Reinicia la interfaz web para aplicarlo.',
-  'Changes are saved in the script itself.': 'Los cambios se guardan en el propio script.', 'Code changes are reviewed in the task panel before they are kept (YES).': 'Los cambios de c\u00f3digo se revisan en el panel de tareas antes de guardarlos (YES).',
-  'Remote scripts are previewed in the task panel and need YES before they are saved.': 'Los scripts remotos se previsualizan en el panel de tareas y necesitan YES antes de guardarse.',
-  'Only https links.': 'Solo enlaces https.', 'per section': 'por secci\u00f3n', 'shared': 'com\u00fan', 'Shortcuts': 'Atajos', 'Program': 'Programa', 'Interface': 'Interfaz', 'Server': 'Servidor',
-  'Select all': 'Seleccionar todo', 'Select none': 'No seleccionar nada', 'Everything': 'Todo', 'Changed': 'Cambiado', 'Applied.': 'Aplicado.', 'items': 'elementos', 'Send a test': 'Probar'
-};
+var ES = {}; /* the Spanish texts come from the es-ES language pack (GET /api/i18n), none are built in */
+var PK = { ok: {}, tried: {} };
 var LANG = 'en';
 function t(s) { if (LANG === 'es' && Object.prototype.hasOwnProperty.call(ES, s)) { return ES[s]; } return s; }
 
@@ -3124,6 +2916,7 @@ function applyCfg() {
   var st = S.state, pl = st && st.ai ? low(st.ai.lang) : '';
   LANG = c.lang === 'es' ? 'es' : (c.lang === 'en' ? 'en' : (pl.indexOf('es') === 0 ? 'es' : 'en'));
   h.setAttribute('lang', LANG);
+  if (LANG === 'es' && !PK.ok['es-ES'] && !PK.tried['es-ES']) { ensurePack('es-ES'); }
   $('#themeBtn').innerHTML = ico(c.theme === 'light' ? 'sun' : (c.theme === 'dark' ? 'moon' : 'auto'));
 }
 function hexA(hex, a) { var n = parseInt(hex.slice(1), 16); return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')'; }
@@ -3192,6 +2985,27 @@ function job(op, args, title, opts) {
     if (!j.ok) { toast(j.error || t('Error'), 'err', 9000); throw new Error(j.error || 'error'); }
     return Job.run(j.job, title || op, opts);
   });
+}
+/* language pack: dictionary from the server (already on disk) or, if missing, downloaded by a task first */
+function packFetch(code) {
+  return fetch('/api/i18n?lang=' + code, { cache: 'no-store', credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) {
+    if (j && j.ok && j.web) { var d = {}; j.web.forEach(function (p) { d[p[0]] = p[1]; }); ES = d; PK.ok[code] = true; return true; }
+    return false;
+  }).catch(function () { return false; });
+}
+function ensurePack(code) {
+  if (PK.ok[code]) { return Promise.resolve(true); }
+  PK.tried[code] = true;
+  return packFetch(code).then(function (ok) {
+    if (ok) { return true; }
+    return quiet('i18n.refresh', { lang: code }).then(function () { return packFetch(code); });
+  }).then(function (ok) {
+    if (ok) { return true; }
+    return job('i18n.pack', { lang: code }, 'Language pack').then(function () { return quiet('i18n.refresh', { lang: code }); }).then(function () { return packFetch(code); });
+  }).then(function (ok) {
+    if (ok) { buildNav(); render(true); } else { toast(t('Could not download the translation. English is used.'), 'warn', 8000); }
+    return ok;
+  }).catch(function () { return false; });
 }
 function loadState() {
   return fetch('/api/state', { cache: 'no-store', credentials: 'same-origin' }).then(function (r) {
@@ -5421,8 +5235,8 @@ PAGES.settings = {
     $$('[data-c="cfg"]').forEach(function (e) { e.addEventListener('change', function () { S.cfg[e.getAttribute('data-k')] = e.checked; saveCfg(); if (e.getAttribute('data-k') === 'showActions') { buildNav(); } }); });
     var f = $('#cfFont'); if (f) { f.addEventListener('input', function () { S.cfg.font = Number(f.value); $('#cfFontV').textContent = f.value + '%'; saveCfg(); }); }
     var s = $('#cfStart'); if (s) { s.addEventListener('change', function () { S.cfg.startPage = s.value; saveCfg(); }); }
-    var l = $('#cfLang'); if (l) { l.addEventListener('change', function () { S.cfg.lang = l.value; saveCfg(); buildNav(); render(true); }); }
-    var pl = $('#cfPLang'); if (pl) { pl.addEventListener('change', function () { quick('lang.set', { lang: pl.value }, t('Saved.')).then(function () { loadState(); }); }); }
+    var l = $('#cfLang'); if (l) { l.addEventListener('change', function () { S.cfg.lang = l.value; PK.tried['es-ES'] = false; saveCfg(); buildNav(); render(true); }); }
+    var pl = $('#cfPLang'); if (pl) { pl.addEventListener('change', function () { var code = pl.value; if (code === 'es-ES') { PK.tried[code] = false; } (code === 'es-ES' ? ensurePack(code) : Promise.resolve(true)).then(function (ok) { if (ok) { return quick('lang.set', { lang: code }, t('Saved.')).then(function () { loadState(); }); } }); }); }
     var md = $('#cfMode'); if (md) { md.addEventListener('change', function () { quick('ai.startupMode', { mode: md.value }, t('Saved.')); }); }
   }
 };

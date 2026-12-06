@@ -5,9 +5,11 @@
     module is written into src/ ($script:NA_ModuleSha256), with the checksums of the module in every
     version tag of the repository ($script:NA_ModuleHashes, read with git) and next to the module
     (modules/ITToolBox.NetAgent.ps1.sha256, published with the tag for newer ITToolBox versions).
+    The language packs i18n/<lang>.json are validated (JSON, ASCII) and their SHA-256 is written into
+    src/ ($script:I18N_PackSha): the script only accepts the pack of its own version tag if it matches.
 .PARAMETER Check
     Do not write: verify that src/ and modules/netagent/ produce exactly the current ITToolBox.ps1
-    and module, and that the checksum in src/ is the module's.
+    and module, and that the checksums in src/ are the module's and the packs'.
 .EXAMPLE
     ./tools/build.ps1          # rebuild ITToolBox.ps1 after editing src/
     ./tools/build.ps1 -Check   # exit 1 if src/ and ITToolBox.ps1 differ
@@ -17,7 +19,8 @@ param(
     [string]$SrcDir = (Join-Path $PSScriptRoot '..\src'),
     [string]$Target = (Join-Path $PSScriptRoot '..\ITToolBox.ps1'),
     [string]$ModSrcDir = (Join-Path $PSScriptRoot '..\modules\netagent'),
-    [string]$ModTarget = (Join-Path $PSScriptRoot '..\modules\ITToolBox.NetAgent.ps1')
+    [string]$ModTarget = (Join-Path $PSScriptRoot '..\modules\ITToolBox.NetAgent.ps1'),
+    [string]$PackDir = (Join-Path $PSScriptRoot '..\i18n')
 )
 $ErrorActionPreference = 'Stop'
 function Join-Parts([string]$Dir, [string]$What) {
@@ -88,6 +91,28 @@ if ($Check) {
     [IO.File]::WriteAllBytes($ModTarget, $mod)
     [IO.File]::WriteAllBytes($shaFile, [Text.Encoding]::ASCII.GetBytes($shaText))
     Write-Host ("Built {0} ({1} bytes, SHA-256 {2})" -f $ModTarget, $mod.Length, $sha)
+}
+
+# 1b) Language packs (i18n/<lang>.json): valid JSON, pure ASCII, checksum pinned in src/
+$packSha = [ordered]@{}
+foreach ($pf in @(Get-ChildItem (Resolve-Path $PackDir) -Filter '*.json' | Sort-Object Name)) {
+    $pb = [IO.File]::ReadAllBytes($pf.FullName)
+    if (@($pb | Where-Object { $_ -gt 127 }).Count -gt 0) { throw "$($pf.Name) is not pure ASCII (use \u escapes)" }
+    $pj = [Text.Encoding]::ASCII.GetString($pb) | ConvertFrom-Json
+    if ([string]$pj.language -ne $pf.BaseName -or $null -eq $pj.text -or $null -eq $pj.web) { throw "$($pf.Name) must have language = '$($pf.BaseName)', text and web" }
+    $packSha[$pf.BaseName] = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($pb)).Replace('-', '')
+}
+$pkRx = "(?m)^\`$script:I18N_PackSha\s*= \[ordered\]@\{[^\r\n]*\}"
+$pkLine = '$script:I18N_PackSha  = [ordered]@{ ' + ((@($packSha.Keys) | ForEach-Object { "'$_' = '$($packSha[$_])'" }) -join '; ') + ' }'
+$pkSrc = @(Get-ChildItem (Resolve-Path $SrcDir) -Filter '*.ps1' | Where-Object { [IO.File]::ReadAllText($_.FullName) -match $pkRx })
+if ($pkSrc.Count -ne 1) { throw "Expected exactly one src file with `$script:I18N_PackSha (found $($pkSrc.Count))" }
+$pkTxt = [IO.File]::ReadAllText($pkSrc[0].FullName, [Text.Encoding]::ASCII)
+if ($Check) {
+    if (-not $pkTxt.Contains($pkLine)) { Write-Host "The language pack checksums in src/ are not the packs' in i18n/: run tools/build.ps1."; exit 1 }
+} else {
+    $pkNew = [regex]::Replace($pkTxt, $pkRx, $pkLine.Replace('$', '$$'))
+    if ($pkNew -ne $pkTxt) { [IO.File]::WriteAllBytes($pkSrc[0].FullName, [Text.Encoding]::ASCII.GetBytes($pkNew)) }
+    Write-Host ("Language packs: {0}" -f (($packSha.Keys | ForEach-Object { "$_ ($($packSha[$_].Substring(0, 12)))" }) -join ', '))
 }
 
 # 2) ITToolBox.ps1

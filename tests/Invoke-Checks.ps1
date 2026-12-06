@@ -490,21 +490,53 @@ Check 'ai mode: netagent_run / netagent_list / call_function bridge' {
     $have -and ([string]$l -match 'wifi_info') -and $p1.Risk -eq 'safe' -and @($p2.Needs).Count -eq 1 -and $p3.Error -and $p4.Ctx.Args['host'] -eq '8.8.8.8' -and $c1.Ctx.Name -eq 'NA-WifiGen' -and $c1.Ctx.Splat['scan'] -eq $true -and $c2.Error -and $c3.Error -and $d['call_function'].risk -eq 'danger'
 }
 
-Check 'netagent i18n: English module texts, Spanish via es-ES, old Spanish module texts in English' {
+Check 'netagent i18n: English module texts, Spanish through the es-ES pack' {
     function NA-SaveState { }
     $script:NA_State = NA-NewState; NA-LoadActions
     $oldActive = $script:AI_TrActive; $oldLang = $script:AI_Lang
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ('itb_na_' + [Guid]::NewGuid().ToString('N')); [void](New-Item -ItemType Directory -Path (Join-Path $tmp 'packs'))
+    Copy-Item -LiteralPath (Join-Path (Join-Path (Split-Path -Parent $path) 'i18n') 'es-ES.json') -Destination (AI-PackCache 'es-ES' | ForEach-Object { Join-Path (Join-Path $tmp 'packs') (Split-Path -Leaf $_) })
+    function Get-ItbRoot { return $tmp }
     try {
         $d = NA-DescOf $script:NA_Actions['ipconfig_all']
         $en1 = ($d -like "Shows this PC's full IP configuration*") -and (@(NA-BuiltinPresets | Where-Object { $_['name'] -eq 'My public IPs' }).Count -eq 1)
-        AI-TrLoad 'es-ES'; $script:AI_TrActive = $true
+        AI-TrLoad 'es-ES' -LocalOnly; $script:AI_TrActive = $true
         $es1 = (AI-Tr $d) -like 'Muestra la configuracion IP completa*'
         $es2 = (AI-Tr 'Selected interface: Wi-Fi (10.0.0.5). Network actions will use only this interface.') -eq 'Interfaz seleccionada: Wi-Fi (10.0.0.5). Las acciones de red usaran solo esta interfaz.'
         $es3 = ((AI-Tr 'My public IPs') -eq 'Mis IPs publicas') -and ((AI-Tr 'Band') -eq 'Banda') -and ((AI-Tr 'CONNECTED NOW') -eq 'CONECTADO AHORA')
         AI-TrLoad 'en-US'
-        $en2 = ((AI-Tr 'Muestra la configuracion IP completa del equipo (adaptadores, gateway, DNS, DHCP).') -like 'Shows*') -and ((AI-Tr 'Mis IPs publicas') -eq 'My public IPs')
+        $en2 = ((AI-Tr 'My public IPs') -eq 'My public IPs') -and $script:AI_TrExact.Count -eq 0 -and $script:AI_TrTpl.Count -eq 0
         $en1 -and $es1 -and $es2 -and $es3 -and $en2
-    } finally { AI-TrLoad $oldLang; $script:AI_TrActive = $oldActive }
+    } finally { AI-TrLoad $oldLang -LocalOnly; $script:AI_TrActive = $oldActive; Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+Check 'language packs: pinned checksum, local copy, verified download, English loads nothing' {
+    $repoPack = Join-Path (Join-Path (Split-Path -Parent $path) 'i18n') 'es-ES.json'
+    $pinned = ([string]$script:I18N_PackSha['es-ES']) -eq (AI-PackSha $repoPack)
+    $pj = [IO.File]::ReadAllText($repoPack) | ConvertFrom-Json
+    $shape = ($pj.language -eq 'es-ES') -and @($pj.text).Count -gt 2000 -and @($pj.web).Count -gt 700 -and (@($pj.text)[0].Count -eq 2)
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ('itb_pk_' + [Guid]::NewGuid().ToString('N')); [void](New-Item -ItemType Directory -Path $tmp)
+    $oldPath = $ScriptPath
+    try {
+        function Get-ItbRoot { return $tmp }
+        $ScriptPath = Join-Path $tmp 'ITToolBox.ps1'
+        $script:AI_PackFail = @{}
+        $none = ((AI-PackPath -Lang 'es-ES' -LocalOnly) -eq '') -and ((AI-PackPath -Lang 'en-US') -eq '') -and -not (AI-PackHas 'en-US')
+        $script:PK_Uri = ''; $script:PK_Src = $repoPack
+        function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing, $TimeoutSec, $ErrorAction) $script:PK_Uri = [string]$Uri; Copy-Item -LiteralPath $script:PK_Src -Destination $OutFile -Force }
+        $got = AI-PackPath -Lang 'es-ES'
+        $dl = $got -and (Test-Path -LiteralPath $got) -and ($script:PK_Uri -eq "https://raw.githubusercontent.com/dasehe/ittoolbox/v$SCRIPT_VERSION/i18n/es-ES.json")
+        $script:PK_Uri = ''
+        $again = ((AI-PackPath -Lang 'es-ES') -eq $got) -and ($script:PK_Uri -eq '')
+        $wj = AI-PackWebJson 'es-ES'
+        $web = $wj -and ((ConvertFrom-Json $wj).Count -gt 700)
+        # tampered pack: rejected, nothing cached, English
+        Remove-Item -LiteralPath $got -Force
+        $bad = Join-Path $tmp 'bad.json'; [IO.File]::WriteAllText($bad, ([IO.File]::ReadAllText($repoPack) + ' '))
+        $script:PK_Src = $bad; $script:AI_PackFail = @{}
+        $rej = ((AI-PackPath -Lang 'es-ES') -eq '') -and -not (Test-Path -LiteralPath $got) -and $script:AI_PackFail.ContainsKey('es-ES')
+        $pinned -and $shape -and $none -and $dl -and $again -and $web -and $rej
+    } finally { $ScriptPath = $oldPath; $script:AI_PackFail = @{}; Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 Check 'netagent advanced: edit, duplicate, delete, reset, titles, export-ready, AI description' {

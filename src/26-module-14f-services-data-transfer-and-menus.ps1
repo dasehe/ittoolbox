@@ -617,7 +617,7 @@ function Invoke-SettingsImport {
             }
             foreach ($k in 'StartupMode', 'Lang', 'MaxSteps', 'HistoryTurns', 'AllTools', 'ChatClear') { if ($a.Contains($k) -and $null -ne $a[$k]) { $script:AI_State[$k] = $a[$k] } }
             if ($a.Active -and (AI-GetProvider ([string]$a.Active))) { $script:AI_State.Active = [string]$a.Active }
-            AI-SaveState; AI-LoadState; try { AI-ApplyLanguage } catch { }
+            AI-SaveState; AI-LoadState; try { AI-ApplyLanguage -LocalOnly } catch { }
             $script:UI_AiReady = $false
             $done += 'AI'
         }
@@ -987,7 +987,7 @@ function Invoke-FactoryReset {
     $s.StartupSourceMode = 'Shared'; $s.StartupSource = ''; $s.StartupAppsUrl = ''; $s.StartupScriptsUrl = ''; $s.StartupWolUrl = ''
     $s.StartupServeEnabled = $false; $s.StartupServeDir = ''; $s.StartupLocalHosts = ''
     if (-not (Save-SyncConfigToScript)) { $ok = $false }
-    try { $script:AI_State = AI-NewState; AI-SaveState; AI-LoadState; AI-ApplyLanguage } catch { $ok = $false }
+    try { $script:AI_State = AI-NewState; AI-SaveState; AI-LoadState; AI-ApplyLanguage -LocalOnly } catch { $ok = $false }
     try { $script:NA_State = NA-NewState; NA-SaveState } catch { }
     try { Save-SvcConfig @{ Dir = ''; Port = 8080; Lan = $false; AutoStart = $false; KeepAlive = $false }; Remove-HttpStateFile } catch { }
     if ($ok) { Show-Message "Factory reset done. Apps, packs, scripts, Wake on LAN, certificates, providers and settings were cleared; the default source is the built-in link." "Success" }
