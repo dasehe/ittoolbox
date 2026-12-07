@@ -820,6 +820,9 @@ function Test-FleetPc {
 function Get-FleetUntrusted {
     param([string[]]$Targets)
     try {
+        # the WSMan: drive only exists while the WinRM service runs (Initialize-FleetClient starts it as well)
+        $ws = Get-Service -Name WinRM -ErrorAction Stop
+        if ($ws.Status -ne 'Running') { Start-Service -Name WinRM -ErrorAction Stop }
         $dom = $true; try { $dom = [bool](Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).PartOfDomain } catch { }
         if ($dom) { return @() }
         $cur = "$((Get-Item -Path WSMan:\localhost\Client\TrustedHosts -ErrorAction Stop).Value)"

@@ -1,8 +1,8 @@
-# ITToolBox v4.38.0 - Documentacion de producto y manual de usuario
+# ITToolBox v4.38.1 - Documentacion de producto y manual de usuario
 
 **Idioma:** [English](Documentation.md) · Español (España)
 
-> Version documentada: **4.38.0** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
+> Version documentada: **4.38.1** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
 
 ---
 
@@ -358,6 +358,7 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 
 | Version | Cambios principales |
 |---|---|
+| **4.38.1** | La pregunta de TrustedHosts de la web tambien sale con el servicio WinRM parado (se arranca antes). |
 | **4.38.0** | **Actualizar ITToolBox** (consola `[S]` > `[3]`, Ajustes en la web): descarga el `ITToolBox.ps1` de la ultima etiqueta, comprueba `ITToolBox.ps1.sha256`, copia todas las secciones de datos del script actual, guarda una copia en `<carpeta de datos>\backups` y sustituye el archivo; reinicia para usarlo. Orquestador: despues actualiza los agentes desde Remote Box; los equipos Agente lo rechazan. |
 | **4.37.3** | Archivos remotos en la web: fuera de un dominio la pagina pregunta si anadir el equipo a TrustedHosts (antes la pregunta salia en la consola del servidor y la conexion fallaba). |
 | **4.37.2** | Los textos de NetAgent pasan a su propio paquete (`i18n/es-ES.netagent.json`), que solo se descarga con el programa en espanol y NetAgent en uso; ante cualquier error NetAgent queda en ingles y dice por que. |

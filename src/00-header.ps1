@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.38.0
+    ITToolBox v4.38.1
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -61,6 +61,10 @@
                    Description, Code }
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
+
+    CHANGELOG v4.38.1:
+      FIX   The TrustedHosts question of the web page (4.37.3) did not appear when the WinRM service was
+            stopped (the WSMan: drive does not exist then): the service is started first, as the console does.
 
     CHANGELOG v4.38.0:
       NEW   Update ITToolBox from its own Settings (console [S] > [3], web Settings > Update ITToolBox): checks the

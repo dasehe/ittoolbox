@@ -3,6 +3,10 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.38.1:
+  FIX   The TrustedHosts question of the web page (4.37.3) did not appear when the WinRM service was
+        stopped (the WSMan: drive does not exist then): the service is started first, as the console does.
+
 CHANGELOG v4.38.0:
   NEW   Update ITToolBox from its own Settings (console [S] > [3], web Settings > Update ITToolBox): checks the
         latest published version, downloads ITToolBox.ps1 from its tag, verifies it against the SHA-256
