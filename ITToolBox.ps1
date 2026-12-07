@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.37.3
+    ITToolBox v4.38.0
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -61,6 +61,15 @@
                    Description, Code }
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
+
+    CHANGELOG v4.38.0:
+      NEW   Update ITToolBox from its own Settings (console [S] > [3], web Settings > Update ITToolBox): checks the
+            latest published version, downloads ITToolBox.ps1 from its tag, verifies it against the SHA-256
+            published in the same tag (ITToolBox.ps1.sha256, written by tools/build.ps1), copies EVERY data section
+            of the current script into it (catalog, categories, packs, scripts, Wake on LAN, sync, AI / NetAgent
+            settings), keeps a backup (<data folder>\backups) and swaps the file. Restart to run the new version.
+            On an Orchestrator it says to update the agent PCs from Remote Box afterwards; on an Agent PC it is
+            refused (agents are updated from the Orchestrator).
 
     CHANGELOG v4.37.3:
       FIX   Web UI, remote PCs (Remote files and any quick action): outside a domain WinRM needs the PC in
@@ -814,7 +823,7 @@ try {
 try { $Host.UI.RawUI.BackgroundColor = "Black" } catch {}
 Clear-Host
 
-$SCRIPT_VERSION    = "4.37.3"
+$SCRIPT_VERSION    = "4.38.0"
 $script:CliArgs    = @($args)                # command line (-UI -Port N -Lan -NoBrowser -UISelfTest), read by Module 16
 $ScriptPath        = $PSCommandPath          # Path to this script (for self-modification)
 $script:AppsConfig = @()                     # App database (in memory)
@@ -5041,6 +5050,105 @@ function New-ItbUpdatePackage {
     $sha = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($f))).Replace('-', '')
     return [pscustomobject]@{ Path = $f; Sha = $sha; Size = (Get-Item -LiteralPath $f).Length; Version = "$SCRIPT_VERSION" }
 }
+# ---- Update ITToolBox itself (v4.38.0) ------------------------------------------------------------------
+# Downloads the latest published ITToolBox.ps1 (tag vX.Y.Z of the repository), checks it against the SHA-256
+# published in the same tag (ITToolBox.ps1.sha256), copies EVERY data section of this script into it (catalog,
+# categories, packs, scripts, Wake on LAN, sync and AI / NetAgent settings: they live inside the script) and swaps
+# the file, keeping a backup of the current one. The running process keeps the old code until it is restarted.
+# An Orchestrator then updates its agent PCs from Remote Box (the agents are pushed THIS version, so restart first).
+$script:ITB_RawBase = 'https://raw.githubusercontent.com/dasehe/ittoolbox'
+function Get-ItbLatestVersion {
+    $t = @(Get-NetAgentTags -Max 1 -Refresh)
+    if ($t.Count -eq 0) { throw 'No published version found on GitHub.' }
+    $v = $t[0].Tag.TrimStart('v')
+    return [pscustomobject]@{ Tag = $t[0].Tag; Version = $v; Newer = ([version]$v -gt [version]$SCRIPT_VERSION) }
+}
+# New script text with every data section taken from the current one (sections missing in the new one are dropped).
+function Merge-ItbConfig {
+    param([string]$NewText, [string]$OldText)
+    $nl = if ($OldText.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $c = [regex]::Replace($NewText, '\r?\n', $nl)
+    $names = @([regex]::Matches($OldText, '(?m)^# <<([A-Z0-9_]+)_START>>') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
+    $kept = 0
+    foreach ($k in $names) {
+        $oS = @([regex]::Matches($OldText, '(?m)^# <<' + $k + '_START>>')); $oE = @([regex]::Matches($OldText, '(?m)^# <<' + $k + '_END>>'))
+        $nS = @([regex]::Matches($c, '(?m)^# <<' + $k + '_START>>')); $nE = @([regex]::Matches($c, '(?m)^# <<' + $k + '_END>>'))
+        if ($oS.Count -ne 1 -or $oE.Count -ne 1 -or $nS.Count -ne 1 -or $nE.Count -ne 1) { continue }
+        $o1 = $oS[0].Index + $oS[0].Length; $o2 = $oE[0].Index; $n1 = $nS[0].Index + $nS[0].Length; $n2 = $nE[0].Index
+        if ($o2 -le $o1 -or $n2 -le $n1) { continue }
+        $c = $c.Substring(0, $n1) + $OldText.Substring($o1, $o2 - $o1) + $c.Substring($n2); $kept++
+    }
+    $tk = $null; $er = $null; [void][Management.Automation.Language.Parser]::ParseInput($c, [ref]$tk, [ref]$er)
+    if ($er -and @($er).Count -gt 0) { throw "The updated script does not parse after copying your data: $($er[0].Message)" }
+    return [pscustomobject]@{ Text = $c; Sections = $kept }
+}
+# Returns @{ Updated; From; To; Backup; Detail; Role }. -Text / -Expected: tests (skip the download).
+function Update-ItbSelf {
+    param([string]$Tag = '', [switch]$Force, [string]$Base = '')
+    if ([string]::IsNullOrEmpty($ScriptPath) -or -not (Test-Path -LiteralPath $ScriptPath)) { throw 'The script must run from a .ps1 file.' }
+    if (Test-ItbAgentInstalled) { throw 'This PC is an Agent: its ITToolBox is updated from the Orchestrator (Remote Box > update agents).' }
+    if (-not $Base) { $Base = $script:ITB_RawBase }
+    $role = Get-ItbRole
+    if (-not $Tag) { $l = Get-ItbLatestVersion; $Tag = $l.Tag; if (-not $l.Newer -and -not $Force) { return [pscustomobject]@{ Updated = $false; From = $SCRIPT_VERSION; To = $l.Version; Backup = ''; Role = $role; Detail = "ITToolBox v$SCRIPT_VERSION is the latest published version." } } }
+    if ($Tag -notmatch '^v\d+\.\d+\.\d+$') { throw "invalid version '$Tag'" }
+    $url = "$Base/$Tag/ITToolBox.ps1"
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ('itb_self_' + [Guid]::NewGuid().ToString('N')); $tmpS = "$tmp.sha256"
+    $pp = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'
+    $mtx = $null; $owned = $false; $newF = "$ScriptPath.new"
+    try {
+        Write-Host "  Downloading ITToolBox $($Tag): $url" -ForegroundColor Gray
+        try { Invoke-WebRequest -Uri $url -OutFile $tmp -UseBasicParsing -TimeoutSec 120 -ErrorAction Stop } catch { throw "could not download $Tag ($("$($_.Exception.Message)".Split("`n")[0]))" }
+        try { Invoke-WebRequest -Uri "$url.sha256" -OutFile $tmpS -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop } catch { throw "$Tag publishes no checksum (ITToolBox.ps1.sha256): not updating." }
+        $pub = ([regex]::Match([IO.File]::ReadAllText($tmpS), '\b[0-9A-Fa-f]{64}\b').Value).ToUpperInvariant()
+        $bytes = [IO.File]::ReadAllBytes($tmp)
+        $got = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace('-', '')
+        if (-not $pub -or $got -ne $pub) { throw "integrity check failed for $Tag (SHA-256 $got, published $pub). Nothing was changed." }
+        Write-Host "  SHA-256 checked." -ForegroundColor Green
+        $newText = [Text.Encoding]::UTF8.GetString($bytes).TrimStart([char]0xFEFF)
+        $vm = [regex]::Match($newText, '(?m)^\$SCRIPT_VERSION\s*=\s*"([\d.]+)"')
+        if (-not $vm.Success -or "v$($vm.Groups[1].Value)" -ne $Tag) { throw "the downloaded script is not version $Tag." }
+        # one writer at a time (same mutex as Update-ScriptSection)
+        try {
+            $hk = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes(([string]$ScriptPath).ToLowerInvariant()))).Replace('-', '')
+            $mtx = New-Object System.Threading.Mutex($false, ('ITToolBoxWrite_' + $hk))
+            try { $owned = $mtx.WaitOne(30000) } catch [System.Threading.AbandonedMutexException] { $owned = $true }
+        } catch { $mtx = $null }
+        $oldText = [IO.File]::ReadAllText($ScriptPath, [Text.Encoding]::UTF8)
+        $m = Merge-ItbConfig -NewText $newText -OldText $oldText
+        Write-Host ("  Your data was copied into the new version ({0} sections)." -f $m.Sections) -ForegroundColor Green
+        $bd = Get-ItbSubDir 'backups'
+        $bak = Join-Path $bd ("ITToolBox-v$SCRIPT_VERSION-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.ps1')
+        Copy-Item -LiteralPath $ScriptPath -Destination $bak -Force
+        [IO.File]::WriteAllText($newF, $m.Text, (New-Object Text.UTF8Encoding($true)))
+        for ($try = 1; ; $try++) {
+            try { Move-Item -LiteralPath $newF -Destination $ScriptPath -Force -ErrorAction Stop; break }
+            catch { if ($try -ge 10) { throw }; Start-Sleep -Milliseconds 300 }
+        }
+        Write-ItbHistory -Action 'Update ITToolBox' -Result 'OK' -Target $env:COMPUTERNAME -Detail "v$SCRIPT_VERSION -> $Tag (backup $bak)"
+        Write-Host "  ITToolBox updated: v$SCRIPT_VERSION -> $Tag. Backup: $bak" -ForegroundColor Green
+        Write-Host "  Restart ITToolBox to run the new version." -ForegroundColor Yellow
+        if ($role -eq 'Orchestrator') { Write-Host "  This PC is an Orchestrator: after restarting, open Remote Box and update the agent PCs ([U]) to push the new version." -ForegroundColor Yellow }
+        return [pscustomobject]@{ Updated = $true; From = $SCRIPT_VERSION; To = $Tag.TrimStart('v'); Backup = $bak; Role = $role; Detail = "Updated to $Tag." }
+    } finally {
+        $ProgressPreference = $pp
+        foreach ($f in @($tmp, $tmpS, $newF)) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
+        if ($mtx) { if ($owned) { try { $mtx.ReleaseMutex() } catch { } }; $mtx.Dispose() }
+    }
+}
+function Show-UpdateSelfMenu {
+    Show-Header
+    Show-PageTitle 'UPDATE ITTOOLBOX'
+    Write-Host "  Installed: v$SCRIPT_VERSION   ($ScriptPath)" -ForegroundColor Gray
+    try { $l = Get-ItbLatestVersion } catch { Show-Message "Could not read the latest version from GitHub: $("$($_.Exception.Message)".Split("`n")[0])" 'Warning'; Wait-KeyPress; return }
+    if (-not $l.Newer) { Show-Message "ITToolBox v$SCRIPT_VERSION is the latest published version." 'Success'; Wait-KeyPress; return }
+    Write-Host "  Latest published: $($l.Tag)" -ForegroundColor Green
+    Write-Host "  Your catalog, packs, scripts, Wake on LAN devices and settings are kept; a backup of this script is saved." -ForegroundColor DarkGray
+    if ((Get-ItbRole) -eq 'Orchestrator') { Write-Host "  This PC is an Orchestrator: afterwards, update the agent PCs from Remote Box." -ForegroundColor DarkGray }
+    if (-not (AI-Confirm "Update to $($l.Tag) now?")) { return }
+    try { [void](Update-ItbSelf -Tag $l.Tag) } catch { Show-Message "Update failed: $("$($_.Exception.Message)".Split("`n")[0])" 'Error' }
+    Wait-KeyPress
+}
+
 $script:RemoteAgentDirSb = { Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'ITToolBox\Agent' }
 # Runs ON the agent PC (Windows PowerShell 5.1, as the connecting admin).
 $script:RemoteAgentUpdateSb = {
@@ -10274,7 +10382,7 @@ function NA-SaveState {
 # The module must declare the same API ($script:NA_ModuleApi). State and persistence stay above.
 $script:NA_ModuleFile   = 'ITToolBox.NetAgent.ps1'
 $script:NA_ModuleSha256 = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'
-$script:NA_ModuleHashes = [ordered]@{ 'v4.37.3' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.2' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.1' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.0' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.36.0' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.35.0' = '7DC27737042B885660A40F031F62A3F998A103419FEF5285B119073A61B22952'; 'v4.34.1' = 'B415F525BEE04C55131BF2AAB42737BA22123FD79BB49D9F138D487966F82315'; 'v4.34.0' = 'B415F525BEE04C55131BF2AAB42737BA22123FD79BB49D9F138D487966F82315' }
+$script:NA_ModuleHashes = [ordered]@{ 'v4.38.0' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.3' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.2' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.1' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.0' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.36.0' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.35.0' = '7DC27737042B885660A40F031F62A3F998A103419FEF5285B119073A61B22952'; 'v4.34.1' = 'B415F525BEE04C55131BF2AAB42737BA22123FD79BB49D9F138D487966F82315'; 'v4.34.0' = 'B415F525BEE04C55131BF2AAB42737BA22123FD79BB49D9F138D487966F82315' }
 $script:NA_ApiVersion   = 1
 $script:NA_ModuleMinTag = '4.34.0'
 $script:NA_ModuleBase   = 'https://raw.githubusercontent.com/dasehe/ittoolbox'
@@ -10987,7 +11095,7 @@ $script:AI_TrActive  = $false
 # that is downloaded from the tag of THIS version, checked against the SHA-256 pinned below
 # (written by tools/build.ps1) and cached in the ITToolBox folder. A folder "i18n" next to the
 # script is used first (hash checked). Anything not in the pack stays in English.
-$script:I18N_PackSha  = [ordered]@{ 'es-ES' = '112E0D6F61E7A45673CC66B998629151DF0632D48A778601A7BA20368A7F202A'; 'es-ES.netagent' = '80E8FB51399F07E0DF5FAB5EB87A220361818036EE0B407758DC6F9FED8D6FC2' }
+$script:I18N_PackSha  = [ordered]@{ 'es-ES' = 'FF1F4842E3F7684C6567B722F01EF7A17CD14322E6F445D33E7DF13870A2E65D'; 'es-ES.netagent' = '80E8FB51399F07E0DF5FAB5EB87A220361818036EE0B407758DC6F9FED8D6FC2' }
 $script:I18N_PackBase = 'https://raw.githubusercontent.com/dasehe/ittoolbox'
 $script:AI_PackFail   = @{}
 
@@ -15863,11 +15971,13 @@ function Show-SettingsMenu {
         $smName = @{ ask = 'Ask'; ui = 'UI Mode'; classic = 'Verbose Mode'; ai = 'AI Mode'; agent = 'Agent Mode' }[([string]$sm).ToLowerInvariant()]
         if (-not $smName) { $smName = $sm }
         Write-Host "  [2] Start mode  ($smName)" -ForegroundColor Green
+        Write-Host "  [3] Update ITToolBox  (v$SCRIPT_VERSION)" -ForegroundColor Green
         Write-Host ""
         Write-Host "  Elsewhere: sync at startup and certificates -> Data and sync | HTTP auto-start -> Services | AI providers -> AI mode" -ForegroundColor DarkGray
-        Show-PageFooter "[1-2] Choose`n[V] Back to main menu"
+        Show-PageFooter "[1-3] Choose`n[V] Back to main menu"
         switch ((Read-Host).Trim().ToUpper()) {
             "1" { Show-LanguageMenu }
+            "3" { Show-UpdateSelfMenu }
             "2" {
                 $pk = AI-PickFromList 'On program start:' @('Always ask (UI / Verbose / AI / Agent)', 'UI Mode (web interface)', 'Verbose Mode (console menus)', 'AI Mode', 'Agent Mode (receive orders)')
                 if ($pk) { $script:AI_State.StartupMode = @{ 'Always ask (UI / Verbose / AI / Agent)' = 'Ask'; 'UI Mode (web interface)' = 'UI'; 'Verbose Mode (console menus)' = 'Classic'; 'AI Mode' = 'AI'; 'Agent Mode (receive orders)' = 'Agent' }[$pk]; AI-SaveState }
@@ -15960,7 +16070,7 @@ function Show-MainMenu {
 # Pure ASCII, PS 5.1 and 7+. Internal prefix: functions UI-*, variables $script:UI_*.
 # ============================================================================
 
-$script:UI_Version    = '1.18.0'
+$script:UI_Version    = '1.19.0'
 $script:UI_Sync       = $null       # synchronized hashtable shared with the listener runspace
 $script:UI_Job        = $null       # task running on the main thread
 $script:UI_JobActive  = $false      # prompts / screen clears / output are bridged to the browser
@@ -16798,6 +16908,21 @@ function UI-BuildOps {
         foreach ($pc in $pcs) { if ($pc -notmatch '^[A-Za-z0-9][A-Za-z0-9\.\-]{0,252}$') { throw 'Invalid PC name.' } }
         Add-FleetTrusted -Targets $pcs
         UI-Result 'ok'
+    }
+    # Update ITToolBox itself: check (quick) and update (task in a worker: download + swap of the script file)
+    UI-Op 'self.check' $false $false 'Update ITToolBox' {
+        param($a)
+        $l = Get-ItbLatestVersion
+        UI-Result @{ current = "$SCRIPT_VERSION"; latest = $l.Version; newer = [bool]$l.Newer; role = (Get-ItbRole) }
+    }
+    UI-Op 'self.update' $true $true 'Update ITToolBox' {
+        param($a)
+        $v = UI-Str $a.version 20
+        if ($v -and $v -notmatch '^v\d+\.\d+\.\d+$') { throw 'Invalid version.' }
+        Show-PageTitle 'UPDATE ITTOOLBOX'
+        $r = Update-ItbSelf -Tag $v
+        if (-not $r.Updated) { Write-Host "  $($r.Detail)" -ForegroundColor Green }
+        UI-Result @{ updated = [bool]$r.Updated; to = "$($r.To)"; role = "$($r.Role)" }
     }
     UI-Op 'rfs.list' $false $false 'Remote files' {
         param($a)
@@ -17719,6 +17844,7 @@ function UI-OpRes {
             }
         }
         '^action\.run$' { return $all }
+        '^self\.update$' { return $all }
         '^(app\.(install|uninstall)|category\.install|pack\.(install|uninstall)|upgrades\.(all|force|user)|script\.(run|adhoc)|scriptsource\.run)$' { return @('pkg') }
         '^(app\.(save|delete|move)|category\.(add|rename|delete)|pack\.(create|rename|delete|setApps))$' { return @('apps') }
         '^script\.(save|delete)$' { return @('scripts') }
@@ -18253,6 +18379,7 @@ function UI-SelfTest {
     $script:UI_Sync = $sync
     UI-BuildOps
     $bad = @($script:UI_Ops.Values | Where-Object { -not $_.Do -or -not $_.Name })
+    T 'self update: check + update ops' ($script:UI_Ops.ContainsKey('self.check') -and $script:UI_Ops['self.update'].Job -and (Get-Command Update-ItbSelf -ErrorAction SilentlyContinue))
     T 'remote files: TrustedHosts asked by the page (fleet.trust, NEEDTRUST)' ($script:UI_Ops.ContainsKey('fleet.trust') -and (@(Get-FleetUntrusted @('x')) -is [array]))
     T "operation table ($($script:UI_Ops.Count) operations)" ($script:UI_Ops.Count -ge 50 -and $bad.Count -eq 0)
     $okState = $false
@@ -21189,7 +21316,7 @@ PAGES.settings = {
       '<label class="f">' + esc(t('Default port')) + '<input class="in mono" id="wuPort" type="number" min="1024" max="65535" value="' + esc(w.Port || 8765) + '"></label><div style="align-self:end">' + sw('wuLan', w.Lan, t('Allow other PCs (LAN)')) + '</div>' +
       '<div class="full">' + sw('wuOpen', w.OpenBrowser !== false, t('Open the browser automatically')) + '</div></div><div class="btns mt">' + btn(t('Save'), 'wuSave', { kind: 'pri', ic: 'check' }) + '</div></div>' +
       '<div class="card"><h3>' + ico('info') + esc(t('About')) + '</h3><div class="sub">&nbsp;</div><dl class="kv"><dt>ITToolBox</dt><dd>' + esc(m.version) + '</dd><dt>Web UI</dt><dd>' + esc(UIV) + ' / ' + esc(m.uiVersion || '') + '</dd><dt>PowerShell</dt><dd>' + esc(m.ps) + '</dd><dt>' + esc(t('Script file')) + '</dt><dd class="mono small">' + esc(m.scriptPath || '-') + '</dd></dl>' +
-      '<div class="btns mt">' + btn(t('Reset interface settings'), 'cfReset', { kind: 'ghost' }) + btn(t('Stop the Web UI'), 'uiStop', { kind: 'danger', ic: 'stop' }) + '</div></div></div>';
+      '<div class="btns mt">' + btn(t('Update ITToolBox'), 'selfUpdate', { kind: 'pri' }) + btn(t('Reset interface settings'), 'cfReset', { kind: 'ghost' }) + btn(t('Stop the Web UI'), 'uiStop', { kind: 'danger', ic: 'stop' }) + '</div></div></div>';
   },
   mount: function () {
     $$('[data-c="cfg"]').forEach(function (e) { e.addEventListener('change', function () { S.cfg[e.getAttribute('data-k')] = e.checked; saveCfg(); if (e.getAttribute('data-k') === 'showActions') { buildNav(); } }); });
@@ -21201,6 +21328,16 @@ PAGES.settings = {
   }
 };
 A.accent = function (el) { S.cfg.accent = el.getAttribute('data-v'); saveCfg(); render(true); };
+A.selfUpdate = function () {
+  return quick('self.check', {}, null, t('Checking GitHub...')).then(function (r) {
+    if (!r || !r.newer) { toast(t('ITToolBox is up to date.') + ' (v' + (r ? r.current : '') + ')', 'ok'); return; }
+    var role = r.role === 'Orchestrator' ? '<p class="muted">' + esc(t('This PC is an Orchestrator: after restarting, update the agent PCs from Remote Box.')) + '</p>' : '';
+    return confirmBox(t('Update ITToolBox'), '<p>v' + esc(r.current) + ' \u2192 <b>v' + esc(r.latest) + '</b></p><p>' + esc(t('Your catalog, packs, scripts, Wake on LAN devices and settings are kept. A backup of the current script is saved.')) + '</p>' + role, { ok: t('Update') }).then(function (yes) {
+      if (!yes) { return; }
+      return job('self.update', { version: 'v' + r.latest }, t('Update ITToolBox')).then(function () { toast(t('Restart ITToolBox to run the new version.'), 'ok', 12000); });
+    });
+  });
+};
 A.cfReset = function () { S.cfg = Object.assign({}, DEF_CFG); saveCfg(); buildNav(); render(true); };
 A.wuSave = function () { quick('ui.saveServer', { port: Number(inVal('wuPort')) || 8765, lan: chkVal('wuLan'), openBrowser: chkVal('wuOpen') }, t('Saved.') + ' ' + t('Restart the Web UI to apply.')); };
 var SEG = {

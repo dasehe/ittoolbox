@@ -3,6 +3,15 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.38.0:
+  NEW   Update ITToolBox from its own Settings (console [S] > [3], web Settings > Update ITToolBox): checks the
+        latest published version, downloads ITToolBox.ps1 from its tag, verifies it against the SHA-256
+        published in the same tag (ITToolBox.ps1.sha256, written by tools/build.ps1), copies EVERY data section
+        of the current script into it (catalog, categories, packs, scripts, Wake on LAN, sync, AI / NetAgent
+        settings), keeps a backup (<data folder>\backups) and swaps the file. Restart to run the new version.
+        On an Orchestrator it says to update the agent PCs from Remote Box afterwards; on an Agent PC it is
+        refused (agents are updated from the Orchestrator).
+
 CHANGELOG v4.37.3:
   FIX   Web UI, remote PCs (Remote files and any quick action): outside a domain WinRM needs the PC in
         TrustedHosts, but the question was asked on the server console, where nobody could answer, so the

@@ -4,7 +4,7 @@
 
 Toolbox for **Windows** system administrators in **a single PowerShell file** (`ITToolBox.ps1`), with no installation and no dependencies. It manages the software of one or many PCs, keeps it in sync from a shared catalog and can be used from the console, from a **built-in web UI** or in **natural language** with a local AI. The program runs in **English** by default, with **Spanish (Spain)** selectable in Settings.
 
-**Current version:** 4.37.3 · [Full documentation](docs/Documentation.md) ([ES](docs/Documentacion.md)) · [Changelog](CHANGELOG.md)
+**Current version:** 4.38.0 · [Full documentation](docs/Documentation.md) ([ES](docs/Documentacion.md)) · [Changelog](CHANGELOG.md)
 
 ## Features
 
@@ -12,6 +12,7 @@ Toolbox for **Windows** system administrators in **a single PowerShell file** (`
 - **Catalog:** apps (with a description of what each one does), categories (also empty) and packs stored inside the script itself; winget search, silent install templates.
 - **Administration:** auditable history, inventory report (CSV/HTML), scheduled tasks (as user or SYSTEM; update all, sync, inventory, Wake on LAN) and remote deployment over WinRM; apps from the latest GitHub release.
 - **Remote Box:** a PC is either *Orchestrator* or *Agent*. The *agent* is prepared to receive orders (WinRM + scoped firewall + hidden task that answers discovery); the *orchestrator* discovers the PCs, installs apps / packs / scripts, sends and gets files, browses and edits their folders (remote explorer), checks installed apps, keeps credentials per PC (DPAPI) or uses a user / password typed on the spot, controls power (Wake on LAN, shut down, restart, schedule, cancel), adds them to Wake on LAN with the detected MAC and **updates ITToolBox on the agents** (clean copy verified with SHA-256, backup and rollback). Menu `[R]`, web page *Remote Box*, `-EnableAgent` for mass deployment.
+- **Self-update:** Settings > *Update ITToolBox* downloads the latest published version, verifies its SHA-256 and replaces the script keeping your catalog and settings (backup included).
 - **Sync:** shared `AppsDB.json` catalog (URL, Nextcloud, Google Drive, OneDrive, Dropbox, GitHub, folder or own HTTP server) with a preview before applying.
 - **Export / import:** apps, packs, scripts, Wake on LAN, Remote Box PCs and **app settings** (web UI, AI providers, NetAgent, sync, HTTP server).
 - **Tools:** PowerShell script library, Wake on LAN with network scan, **NetAgent** (network tools with or without AI: ping, discovery, nmap, Wi-Fi, DNS...; presets and editable custom actions).
@@ -48,6 +49,7 @@ Web UI options: `-Port <n>`, `-Lan` (reachable from the local network), `-NoBrow
 |---|---|
 | `ITToolBox.ps1` | The whole program (one file, pure ASCII) |
 | `modules/ITToolBox.NetAgent.ps1` (+ `.sha256`) | NetAgent module, downloaded on demand (SHA-256 checked) from the latest published version tag, or the version chosen in NetAgent; copy it to a `modules` folder next to the script for offline use |
+| `ITToolBox.ps1.sha256` | Checksum of the script, used by *Update ITToolBox* |
 | `i18n/es-ES.json` | Spanish (Spain) language pack (console and web texts), downloaded when Spanish is chosen (SHA-256 checked) from the tag of the running version; copy it to an `i18n` folder next to the script for offline use |
 | `i18n/es-ES.netagent.json` | Spanish texts of the NetAgent module: only downloaded when the program is in Spanish and NetAgent is used (same checks); otherwise NetAgent is in English |
 | `docs/Documentation.md` / `docs/Documentacion.md` | Brochure, features, technical specification, user manual and troubleshooting (English / Spanish) |

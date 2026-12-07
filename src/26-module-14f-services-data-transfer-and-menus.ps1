@@ -1199,11 +1199,13 @@ function Show-SettingsMenu {
         $smName = @{ ask = 'Ask'; ui = 'UI Mode'; classic = 'Verbose Mode'; ai = 'AI Mode'; agent = 'Agent Mode' }[([string]$sm).ToLowerInvariant()]
         if (-not $smName) { $smName = $sm }
         Write-Host "  [2] Start mode  ($smName)" -ForegroundColor Green
+        Write-Host "  [3] Update ITToolBox  (v$SCRIPT_VERSION)" -ForegroundColor Green
         Write-Host ""
         Write-Host "  Elsewhere: sync at startup and certificates -> Data and sync | HTTP auto-start -> Services | AI providers -> AI mode" -ForegroundColor DarkGray
-        Show-PageFooter "[1-2] Choose`n[V] Back to main menu"
+        Show-PageFooter "[1-3] Choose`n[V] Back to main menu"
         switch ((Read-Host).Trim().ToUpper()) {
             "1" { Show-LanguageMenu }
+            "3" { Show-UpdateSelfMenu }
             "2" {
                 $pk = AI-PickFromList 'On program start:' @('Always ask (UI / Verbose / AI / Agent)', 'UI Mode (web interface)', 'Verbose Mode (console menus)', 'AI Mode', 'Agent Mode (receive orders)')
                 if ($pk) { $script:AI_State.StartupMode = @{ 'Always ask (UI / Verbose / AI / Agent)' = 'Ask'; 'UI Mode (web interface)' = 'UI'; 'Verbose Mode (console menus)' = 'Classic'; 'AI Mode' = 'AI'; 'Agent Mode (receive orders)' = 'Agent' }[$pk]; AI-SaveState }

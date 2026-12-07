@@ -4,7 +4,7 @@ Caja de herramientas para administradores de sistemas **Windows** en **un único
 
 **Idioma:** [English](README.md) · Español (España)
 
-**Versión actual:** 4.37.3 · [Documentación completa](docs/Documentacion.md) ([EN](docs/Documentation.md)) · [Changelog](CHANGELOG.md)
+**Versión actual:** 4.38.0 · [Documentación completa](docs/Documentacion.md) ([EN](docs/Documentation.md)) · [Changelog](CHANGELOG.md)
 
 ## Características
 
@@ -12,6 +12,7 @@ Caja de herramientas para administradores de sistemas **Windows** en **un único
 - **Catálogo:** apps (con descripción de qué hace cada una), categorías (también vacías) y packs guardados dentro del propio script; búsqueda en winget, plantillas de instalación silenciosa.
 - **Administración:** historial auditable, informe de inventario (CSV/HTML), tareas programadas (como usuario o SYSTEM; actualizar todo, sync, inventario, Wake on LAN) y despliegue remoto por WinRM; apps desde la última release de GitHub.
 - **Remote Box (4.18):** un PC es *Orquestador* o *Agente* (excluyentes). El *agente* se deja listo para recibir órdenes (WinRM + firewall acotado + tarea oculta que responde al descubrimiento); el *orquestador* descubre los PCs, instala apps / packs / scripts, envía archivos, explora y modifica sus carpetas (explorador remoto), obtiene archivos, comprueba las apps instaladas, guarda credenciales por PC (DPAPI) o usa usuario / contraseña manual al momento, controla la energía (encender por Wake on LAN, apagar, reiniciar, programar, cancelar), los añade a Wake on LAN con la MAC detectada y **actualiza ITToolBox en los agentes** (copia limpia verificada con SHA-256, backup y rollback). Menú `[R]`, página web *Remote Box* (Tools), `-EnableAgent` para despliegue masivo.
+- **Autoactualización:** Ajustes > *Actualizar ITToolBox* descarga la última versión publicada, verifica su SHA-256 y sustituye el script conservando tu catálogo y ajustes (con copia de seguridad).
 - **Sync:** catálogo `AppsDB.json` compartido (URL, Nextcloud, Google Drive, OneDrive, Dropbox, GitHub, carpeta o servidor HTTP propio) con vista previa antes de aplicar.
 - **Exportar / importar:** apps, packs, scripts, Wake on LAN y **ajustes de la app** (interfaz web, proveedores IA, NetAgent, sync, servidor HTTP).
 - **Herramientas:** biblioteca de scripts PowerShell, Wake on LAN con escaneo de red, **NetAgent** (herramientas de red con o sin IA: ping, descubrimiento, nmap, Wi-Fi, DNS...; presets y acciones propias editables).
@@ -48,6 +49,7 @@ Opciones de la interfaz web: `-Port <n>`, `-Lan` (accesible desde la red local),
 |---|---|
 | `ITToolBox.ps1` | El programa completo (un solo archivo, ASCII puro) |
 | `modules/ITToolBox.NetAgent.ps1` (+ `.sha256`) | Módulo NetAgent, se descarga bajo demanda (con comprobación SHA-256) de la última etiqueta de versión publicada, o de la versión elegida en NetAgent; cópialo a una carpeta `modules` junto al script para usarlo sin conexión |
+| `ITToolBox.ps1.sha256` | Suma de comprobación del script, usada por *Actualizar ITToolBox* |
 | `i18n/es-ES.json` | Paquete de idioma español (España) (textos de consola y web), se descarga al elegir español (con comprobación SHA-256) de la etiqueta de la versión en uso; cópialo a una carpeta `i18n` junto al script para usarlo sin conexión |
 | `i18n/es-ES.netagent.json` | Textos en español del módulo NetAgent: solo se descargan si el programa está en español y se usa NetAgent (mismas comprobaciones); si no, NetAgent sale en inglés |
 | `docs/Documentacion.md` / `docs/Documentation.md` | Brochure, características, especificaciones técnicas, manual de usuario y solución de problemas (español / inglés) |

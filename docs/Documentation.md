@@ -1,8 +1,8 @@
-# ITToolBox v4.37.3 - Product documentation and user manual
+# ITToolBox v4.38.0 - Product documentation and user manual
 
 **Language:** English · [Español (España)](Documentacion.md)
 
-> Documented version: **4.37.3** (script `ITToolBox.ps1` on GitHub `dasehe/ittoolbox`). This document is updated with every new version.
+> Documented version: **4.38.0** (script `ITToolBox.ps1` on GitHub `dasehe/ittoolbox`). This document is updated with every new version.
 
 ---
 
@@ -353,6 +353,7 @@ Conventions: in lists, **number** = tick / untick, **T** = all, action letter = 
 
 | Version | Main changes |
 |---|---|
+| **4.38.0** | **Update ITToolBox** (console `[S]` > `[3]`, web Settings): downloads the latest tag's `ITToolBox.ps1`, checks `ITToolBox.ps1.sha256`, copies all data sections of the current script into it, keeps a backup in `<data folder>\backups` and swaps the file; restart to use it. Orchestrator: update the agents from Remote Box afterwards; Agent PCs are refused. |
 | **4.37.3** | Web Remote files: outside a domain the page asks to add the PC to TrustedHosts (the question used to be asked on the server console and the connection failed). |
 | **4.37.2** | NetAgent texts become their own pack (`i18n/es-ES.netagent.json`), downloaded only with the program in Spanish and NetAgent in use; on any error NetAgent stays in English and says why. |
 | **4.37.1** | Going back to English removes the output proxies (none run in English). |

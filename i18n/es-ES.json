@@ -1987,7 +1987,21 @@
 ["[OK]   Freq channel 6 = 2437", "[OK]   Freq canal 6 = 2437"],
 ["[FAIL] Freq channel 6 = 2437", "[FALLO] Freq canal 6 = 2437"],
 ["[OK]   WifiEnrich connected/dBm", "[OK]   WifiEnrich conectado/dBm"],
-["[FAIL] WifiEnrich connected/dBm", "[FALLO] WifiEnrich conectado/dBm"]
+["[FAIL] WifiEnrich connected/dBm", "[FALLO] WifiEnrich conectado/dBm"],
+["[3] Update ITToolBox  (v{0})", "[3] Actualizar ITToolBox  (v{0})"],
+["UPDATE ITTOOLBOX", "ACTUALIZAR ITTOOLBOX"],
+["Installed: v{0}   ({1})", "Instalada: v{0}   ({1})"],
+["Latest published: {0}", "\u00daltima publicada: {0}"],
+["Update to {0} now?", "\u00bfActualizar a {0} ahora?"],
+["Your catalog, packs, scripts, Wake on LAN devices and settings are kept; a backup of this script is saved.", "Se conservan tu cat\u00e1logo, packs, scripts, dispositivos Wake on LAN y ajustes; se guarda una copia de este script."],
+["This PC is an Orchestrator: afterwards, update the agent PCs from Remote Box.", "Este equipo es Orquestador: despu\u00e9s, actualiza los equipos agente desde Remote Box."],
+["ITToolBox v{0} is the latest published version.", "ITToolBox v{0} es la \u00faltima versi\u00f3n publicada."],
+["Restart ITToolBox to run the new version.", "Reinicia ITToolBox para usar la nueva versi\u00f3n."],
+["Downloading ITToolBox {0}: {1}", "Descargando ITToolBox {0}: {1}"],
+["SHA-256 checked.", "SHA-256 comprobado."],
+["Your data was copied into the new version ({0} sections).", "Tus datos se copiaron a la nueva versi\u00f3n ({0} secciones)."],
+["ITToolBox updated: v{0} -> {1}. Backup: {2}", "ITToolBox actualizado: v{0} -> {1}. Copia: {2}"],
+["This PC is an Orchestrator: after restarting, open Remote Box and update the agent PCs ([U]) to push the new version.", "Este equipo es Orquestador: tras reiniciar, abre Remote Box y actualiza los equipos agente ([U]) para enviarles la nueva versi\u00f3n."]
 ],
 "web": [
 ["Local network", "Red local"],
@@ -2760,6 +2774,11 @@
 ["Send a test", "Probar"],
 ["Add to TrustedHosts", "A\u00f1adir a TrustedHosts"],
 ["This PC is not in a domain: WinRM only talks to hosts listed in TrustedHosts.", "Este equipo no est\u00e1 en un dominio: WinRM solo habla con los equipos de la lista TrustedHosts."],
-["Not added to TrustedHosts.", "No se a\u00f1adi\u00f3 a TrustedHosts."]
+["Not added to TrustedHosts.", "No se a\u00f1adi\u00f3 a TrustedHosts."],
+["Checking GitHub...", "Consultando GitHub..."],
+["ITToolBox is up to date.", "ITToolBox est\u00e1 actualizado."],
+["This PC is an Orchestrator: after restarting, update the agent PCs from Remote Box.", "Este equipo es Orquestador: tras reiniciar, actualiza los equipos agente desde Remote Box."],
+["Your catalog, packs, scripts, Wake on LAN devices and settings are kept. A backup of the current script is saved.", "Se conservan tu cat\u00e1logo, packs, scripts, dispositivos Wake on LAN y ajustes. Se guarda una copia del script actual."],
+["Restart ITToolBox to run the new version.", "Reinicia ITToolBox para usar la nueva versi\u00f3n."]
 ]
 }

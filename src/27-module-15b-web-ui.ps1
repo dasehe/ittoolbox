@@ -23,7 +23,7 @@
 # Pure ASCII, PS 5.1 and 7+. Internal prefix: functions UI-*, variables $script:UI_*.
 # ============================================================================
 
-$script:UI_Version    = '1.18.0'
+$script:UI_Version    = '1.19.0'
 $script:UI_Sync       = $null       # synchronized hashtable shared with the listener runspace
 $script:UI_Job        = $null       # task running on the main thread
 $script:UI_JobActive  = $false      # prompts / screen clears / output are bridged to the browser
@@ -861,6 +861,21 @@ function UI-BuildOps {
         foreach ($pc in $pcs) { if ($pc -notmatch '^[A-Za-z0-9][A-Za-z0-9\.\-]{0,252}$') { throw 'Invalid PC name.' } }
         Add-FleetTrusted -Targets $pcs
         UI-Result 'ok'
+    }
+    # Update ITToolBox itself: check (quick) and update (task in a worker: download + swap of the script file)
+    UI-Op 'self.check' $false $false 'Update ITToolBox' {
+        param($a)
+        $l = Get-ItbLatestVersion
+        UI-Result @{ current = "$SCRIPT_VERSION"; latest = $l.Version; newer = [bool]$l.Newer; role = (Get-ItbRole) }
+    }
+    UI-Op 'self.update' $true $true 'Update ITToolBox' {
+        param($a)
+        $v = UI-Str $a.version 20
+        if ($v -and $v -notmatch '^v\d+\.\d+\.\d+$') { throw 'Invalid version.' }
+        Show-PageTitle 'UPDATE ITTOOLBOX'
+        $r = Update-ItbSelf -Tag $v
+        if (-not $r.Updated) { Write-Host "  $($r.Detail)" -ForegroundColor Green }
+        UI-Result @{ updated = [bool]$r.Updated; to = "$($r.To)"; role = "$($r.Role)" }
     }
     UI-Op 'rfs.list' $false $false 'Remote files' {
         param($a)
@@ -1782,6 +1797,7 @@ function UI-OpRes {
             }
         }
         '^action\.run$' { return $all }
+        '^self\.update$' { return $all }
         '^(app\.(install|uninstall)|category\.install|pack\.(install|uninstall)|upgrades\.(all|force|user)|script\.(run|adhoc)|scriptsource\.run)$' { return @('pkg') }
         '^(app\.(save|delete|move)|category\.(add|rename|delete)|pack\.(create|rename|delete|setApps))$' { return @('apps') }
         '^script\.(save|delete)$' { return @('scripts') }
@@ -2316,6 +2332,7 @@ function UI-SelfTest {
     $script:UI_Sync = $sync
     UI-BuildOps
     $bad = @($script:UI_Ops.Values | Where-Object { -not $_.Do -or -not $_.Name })
+    T 'self update: check + update ops' ($script:UI_Ops.ContainsKey('self.check') -and $script:UI_Ops['self.update'].Job -and (Get-Command Update-ItbSelf -ErrorAction SilentlyContinue))
     T 'remote files: TrustedHosts asked by the page (fleet.trust, NEEDTRUST)' ($script:UI_Ops.ContainsKey('fleet.trust') -and (@(Get-FleetUntrusted @('x')) -is [array]))
     T "operation table ($($script:UI_Ops.Count) operations)" ($script:UI_Ops.Count -ge 50 -and $bad.Count -eq 0)
     $okState = $false
@@ -5252,7 +5269,7 @@ PAGES.settings = {
       '<label class="f">' + esc(t('Default port')) + '<input class="in mono" id="wuPort" type="number" min="1024" max="65535" value="' + esc(w.Port || 8765) + '"></label><div style="align-self:end">' + sw('wuLan', w.Lan, t('Allow other PCs (LAN)')) + '</div>' +
       '<div class="full">' + sw('wuOpen', w.OpenBrowser !== false, t('Open the browser automatically')) + '</div></div><div class="btns mt">' + btn(t('Save'), 'wuSave', { kind: 'pri', ic: 'check' }) + '</div></div>' +
       '<div class="card"><h3>' + ico('info') + esc(t('About')) + '</h3><div class="sub">&nbsp;</div><dl class="kv"><dt>ITToolBox</dt><dd>' + esc(m.version) + '</dd><dt>Web UI</dt><dd>' + esc(UIV) + ' / ' + esc(m.uiVersion || '') + '</dd><dt>PowerShell</dt><dd>' + esc(m.ps) + '</dd><dt>' + esc(t('Script file')) + '</dt><dd class="mono small">' + esc(m.scriptPath || '-') + '</dd></dl>' +
-      '<div class="btns mt">' + btn(t('Reset interface settings'), 'cfReset', { kind: 'ghost' }) + btn(t('Stop the Web UI'), 'uiStop', { kind: 'danger', ic: 'stop' }) + '</div></div></div>';
+      '<div class="btns mt">' + btn(t('Update ITToolBox'), 'selfUpdate', { kind: 'pri' }) + btn(t('Reset interface settings'), 'cfReset', { kind: 'ghost' }) + btn(t('Stop the Web UI'), 'uiStop', { kind: 'danger', ic: 'stop' }) + '</div></div></div>';
   },
   mount: function () {
     $$('[data-c="cfg"]').forEach(function (e) { e.addEventListener('change', function () { S.cfg[e.getAttribute('data-k')] = e.checked; saveCfg(); if (e.getAttribute('data-k') === 'showActions') { buildNav(); } }); });
@@ -5264,6 +5281,16 @@ PAGES.settings = {
   }
 };
 A.accent = function (el) { S.cfg.accent = el.getAttribute('data-v'); saveCfg(); render(true); };
+A.selfUpdate = function () {
+  return quick('self.check', {}, null, t('Checking GitHub...')).then(function (r) {
+    if (!r || !r.newer) { toast(t('ITToolBox is up to date.') + ' (v' + (r ? r.current : '') + ')', 'ok'); return; }
+    var role = r.role === 'Orchestrator' ? '<p class="muted">' + esc(t('This PC is an Orchestrator: after restarting, update the agent PCs from Remote Box.')) + '</p>' : '';
+    return confirmBox(t('Update ITToolBox'), '<p>v' + esc(r.current) + ' \u2192 <b>v' + esc(r.latest) + '</b></p><p>' + esc(t('Your catalog, packs, scripts, Wake on LAN devices and settings are kept. A backup of the current script is saved.')) + '</p>' + role, { ok: t('Update') }).then(function (yes) {
+      if (!yes) { return; }
+      return job('self.update', { version: 'v' + r.latest }, t('Update ITToolBox')).then(function () { toast(t('Restart ITToolBox to run the new version.'), 'ok', 12000); });
+    });
+  });
+};
 A.cfReset = function () { S.cfg = Object.assign({}, DEF_CFG); saveCfg(); buildNav(); render(true); };
 A.wuSave = function () { quick('ui.saveServer', { port: Number(inVal('wuPort')) || 8765, lan: chkVal('wuLan'), openBrowser: chkVal('wuOpen') }, t('Saved.') + ' ' + t('Restart the Web UI to apply.')); };
 var SEG = {

@@ -1278,6 +1278,105 @@ function New-ItbUpdatePackage {
     $sha = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($f))).Replace('-', '')
     return [pscustomobject]@{ Path = $f; Sha = $sha; Size = (Get-Item -LiteralPath $f).Length; Version = "$SCRIPT_VERSION" }
 }
+# ---- Update ITToolBox itself (v4.38.0) ------------------------------------------------------------------
+# Downloads the latest published ITToolBox.ps1 (tag vX.Y.Z of the repository), checks it against the SHA-256
+# published in the same tag (ITToolBox.ps1.sha256), copies EVERY data section of this script into it (catalog,
+# categories, packs, scripts, Wake on LAN, sync and AI / NetAgent settings: they live inside the script) and swaps
+# the file, keeping a backup of the current one. The running process keeps the old code until it is restarted.
+# An Orchestrator then updates its agent PCs from Remote Box (the agents are pushed THIS version, so restart first).
+$script:ITB_RawBase = 'https://raw.githubusercontent.com/dasehe/ittoolbox'
+function Get-ItbLatestVersion {
+    $t = @(Get-NetAgentTags -Max 1 -Refresh)
+    if ($t.Count -eq 0) { throw 'No published version found on GitHub.' }
+    $v = $t[0].Tag.TrimStart('v')
+    return [pscustomobject]@{ Tag = $t[0].Tag; Version = $v; Newer = ([version]$v -gt [version]$SCRIPT_VERSION) }
+}
+# New script text with every data section taken from the current one (sections missing in the new one are dropped).
+function Merge-ItbConfig {
+    param([string]$NewText, [string]$OldText)
+    $nl = if ($OldText.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $c = [regex]::Replace($NewText, '\r?\n', $nl)
+    $names = @([regex]::Matches($OldText, '(?m)^# <<([A-Z0-9_]+)_START>>') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
+    $kept = 0
+    foreach ($k in $names) {
+        $oS = @([regex]::Matches($OldText, '(?m)^# <<' + $k + '_START>>')); $oE = @([regex]::Matches($OldText, '(?m)^# <<' + $k + '_END>>'))
+        $nS = @([regex]::Matches($c, '(?m)^# <<' + $k + '_START>>')); $nE = @([regex]::Matches($c, '(?m)^# <<' + $k + '_END>>'))
+        if ($oS.Count -ne 1 -or $oE.Count -ne 1 -or $nS.Count -ne 1 -or $nE.Count -ne 1) { continue }
+        $o1 = $oS[0].Index + $oS[0].Length; $o2 = $oE[0].Index; $n1 = $nS[0].Index + $nS[0].Length; $n2 = $nE[0].Index
+        if ($o2 -le $o1 -or $n2 -le $n1) { continue }
+        $c = $c.Substring(0, $n1) + $OldText.Substring($o1, $o2 - $o1) + $c.Substring($n2); $kept++
+    }
+    $tk = $null; $er = $null; [void][Management.Automation.Language.Parser]::ParseInput($c, [ref]$tk, [ref]$er)
+    if ($er -and @($er).Count -gt 0) { throw "The updated script does not parse after copying your data: $($er[0].Message)" }
+    return [pscustomobject]@{ Text = $c; Sections = $kept }
+}
+# Returns @{ Updated; From; To; Backup; Detail; Role }. -Text / -Expected: tests (skip the download).
+function Update-ItbSelf {
+    param([string]$Tag = '', [switch]$Force, [string]$Base = '')
+    if ([string]::IsNullOrEmpty($ScriptPath) -or -not (Test-Path -LiteralPath $ScriptPath)) { throw 'The script must run from a .ps1 file.' }
+    if (Test-ItbAgentInstalled) { throw 'This PC is an Agent: its ITToolBox is updated from the Orchestrator (Remote Box > update agents).' }
+    if (-not $Base) { $Base = $script:ITB_RawBase }
+    $role = Get-ItbRole
+    if (-not $Tag) { $l = Get-ItbLatestVersion; $Tag = $l.Tag; if (-not $l.Newer -and -not $Force) { return [pscustomobject]@{ Updated = $false; From = $SCRIPT_VERSION; To = $l.Version; Backup = ''; Role = $role; Detail = "ITToolBox v$SCRIPT_VERSION is the latest published version." } } }
+    if ($Tag -notmatch '^v\d+\.\d+\.\d+$') { throw "invalid version '$Tag'" }
+    $url = "$Base/$Tag/ITToolBox.ps1"
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ('itb_self_' + [Guid]::NewGuid().ToString('N')); $tmpS = "$tmp.sha256"
+    $pp = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'
+    $mtx = $null; $owned = $false; $newF = "$ScriptPath.new"
+    try {
+        Write-Host "  Downloading ITToolBox $($Tag): $url" -ForegroundColor Gray
+        try { Invoke-WebRequest -Uri $url -OutFile $tmp -UseBasicParsing -TimeoutSec 120 -ErrorAction Stop } catch { throw "could not download $Tag ($("$($_.Exception.Message)".Split("`n")[0]))" }
+        try { Invoke-WebRequest -Uri "$url.sha256" -OutFile $tmpS -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop } catch { throw "$Tag publishes no checksum (ITToolBox.ps1.sha256): not updating." }
+        $pub = ([regex]::Match([IO.File]::ReadAllText($tmpS), '\b[0-9A-Fa-f]{64}\b').Value).ToUpperInvariant()
+        $bytes = [IO.File]::ReadAllBytes($tmp)
+        $got = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace('-', '')
+        if (-not $pub -or $got -ne $pub) { throw "integrity check failed for $Tag (SHA-256 $got, published $pub). Nothing was changed." }
+        Write-Host "  SHA-256 checked." -ForegroundColor Green
+        $newText = [Text.Encoding]::UTF8.GetString($bytes).TrimStart([char]0xFEFF)
+        $vm = [regex]::Match($newText, '(?m)^\$SCRIPT_VERSION\s*=\s*"([\d.]+)"')
+        if (-not $vm.Success -or "v$($vm.Groups[1].Value)" -ne $Tag) { throw "the downloaded script is not version $Tag." }
+        # one writer at a time (same mutex as Update-ScriptSection)
+        try {
+            $hk = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes(([string]$ScriptPath).ToLowerInvariant()))).Replace('-', '')
+            $mtx = New-Object System.Threading.Mutex($false, ('ITToolBoxWrite_' + $hk))
+            try { $owned = $mtx.WaitOne(30000) } catch [System.Threading.AbandonedMutexException] { $owned = $true }
+        } catch { $mtx = $null }
+        $oldText = [IO.File]::ReadAllText($ScriptPath, [Text.Encoding]::UTF8)
+        $m = Merge-ItbConfig -NewText $newText -OldText $oldText
+        Write-Host ("  Your data was copied into the new version ({0} sections)." -f $m.Sections) -ForegroundColor Green
+        $bd = Get-ItbSubDir 'backups'
+        $bak = Join-Path $bd ("ITToolBox-v$SCRIPT_VERSION-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.ps1')
+        Copy-Item -LiteralPath $ScriptPath -Destination $bak -Force
+        [IO.File]::WriteAllText($newF, $m.Text, (New-Object Text.UTF8Encoding($true)))
+        for ($try = 1; ; $try++) {
+            try { Move-Item -LiteralPath $newF -Destination $ScriptPath -Force -ErrorAction Stop; break }
+            catch { if ($try -ge 10) { throw }; Start-Sleep -Milliseconds 300 }
+        }
+        Write-ItbHistory -Action 'Update ITToolBox' -Result 'OK' -Target $env:COMPUTERNAME -Detail "v$SCRIPT_VERSION -> $Tag (backup $bak)"
+        Write-Host "  ITToolBox updated: v$SCRIPT_VERSION -> $Tag. Backup: $bak" -ForegroundColor Green
+        Write-Host "  Restart ITToolBox to run the new version." -ForegroundColor Yellow
+        if ($role -eq 'Orchestrator') { Write-Host "  This PC is an Orchestrator: after restarting, open Remote Box and update the agent PCs ([U]) to push the new version." -ForegroundColor Yellow }
+        return [pscustomobject]@{ Updated = $true; From = $SCRIPT_VERSION; To = $Tag.TrimStart('v'); Backup = $bak; Role = $role; Detail = "Updated to $Tag." }
+    } finally {
+        $ProgressPreference = $pp
+        foreach ($f in @($tmp, $tmpS, $newF)) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
+        if ($mtx) { if ($owned) { try { $mtx.ReleaseMutex() } catch { } }; $mtx.Dispose() }
+    }
+}
+function Show-UpdateSelfMenu {
+    Show-Header
+    Show-PageTitle 'UPDATE ITTOOLBOX'
+    Write-Host "  Installed: v$SCRIPT_VERSION   ($ScriptPath)" -ForegroundColor Gray
+    try { $l = Get-ItbLatestVersion } catch { Show-Message "Could not read the latest version from GitHub: $("$($_.Exception.Message)".Split("`n")[0])" 'Warning'; Wait-KeyPress; return }
+    if (-not $l.Newer) { Show-Message "ITToolBox v$SCRIPT_VERSION is the latest published version." 'Success'; Wait-KeyPress; return }
+    Write-Host "  Latest published: $($l.Tag)" -ForegroundColor Green
+    Write-Host "  Your catalog, packs, scripts, Wake on LAN devices and settings are kept; a backup of this script is saved." -ForegroundColor DarkGray
+    if ((Get-ItbRole) -eq 'Orchestrator') { Write-Host "  This PC is an Orchestrator: afterwards, update the agent PCs from Remote Box." -ForegroundColor DarkGray }
+    if (-not (AI-Confirm "Update to $($l.Tag) now?")) { return }
+    try { [void](Update-ItbSelf -Tag $l.Tag) } catch { Show-Message "Update failed: $("$($_.Exception.Message)".Split("`n")[0])" 'Error' }
+    Wait-KeyPress
+}
+
 $script:RemoteAgentDirSb = { Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'ITToolBox\Agent' }
 # Runs ON the agent PC (Windows PowerShell 5.1, as the connecting admin).
 $script:RemoteAgentUpdateSb = {

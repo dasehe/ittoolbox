@@ -502,7 +502,7 @@ $script:AI_TrActive  = $false
 # that is downloaded from the tag of THIS version, checked against the SHA-256 pinned below
 # (written by tools/build.ps1) and cached in the ITToolBox folder. A folder "i18n" next to the
 # script is used first (hash checked). Anything not in the pack stays in English.
-$script:I18N_PackSha  = [ordered]@{ 'es-ES' = '112E0D6F61E7A45673CC66B998629151DF0632D48A778601A7BA20368A7F202A'; 'es-ES.netagent' = '80E8FB51399F07E0DF5FAB5EB87A220361818036EE0B407758DC6F9FED8D6FC2' }
+$script:I18N_PackSha  = [ordered]@{ 'es-ES' = 'FF1F4842E3F7684C6567B722F01EF7A17CD14322E6F445D33E7DF13870A2E65D'; 'es-ES.netagent' = '80E8FB51399F07E0DF5FAB5EB87A220361818036EE0B407758DC6F9FED8D6FC2' }
 $script:I18N_PackBase = 'https://raw.githubusercontent.com/dasehe/ittoolbox'
 $script:AI_PackFail   = @{}
 

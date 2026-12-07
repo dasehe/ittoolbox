@@ -558,6 +558,40 @@ Check 'netagent texts are a separate pack: not in the main pack, only for a non-
     } finally { $ScriptPath = $oldPath; $script:AI_PackFail = @{}; $script:AI_TrExact = $oldEx; $script:AI_TrTpl = $oldTp; $script:AI_TrActive = $oldAct; Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
+Check 'update ITToolBox: verified download, data sections kept, backup, bad checksum / agent refused' {
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ('itb_up_' + [Guid]::NewGuid().ToString('N')); [void](New-Item -ItemType Directory -Path $tmp)
+    $oldPath = $ScriptPath; $oldVer = $SCRIPT_VERSION
+    try {
+        $script:UP_Root = Join-Path $tmp 'data'
+        function Get-ItbRoot { return $script:UP_Root }
+        $new = [IO.File]::ReadAllText($path)                       # the "published" script (clean)
+        $cur = Join-Path $tmp 'ITToolBox.ps1'
+        $marker = '# my-own-app-marker-' + [Guid]::NewGuid().ToString('N')
+        $old = $new -replace '(?m)^(\$AppsConfig = @\()', ("`$1`n" + $marker)
+        [IO.File]::WriteAllText($cur, $old, (New-Object Text.UTF8Encoding($true)))
+        $ScriptPath = $cur
+        $SCRIPT_VERSION = '0.0.1'
+        $script:UP_Src = $path; $script:UP_Bad = $false
+        function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing, $TimeoutSec, $ErrorAction)
+            if ("$Uri" -like '*.sha256') { $h = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($script:UP_Src))).Replace('-', ''); if ($script:UP_Bad) { $h = '0' * 64 }; [IO.File]::WriteAllText($OutFile, "$h  ITToolBox.ps1`n") }
+            else { Copy-Item -LiteralPath $script:UP_Src -Destination $OutFile -Force } }
+        $tag = 'v' + [regex]::Match($new, '(?m)^\$SCRIPT_VERSION\s*=\s*"([\d.]+)"').Groups[1].Value
+        $script:UP_Bad = $true
+        $bad = $false; try { [void](Update-ItbSelf -Tag $tag -Base 'http://x') } catch { $bad = "$($_.Exception.Message)" -match 'integrity' }
+        $untouched = ([IO.File]::ReadAllText($cur)) -ceq $old
+        $script:UP_Bad = $false
+        $r = Update-ItbSelf -Tag $tag -Base 'http://x'
+        $after = [IO.File]::ReadAllText($cur)
+        $ok = $r.Updated -and $after.Contains($marker) -and $after.Contains('$SCRIPT_VERSION    = "' + $tag.TrimStart('v') + '"') -and (Test-Path -LiteralPath $r.Backup) -and (([IO.File]::ReadAllText($r.Backup)) -ceq $old) -and -not (Test-Path -LiteralPath "$cur.new")
+        $tk = $null; $er = $null; [void][Management.Automation.Language.Parser]::ParseInput($after, [ref]$tk, [ref]$er)
+        $merged = Merge-ItbConfig -NewText $new -OldText $old
+        $mrg = $merged.Sections -ge 8 -and $merged.Text.Contains($marker)
+        $res = $bad -and $untouched -and $ok -and (-not $er -or @($er).Count -eq 0) -and $mrg
+        if (-not $res) { throw "bad=$bad untouched=$untouched ok=$ok updated=$($r.Updated) mrg=$mrg sections=$($merged.Sections)" }
+        $res
+    } finally { $ScriptPath = $oldPath; $SCRIPT_VERSION = $oldVer; Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
 Check 'language switch: es-ES installs the output hooks, en-US removes them (no hooks in English)' {
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ('itb_sw_' + [Guid]::NewGuid().ToString('N')); [void](New-Item -ItemType Directory -Path (Join-Path $tmp 'packs'))
     Copy-Item -LiteralPath (Join-Path (Join-Path (Split-Path -Parent $path) 'i18n') 'es-ES.json') -Destination (Join-Path (Join-Path $tmp 'packs') (Split-Path -Leaf (AI-PackCache 'es-ES')))

@@ -136,8 +136,12 @@ if ($Check) {
     $same = ($cur.Length -eq $out.Length)
     if ($same) { for ($i = 0; $i -lt $cur.Length; $i++) { if ($cur[$i] -ne $out[$i]) { $same = $false; break } } }
     if (-not $same) { Write-Host "src/ does not build ITToolBox.ps1 exactly: run tools/split.ps1 (or tools/build.ps1) and commit."; exit 1 }
+    $sf = "$Target.sha256"; $want = ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($out)).Replace('-', '')) + "  ITToolBox.ps1`n"
+    if (-not (Test-Path -LiteralPath $sf) -or [IO.File]::ReadAllText($sf) -ne $want) { Write-Host "$sf is not the checksum of ITToolBox.ps1: run tools/build.ps1."; exit 1 }
     Write-Host ("OK: {0} src files build ITToolBox.ps1 exactly ({1} bytes)" -f $parts.Count, $out.Length)
     exit 0
 }
 [IO.File]::WriteAllBytes($Target, $out)
+# published next to the script: "Update ITToolBox" checks the download against it
+[IO.File]::WriteAllText("$Target.sha256", ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($out)).Replace('-', '')) + "  ITToolBox.ps1`n", [Text.Encoding]::ASCII)
 Write-Host ("Built {0} from {1} files ({2} bytes)" -f $Target, $parts.Count, $out.Length)

@@ -1,3 +1,4 @@
 *.tmp
 *.bak
 ITToolBox.ps1.tmp
+/\\winget_setup.msixbundle
