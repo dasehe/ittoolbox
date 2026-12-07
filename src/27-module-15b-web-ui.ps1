@@ -851,6 +851,17 @@ function UI-BuildOps {
         param($a)
         UI-Result (Get-ItbLocalList (UI-Str $a.path 1000))
     }
+    # Outside a domain WinRM needs the target in TrustedHosts. The server cannot ask on the console: the page
+    # gets NEEDTRUST:<pc>, asks the user and calls fleet.trust, then repeats the request.
+    UI-Op 'fleet.trust' $false $true 'TrustedHosts' {
+        param($a)
+        Assert-ItbOrchestrator
+        $pcs = @((UI-Str $a.pc 2000) -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        if ($pcs.Count -eq 0) { throw 'No PC.' }
+        foreach ($pc in $pcs) { if ($pc -notmatch '^[A-Za-z0-9][A-Za-z0-9\.\-]{0,252}$') { throw 'Invalid PC name.' } }
+        Add-FleetTrusted -Targets $pcs
+        UI-Result 'ok'
+    }
     UI-Op 'rfs.list' $false $false 'Remote files' {
         param($a)
         Assert-ItbOrchestrator
@@ -1737,7 +1748,8 @@ function UI-HandleItem {
             if ($Nested) { $script:UI_Job = $null; $script:UI_JobActive = $false }
             try {
                 UI-EnsureHooks
-                $r = UI-RunQuick $op $a
+                $script:ItbQuick = $true
+                try { $r = UI-RunQuick $op $a } finally { $script:ItbQuick = $false }
                 if ($op.Mut -and $r.ok) { UI-PublishState }
                 $r.seq = $script:UI_Seq
                 UI-Reply $ctx 200 $r
@@ -2304,6 +2316,7 @@ function UI-SelfTest {
     $script:UI_Sync = $sync
     UI-BuildOps
     $bad = @($script:UI_Ops.Values | Where-Object { -not $_.Do -or -not $_.Name })
+    T 'remote files: TrustedHosts asked by the page (fleet.trust, NEEDTRUST)' ($script:UI_Ops.ContainsKey('fleet.trust') -and (@(Get-FleetUntrusted @('x')) -is [array]))
     T "operation table ($($script:UI_Ops.Count) operations)" ($script:UI_Ops.Count -ge 50 -and $bad.Count -eq 0)
     $okState = $false
     try { UI-PublishState; $st = $sync.State | ConvertFrom-Json; $okState = ($st.meta.version -eq $SCRIPT_VERSION) -and ($null -ne $st.apps) -and (@($st.menus).Count -gt 5) } catch { }
@@ -2928,6 +2941,16 @@ function authFail() {
   $('#content').innerHTML = '<div class="empty mt">' + ico('lock') + '<b>' + esc(t('Session expired')) + '</b>' + esc(t('Open the link shown in the ITToolBox console again.')) + '</div>';
 }
 function api(op, args) {
+  return api0(op, args).then(function (j) {
+    var m = j && !j.ok && /^NEEDTRUST:(.+)$/.exec(String(j.error || ''));
+    if (!m) { return j; }
+    return confirmBox(t('Add to TrustedHosts'), '<p>' + esc(t('This PC is not in a domain: WinRM only talks to hosts listed in TrustedHosts.')) + '</p><p class="mono">' + esc(m[1]) + '</p>', { ok: t('Add') }).then(function (yes) {
+      if (!yes) { j.error = t('Not added to TrustedHosts.'); return j; }
+      return api0('fleet.trust', { pc: m[1] }).then(function (r) { if (!r.ok) { return r; } return api0(op, args); });
+    });
+  });
+}
+function api0(op, args) {
   return fetch('/api/run', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-ITB': '1' }, body: JSON.stringify({ op: op, args: args || {} }), cache: 'no-store', credentials: 'same-origin' })
     .then(function (r) {
       if (r.status === 401) { authFail(); throw new Error('unauthorized'); }

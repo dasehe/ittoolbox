@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.37.2
+    ITToolBox v4.37.3
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -61,6 +61,13 @@
                    Description, Code }
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
+
+    CHANGELOG v4.37.3:
+      FIX   Web UI, remote PCs (Remote files and any quick action): outside a domain WinRM needs the PC in
+            TrustedHosts, but the question was asked on the server console, where nobody could answer, so the
+            connection failed with "add the target to TrustedHosts". Now any action on a PC that is not in
+            TrustedHosts asks first: the page shows a dialog (quick actions) and, if you accept, adds the PC and
+            repeats the request; tasks keep asking in their panel.
 
     CHANGELOG v4.37.2:
       CHG   NetAgent texts are their own language pack (i18n/es-ES.netagent.json, ~490 strings) instead of
@@ -807,7 +814,7 @@ try {
 try { $Host.UI.RawUI.BackgroundColor = "Black" } catch {}
 Clear-Host
 
-$SCRIPT_VERSION    = "4.37.2"
+$SCRIPT_VERSION    = "4.37.3"
 $script:CliArgs    = @($args)                # command line (-UI -Port N -Lan -NoBrowser -UISelfTest), read by Module 16
 $ScriptPath        = $PSCommandPath          # Path to this script (for self-modification)
 $script:AppsConfig = @()                     # App database (in memory)
@@ -4572,11 +4579,33 @@ function Test-FleetPc {
     } catch { $m = "$($_.Exception.Message)".Split("`n")[0]; return [pscustomobject]@{ Computer = $Computer; Ok = $false; Detail = $m; Hint = (Get-WinrmHint $m) } }
 }
 
+# Targets that WinRM would refuse on THIS PC for lack of TrustedHosts (outside a domain). @() when none / not Windows.
+function Get-FleetUntrusted {
+    param([string[]]$Targets)
+    try {
+        $dom = $true; try { $dom = [bool](Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).PartOfDomain } catch { }
+        if ($dom) { return @() }
+        $cur = "$((Get-Item -Path WSMan:\localhost\Client\TrustedHosts -ErrorAction Stop).Value)"
+        if ($cur -eq '*') { return @() }
+        $have = @($cur -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        return @($Targets | Where-Object { $_ -and ($have -notcontains $_) } | Select-Object -Unique)
+    } catch { return @() }
+}
+# Adds targets to TrustedHosts (the caller has asked the user).
+function Add-FleetTrusted {
+    param([string[]]$Targets)
+    $cur = "$((Get-Item -Path WSMan:\localhost\Client\TrustedHosts -ErrorAction Stop).Value)"
+    $have = @($cur -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    Set-Item -Path WSMan:\localhost\Client\TrustedHosts -Value ((@($have) + @($Targets | Where-Object { $_ -and ($have -notcontains $_) })) -join ',') -Force
+}
+
 # Client side of WinRM on THIS PC: the service must run and, outside a domain, the targets must be in
 # TrustedHosts. Asks before changing anything. Windows only (no-op elsewhere).
 function Initialize-FleetClient {
     param([string[]]$Targets)
     if ($env:ITB_NO_FLEETCLIENT) { return }
+    # a quick web operation has no console to ask on: the page asks (NEEDTRUST) and repeats the request
+    if ($script:ItbQuick) { $um = @(Get-FleetUntrusted $Targets); if ($um.Count -gt 0) { throw ('NEEDTRUST:' + ($um -join ',')) } }
     try {
         $s = Get-Service -Name WinRM -ErrorAction Stop
         if ($s.Status -ne 'Running') { Start-Service -Name WinRM -ErrorAction Stop; Write-Host " WinRM service started on this PC." -ForegroundColor DarkGray }
@@ -10245,7 +10274,7 @@ function NA-SaveState {
 # The module must declare the same API ($script:NA_ModuleApi). State and persistence stay above.
 $script:NA_ModuleFile   = 'ITToolBox.NetAgent.ps1'
 $script:NA_ModuleSha256 = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'
-$script:NA_ModuleHashes = [ordered]@{ 'v4.37.2' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.1' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.0' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.36.0' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.35.0' = '7DC27737042B885660A40F031F62A3F998A103419FEF5285B119073A61B22952'; 'v4.34.1' = 'B415F525BEE04C55131BF2AAB42737BA22123FD79BB49D9F138D487966F82315'; 'v4.34.0' = 'B415F525BEE04C55131BF2AAB42737BA22123FD79BB49D9F138D487966F82315' }
+$script:NA_ModuleHashes = [ordered]@{ 'v4.37.3' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.2' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.1' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.0' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.36.0' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.35.0' = '7DC27737042B885660A40F031F62A3F998A103419FEF5285B119073A61B22952'; 'v4.34.1' = 'B415F525BEE04C55131BF2AAB42737BA22123FD79BB49D9F138D487966F82315'; 'v4.34.0' = 'B415F525BEE04C55131BF2AAB42737BA22123FD79BB49D9F138D487966F82315' }
 $script:NA_ApiVersion   = 1
 $script:NA_ModuleMinTag = '4.34.0'
 $script:NA_ModuleBase   = 'https://raw.githubusercontent.com/dasehe/ittoolbox'
@@ -10958,7 +10987,7 @@ $script:AI_TrActive  = $false
 # that is downloaded from the tag of THIS version, checked against the SHA-256 pinned below
 # (written by tools/build.ps1) and cached in the ITToolBox folder. A folder "i18n" next to the
 # script is used first (hash checked). Anything not in the pack stays in English.
-$script:I18N_PackSha  = [ordered]@{ 'es-ES' = '40515A3509BF11802B208AC2978DFF27B0F32EB26324077923F27CB816FFD9A7'; 'es-ES.netagent' = '80E8FB51399F07E0DF5FAB5EB87A220361818036EE0B407758DC6F9FED8D6FC2' }
+$script:I18N_PackSha  = [ordered]@{ 'es-ES' = '112E0D6F61E7A45673CC66B998629151DF0632D48A778601A7BA20368A7F202A'; 'es-ES.netagent' = '80E8FB51399F07E0DF5FAB5EB87A220361818036EE0B407758DC6F9FED8D6FC2' }
 $script:I18N_PackBase = 'https://raw.githubusercontent.com/dasehe/ittoolbox'
 $script:AI_PackFail   = @{}
 
@@ -16759,6 +16788,17 @@ function UI-BuildOps {
         param($a)
         UI-Result (Get-ItbLocalList (UI-Str $a.path 1000))
     }
+    # Outside a domain WinRM needs the target in TrustedHosts. The server cannot ask on the console: the page
+    # gets NEEDTRUST:<pc>, asks the user and calls fleet.trust, then repeats the request.
+    UI-Op 'fleet.trust' $false $true 'TrustedHosts' {
+        param($a)
+        Assert-ItbOrchestrator
+        $pcs = @((UI-Str $a.pc 2000) -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        if ($pcs.Count -eq 0) { throw 'No PC.' }
+        foreach ($pc in $pcs) { if ($pc -notmatch '^[A-Za-z0-9][A-Za-z0-9\.\-]{0,252}$') { throw 'Invalid PC name.' } }
+        Add-FleetTrusted -Targets $pcs
+        UI-Result 'ok'
+    }
     UI-Op 'rfs.list' $false $false 'Remote files' {
         param($a)
         Assert-ItbOrchestrator
@@ -17645,7 +17685,8 @@ function UI-HandleItem {
             if ($Nested) { $script:UI_Job = $null; $script:UI_JobActive = $false }
             try {
                 UI-EnsureHooks
-                $r = UI-RunQuick $op $a
+                $script:ItbQuick = $true
+                try { $r = UI-RunQuick $op $a } finally { $script:ItbQuick = $false }
                 if ($op.Mut -and $r.ok) { UI-PublishState }
                 $r.seq = $script:UI_Seq
                 UI-Reply $ctx 200 $r
@@ -18212,6 +18253,7 @@ function UI-SelfTest {
     $script:UI_Sync = $sync
     UI-BuildOps
     $bad = @($script:UI_Ops.Values | Where-Object { -not $_.Do -or -not $_.Name })
+    T 'remote files: TrustedHosts asked by the page (fleet.trust, NEEDTRUST)' ($script:UI_Ops.ContainsKey('fleet.trust') -and (@(Get-FleetUntrusted @('x')) -is [array]))
     T "operation table ($($script:UI_Ops.Count) operations)" ($script:UI_Ops.Count -ge 50 -and $bad.Count -eq 0)
     $okState = $false
     try { UI-PublishState; $st = $sync.State | ConvertFrom-Json; $okState = ($st.meta.version -eq $SCRIPT_VERSION) -and ($null -ne $st.apps) -and (@($st.menus).Count -gt 5) } catch { }
@@ -18836,6 +18878,16 @@ function authFail() {
   $('#content').innerHTML = '<div class="empty mt">' + ico('lock') + '<b>' + esc(t('Session expired')) + '</b>' + esc(t('Open the link shown in the ITToolBox console again.')) + '</div>';
 }
 function api(op, args) {
+  return api0(op, args).then(function (j) {
+    var m = j && !j.ok && /^NEEDTRUST:(.+)$/.exec(String(j.error || ''));
+    if (!m) { return j; }
+    return confirmBox(t('Add to TrustedHosts'), '<p>' + esc(t('This PC is not in a domain: WinRM only talks to hosts listed in TrustedHosts.')) + '</p><p class="mono">' + esc(m[1]) + '</p>', { ok: t('Add') }).then(function (yes) {
+      if (!yes) { j.error = t('Not added to TrustedHosts.'); return j; }
+      return api0('fleet.trust', { pc: m[1] }).then(function (r) { if (!r.ok) { return r; } return api0(op, args); });
+    });
+  });
+}
+function api0(op, args) {
   return fetch('/api/run', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-ITB': '1' }, body: JSON.stringify({ op: op, args: args || {} }), cache: 'no-store', credentials: 'same-origin' })
     .then(function (r) {
       if (r.status === 401) { authFail(); throw new Error('unauthorized'); }

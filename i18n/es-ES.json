@@ -2757,6 +2757,9 @@
 ["Changed", "Cambiado"],
 ["Applied.", "Aplicado."],
 ["items", "elementos"],
-["Send a test", "Probar"]
+["Send a test", "Probar"],
+["Add to TrustedHosts", "A\u00f1adir a TrustedHosts"],
+["This PC is not in a domain: WinRM only talks to hosts listed in TrustedHosts.", "Este equipo no est\u00e1 en un dominio: WinRM solo habla con los equipos de la lista TrustedHosts."],
+["Not added to TrustedHosts.", "No se a\u00f1adi\u00f3 a TrustedHosts."]
 ]
 }

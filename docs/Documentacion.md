@@ -1,8 +1,8 @@
-# ITToolBox v4.37.2 - Documentacion de producto y manual de usuario
+# ITToolBox v4.37.3 - Documentacion de producto y manual de usuario
 
 **Idioma:** [English](Documentation.md) · Español (España)
 
-> Version documentada: **4.37.2** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
+> Version documentada: **4.37.3** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
 
 ---
 
@@ -358,6 +358,7 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 
 | Version | Cambios principales |
 |---|---|
+| **4.37.3** | Archivos remotos en la web: fuera de un dominio la pagina pregunta si anadir el equipo a TrustedHosts (antes la pregunta salia en la consola del servidor y la conexion fallaba). |
 | **4.37.2** | Los textos de NetAgent pasan a su propio paquete (`i18n/es-ES.netagent.json`), que solo se descarga con el programa en espanol y NetAgent en uso; ante cualquier error NetAgent queda en ingles y dice por que. |
 | **4.37.1** | Volver a ingles quita los proxies de salida (en ingles no se ejecuta ninguno). |
 | **4.37.0** | **Paquetes de idioma:** el programa es solo ingles (sin tablas ni codigo de traduccion en modo ingles; ~310 KB menos). Elegir espanol descarga `i18n/es-ES.json` de la etiqueta Git de la version, comprueba su SHA-256 (fijado en el script) y lo aplica; queda en `<carpeta de datos>\packs`; una carpeta `i18n` junto al script se usa primero. La web lo descarga como tarea y carga el diccionario de `/api/i18n`. |

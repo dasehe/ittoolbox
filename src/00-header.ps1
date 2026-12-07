@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.37.2
+    ITToolBox v4.37.3
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -61,6 +61,13 @@
                    Description, Code }
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
+
+    CHANGELOG v4.37.3:
+      FIX   Web UI, remote PCs (Remote files and any quick action): outside a domain WinRM needs the PC in
+            TrustedHosts, but the question was asked on the server console, where nobody could answer, so the
+            connection failed with "add the target to TrustedHosts". Now any action on a PC that is not in
+            TrustedHosts asks first: the page shows a dialog (quick actions) and, if you accept, adds the PC and
+            repeats the request; tasks keep asking in their panel.
 
     CHANGELOG v4.37.2:
       CHG   NetAgent texts are their own language pack (i18n/es-ES.netagent.json, ~490 strings) instead of

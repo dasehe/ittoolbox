@@ -816,11 +816,33 @@ function Test-FleetPc {
     } catch { $m = "$($_.Exception.Message)".Split("`n")[0]; return [pscustomobject]@{ Computer = $Computer; Ok = $false; Detail = $m; Hint = (Get-WinrmHint $m) } }
 }
 
+# Targets that WinRM would refuse on THIS PC for lack of TrustedHosts (outside a domain). @() when none / not Windows.
+function Get-FleetUntrusted {
+    param([string[]]$Targets)
+    try {
+        $dom = $true; try { $dom = [bool](Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).PartOfDomain } catch { }
+        if ($dom) { return @() }
+        $cur = "$((Get-Item -Path WSMan:\localhost\Client\TrustedHosts -ErrorAction Stop).Value)"
+        if ($cur -eq '*') { return @() }
+        $have = @($cur -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        return @($Targets | Where-Object { $_ -and ($have -notcontains $_) } | Select-Object -Unique)
+    } catch { return @() }
+}
+# Adds targets to TrustedHosts (the caller has asked the user).
+function Add-FleetTrusted {
+    param([string[]]$Targets)
+    $cur = "$((Get-Item -Path WSMan:\localhost\Client\TrustedHosts -ErrorAction Stop).Value)"
+    $have = @($cur -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    Set-Item -Path WSMan:\localhost\Client\TrustedHosts -Value ((@($have) + @($Targets | Where-Object { $_ -and ($have -notcontains $_) })) -join ',') -Force
+}
+
 # Client side of WinRM on THIS PC: the service must run and, outside a domain, the targets must be in
 # TrustedHosts. Asks before changing anything. Windows only (no-op elsewhere).
 function Initialize-FleetClient {
     param([string[]]$Targets)
     if ($env:ITB_NO_FLEETCLIENT) { return }
+    # a quick web operation has no console to ask on: the page asks (NEEDTRUST) and repeats the request
+    if ($script:ItbQuick) { $um = @(Get-FleetUntrusted $Targets); if ($um.Count -gt 0) { throw ('NEEDTRUST:' + ($um -join ',')) } }
     try {
         $s = Get-Service -Name WinRM -ErrorAction Stop
         if ($s.Status -ne 'Running') { Start-Service -Name WinRM -ErrorAction Stop; Write-Host " WinRM service started on this PC." -ForegroundColor DarkGray }

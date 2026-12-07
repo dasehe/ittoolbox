@@ -3,6 +3,13 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.37.3:
+  FIX   Web UI, remote PCs (Remote files and any quick action): outside a domain WinRM needs the PC in
+        TrustedHosts, but the question was asked on the server console, where nobody could answer, so the
+        connection failed with "add the target to TrustedHosts". Now any action on a PC that is not in
+        TrustedHosts asks first: the page shows a dialog (quick actions) and, if you accept, adds the PC and
+        repeats the request; tasks keep asking in their panel.
+
 CHANGELOG v4.37.2:
   CHG   NetAgent texts are their own language pack (i18n/es-ES.netagent.json, ~490 strings) instead of
         part of the main one. It is only downloaded when the program is NOT in English and NetAgent is
