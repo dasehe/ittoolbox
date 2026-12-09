@@ -39,7 +39,7 @@ $script:UI_Started    = ''
 $script:UI_AiReady    = $false
 $script:UI_LastProg   = [datetime]::MinValue
 $script:UI_ProgLast   = @{}
-$script:UI_CancelText = 'Cancelado por el usuario (cancelled by the user).'   # starts with 'Cancelado': NetAgent re-throws it
+$script:UI_CancelText = 'Cancelled by the user.'   # NetAgent re-throws errors starting with 'Cancelled'
 $script:UI_Cli        = @{ UI = $false; Port = 0; Lan = $null; NoBrowser = $false; SelfTest = $false }
 
 # ---- command line ------------------------------------------------------------
@@ -440,7 +440,7 @@ function UI-PromptContext {
 # After a cancel request the task must end FAST. Only an answer that clearly leaves the current screen is
 # given ('q' / '/salir' when the screen offers them, 'V' for a menu with [V], ENTER when ENTER = cancel /
 # back); any other question, or a third question after the cancel, aborts the task right away. The
-# exception text starts with 'Cancelado' (NetAgent re-throws it) and repeated questions do not wait.
+# exception text starts with 'Cancelled' (NetAgent re-throws it) and repeated questions do not wait.
 function UI-CancelAnswer {
     param($Job, [string]$Text)
     $Job.CancelReads = [int]$Job.CancelReads + 1
@@ -449,9 +449,9 @@ function UI-CancelAnswer {
     $ctx = UI-PromptContext $Job $Text
     $tail = (@($ctx -split "`n") | Select-Object -Last 4) -join "`n"
     if ($tail -match "(?i)'q'") { $a = 'q' }
-    elseif ($tail -match '(?i)(^|\s)/(salir|exit|quit)\b') { $a = '/salir' }
+    elseif ($tail -match ('(?i)(^|\s)/(' + (AI-VocabRx 'ui.exit' 'exit|quit') + ')\b')) { $a = '/exit' }
     elseif ($ctx -match '\[V\]') { $a = 'V' }
-    elseif ($tail -match '(?i)ENTER\s*=\s*(cancel|back|go back|skip|volver|cancelar|omitir)') { $a = '' }
+    elseif ($tail -match ('(?i)ENTER\s*=\s*(' + (AI-VocabRx 'ui.back' 'cancel|back|go back|skip') + ')')) { $a = '' }
     else { throw $script:UI_CancelText }
     UI-JobAdd $Job "  (cancel) -> answered '$a'" 'DarkGray'
     return $a
@@ -2360,7 +2360,7 @@ function UI-SelfTest {
     $job2 = UI-NewJob 'selftest' 'cancel'
     $job2.Cancel = $true
     $t0 = [datetime]::UtcNow
-    UI-RunJob $job2 @{ Do = { param($a) for ($i = 0; $i -lt 500; $i++) { try { throw 'no connection' } catch { if ($_.Exception.Message -like 'Cancelado*') { throw }; Write-Host 'URL or x to quit: ' -NoNewline; $u = Read-Host } } } } @{}
+    UI-RunJob $job2 @{ Do = { param($a) for ($i = 0; $i -lt 500; $i++) { try { throw 'no connection' } catch { if ($_.Exception.Message -like 'Cancel*') { throw }; Write-Host 'URL or x to quit: ' -NoNewline; $u = Read-Host } } } } @{}
     T 'cancel: unknown question aborts the task at once' ($job2.State -eq 'cancelled' -and ([datetime]::UtcNow - $t0).TotalSeconds -lt 3)
     $job3 = UI-NewJob 'selftest' 'cancel q'
     $job3.Cancel = $true
@@ -2867,6 +2867,7 @@ function debounce(fn, ms) { var t; return function () { var a = arguments, th = 
 var ES = {}; /* the Spanish texts come from the es-ES language pack (GET /api/i18n), none are built in */
 var PK = { ok: {}, tried: {} };
 var LANG = 'en';
+function voc(k, base) { var x = Object.prototype.hasOwnProperty.call(ES, '@vocab.' + k) ? ES['@vocab.' + k] : ''; return x ? base + '|' + x : base; }
 function t(s) { if (LANG === 'es' && Object.prototype.hasOwnProperty.call(ES, s)) { return ES[s]; } return s; }
 
 /* --------------------------------------------------------------- icons --- */
@@ -3112,7 +3113,7 @@ function confirmBox(title, html, opts) {
   opts = opts || {};
   var body = html + (opts.typeYes ? '<label class="f mt">' + esc(t('Type YES to confirm')) + '<input class="in" id="cfYes" autocomplete="off" autofocus></label>' : '');
   return modal({ title: title, body: body, buttons: [{ label: t('Cancel'), value: null }, { label: opts.ok || t('Continue'), kind: opts.danger ? 'danger' : 'pri', value: 'ok' }],
-    validate: function (el) { if (!opts.typeYes) { return true; } var v = (el.querySelector('#cfYes').value || '').trim().toUpperCase(); if (v !== 'YES' && v !== 'SI' && v !== 'S\u00cd') { el.querySelector('#cfYes').focus(); return false; } return true; } })
+    validate: function (el) { if (!opts.typeYes) { return true; } var v = (el.querySelector('#cfYes').value || '').trim().toUpperCase(); if (v !== 'YES' && voc('yes', 'YES').toUpperCase().split('|').indexOf(v) < 0) { el.querySelector('#cfYes').focus(); return false; } return true; } })
     .then(function (v) { return v === 'ok'; });
 }
 function promptBox(title, label, value, opts) {
@@ -3150,7 +3151,7 @@ function promptChoices(ptext, tail) {
   if (/\bMIRROR\b/.test(end)) { add('MIRROR', 'MIRROR'); }
   if (/\bDELETE\b/.test(ptext || '')) { add('DELETE', 'DELETE'); }
   if (/'q'/i.test(end)) { add('q', 'q  (' + t('quit') + ')'); }
-  if (/(^|\s)\/(salir|exit|quit)\b/i.test(end)) { add('/salir', '/salir'); }
+  if (new RegExp('(^|\\s)\\/(' + voc('exit', 'exit|quit') + ')\\b', 'i').test(end)) { add('/exit', '/exit'); }
   var re = /\[([0-9]{1,2}|[A-Z])\]\s+([^\[\n]{1,60})/g, m;
   while ((m = re.exec(last)) !== null && out.length < 22) {
     var lab = m[2].replace(/\s{2,}.*$/, '').trim(); if (lab.length > 30) { lab = lab.slice(0, 29) + '\u2026'; }
@@ -3516,7 +3517,7 @@ function parseScreen(scr, ptext) {
   var q = (ptext || '') + ' ' + r.label;
   for (var w = 0; w < ASK_WORDS.length; w++) { if (new RegExp('\\b' + ASK_WORDS[w] + '\\b').test(q)) { r.word = ASK_WORDS[w]; break; } }
   if (/\((y|s)\/n\)|\[(y|s)\/n\]|\b(y|s)\/N\b/i.test(q)) { r.yn = true; r.word = ''; }
-  var asksValue = /\b(name|url|path|id|value|text|port|folder|file|key|model|mac|ip|nombre|ruta|valor|puerto|carpeta|archivo|clave|modelo)\b/i.test(q) || /'q'/.test(q);
+  var asksValue = new RegExp('\\b(' + voc('askvalue', 'name|url|path|id|value|text|port|folder|file|key|model|mac|ip') + ')\\b', 'i').test(q) || /'q'/.test(q);
   if (!r.word && !r.yn && (asksValue || r.noKey || (!r.opts.length && !r.list.length && !r.checks.length))) { r.input = true; }
   return r;
 }
@@ -3524,8 +3525,8 @@ var Ask = {
   el: null, c: null,
   kind: function (o) {
     var l = (o.label + ' ' + o.k).toLowerCase();
-    if (/^(v|q)$/i.test(o.k) || /\b(back|cancel|volver|cancelar|quit|salir)\b/.test(l)) { return 'ghost'; }
-    if (/\b(delete|remove|kill|reset|uninstall|mirror|espejo|borrar|eliminar|desinstalar|factory)\b/.test(l)) { return 'danger'; }
+    if (/^(v|q)$/i.test(o.k) || new RegExp('\\b(' + voc('ghost', 'back|cancel|quit') + ')\\b').test(l)) { return 'ghost'; }
+    if (new RegExp('\\b(' + voc('danger', 'delete|remove|kill|reset|uninstall|mirror|factory') + ')\\b').test(l)) { return 'danger'; }
     return '';
   },
   pending: [],
@@ -3549,7 +3550,7 @@ var Ask = {
     var infoHtml = d.info.slice(-14).map(function (l) { var cl = askColor(l.c); return '<div class="ai ' + cl + '">' + esc(l.t) + '</div>'; }).join('');
     if (infoHtml) { body += '<div class="ainfo">' + infoHtml + '</div>'; }
     var qtext = p.text || d.label;
-    if (qtext && (d.word || d.yn || d.input)) { body += '<p class="aq">' + esc(qtext.replace(/\s*\((y|s)\/n\)\s*$/i, '').replace(/\s*\((YES|DELETE|MIRROR|RESET)\)\s*$/, '').replace(/\s*(Type|Escribe)\s+(YES|DELETE|MIRROR|RESET)\s*$/i, '').replace(/^\s*(Type|Escribe)\s+(YES|DELETE|MIRROR|RESET)\s+(to|para)\s+(.)(.*)$/i, function (m0, a1, a2, a3, c1, rest) { return c1.toUpperCase() + rest + '?'; })) + '</p>'; }
+    if (qtext && (d.word || d.yn || d.input)) { body += '<p class="aq">' + esc(qtext.replace(new RegExp('\\s*\\((y|' + voc('yn', 'y') + ')\\/n\\)\\s*$', 'i'), '').replace(/\s*\((YES|DELETE|MIRROR|RESET)\)\s*$/, '').replace(new RegExp('\\s*(Type|' + voc('type', 'Type') + ')\\s+(YES|DELETE|MIRROR|RESET)\\s*$', 'i'), '').replace(new RegExp('^\\s*(Type|' + voc('type', 'Type') + ')\\s+(YES|DELETE|MIRROR|RESET)\\s+(to|' + voc('to', 'to') + ')\\s+(.)(.*)$', 'i'), function (m0, a1, a2, a3, c1, rest) { return c1.toUpperCase() + rest + '?'; })) + '</p>'; }
     if (d.checks.length) {
       body += '<div class="achk">' + d.checks.map(function (x) { return '<label class="sw" data-ak="' + esc(x.k) + '"><input type="checkbox" ' + (x.on ? 'checked' : '') + '><i></i><span>' + esc(x.label) + '</span></label>'; }).join('') + '</div>';
     }

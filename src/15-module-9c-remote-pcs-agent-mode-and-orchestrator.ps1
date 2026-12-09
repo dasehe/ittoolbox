@@ -858,7 +858,7 @@ function Initialize-FleetClient {
         if ($miss.Count -eq 0) { return }
         Write-Host " This PC is not in a domain: WinRM only talks to hosts listed in TrustedHosts." -ForegroundColor Yellow
         Write-Host (" Add to TrustedHosts: {0}" -f ($miss -join ', ')) -ForegroundColor Yellow
-        if ((Read-Host " Add them? (Y/N)").Trim().ToUpper() -in @('Y', 'S')) {
+        if ((Read-Host " Add them? (Y/N)").Trim().ToUpper() -in @('Y')) {
             Set-Item -Path WSMan:\localhost\Client\TrustedHosts -Value (($have + $miss) -join ',') -Force
             Write-Host " TrustedHosts updated." -ForegroundColor Green
         }
@@ -966,13 +966,13 @@ function Show-FleetAgentMenu {
                 $g = (Read-Host " Group name (optional; the orchestrator must use the same; ENTER = none)").Trim()
                 $a = (Read-Host " Who may connect? ENTER = my subnet | ANY | IPs / CIDRs (10.0.0.5,10.0.1.0/24)").Trim()
                 if ($a -ieq 'any') { $a = 'Any' }
-                $wg = ((Read-Host " Is this PC outside a domain (workgroup) and managed with a LOCAL admin account? (Y/N)").Trim().ToUpper() -in @('Y', 'S'))
+                $wg = ((Read-Host " Is this PC outside a domain (workgroup) and managed with a LOCAL admin account? (Y/N)").Trim().ToUpper() -in @('Y'))
                 try { [void](Enable-ItbAgent -Group $g -AllowFrom $a -Workgroup:$wg) } catch { Show-Message $_.Exception.Message "Error" }
                 Wait-KeyPress
             }
             '2' {
                 if ((Read-Host " Type YES to turn agent mode off").Trim().ToUpper() -eq 'YES') {
-                    $dr = ((Read-Host " Also turn WinRM off? (Y/N)").Trim().ToUpper() -in @('Y', 'S'))
+                    $dr = ((Read-Host " Also turn WinRM off? (Y/N)").Trim().ToUpper() -in @('Y'))
                     try { [void](Disable-ItbAgent -DisableRemoting:$dr) } catch { Show-Message $_.Exception.Message "Error" }
                     Wait-KeyPress
                 }
@@ -1029,7 +1029,7 @@ function Show-ItbAgentMode {
             'T' { try { [void](Start-ItbAgentService); $held = $false; Start-Sleep -Seconds 2 } catch { Show-Message $_.Exception.Message "Error" }; Wait-KeyPress }
             'O' {
                 if ((Read-Host " Type YES to uninstall agent mode").Trim().ToUpper() -eq 'YES') {
-                    $dr = ((Read-Host " Also turn WinRM off? (Y/N)").Trim().ToUpper() -in @('Y', 'S'))
+                    $dr = ((Read-Host " Also turn WinRM off? (Y/N)").Trim().ToUpper() -in @('Y'))
                     $off = $false
                     try { [void](Disable-ItbAgent -DisableRemoting:$dr); $off = $true } catch { Show-Message $_.Exception.Message "Error" }
                     Wait-KeyPress
@@ -1761,7 +1761,7 @@ function Show-FleetExplorer {
                     $r = Invoke-FleetFs -Computer $Computer -Op ReadText -Path $target -Credential $cred -Auth $Auth
                     if (-not $r.Ok) { Show-Message $r.Detail "Error"; Wait-KeyPress } else {
                         Write-Host ("`n----- {0} -----" -f $tname) -ForegroundColor Cyan; Write-Host $r.Text; Write-Host "-----"
-                        if ((Read-Host " Replace the content? [Y] type new text (single line, \n = new line)  [ENTER] no").Trim().ToUpper() -in @('Y', 'S')) {
+                        if ((Read-Host " Replace the content? [Y] type new text (single line, \n = new line)  [ENTER] no").Trim().ToUpper() -in @('Y')) {
                             $nt = (Read-Host " New content").Replace('\n', "`n"); $w = Invoke-FleetFs -Computer $Computer -Op WriteText -Path $target -Arg $nt -Credential $cred -Auth $Auth; Show-Message $w.Detail $(if ($w.Ok) { 'Success' } else { 'Error' })
                         }
                         Wait-KeyPress
@@ -1917,7 +1917,7 @@ function Show-FleetMenu {
                 if ($online.Count -eq 0) { Show-Message "No PC answered. Is agent mode ON there? (they must be on the same LAN or in the subnets you typed)" "Warning"; Wait-KeyPress }
                 else {
                     Show-Message ("{0} PC(s) found and saved to the list." -f $online.Count) "Success"
-                    if ((Read-Host " Add them to Wake on LAN too? (Y/N)").Trim().ToUpper() -in @('Y', 'S')) { foreach ($p in $online) { $e = Add-FleetPcToWol -Name $p.Name; Write-Host ("  {0,-18} {1}" -f $p.Name, $(if ($e) { $e } else { 'in Wake on LAN' })) -ForegroundColor $(if ($e) { 'Yellow' } else { 'Green' }) }; Wait-KeyPress }
+                    if ((Read-Host " Add them to Wake on LAN too? (Y/N)").Trim().ToUpper() -in @('Y')) { foreach ($p in $online) { $e = Add-FleetPcToWol -Name $p.Name; Write-Host ("  {0,-18} {1}" -f $p.Name, $(if ($e) { $e } else { 'in Wake on LAN' })) -ForegroundColor $(if ($e) { 'Yellow' } else { 'Green' }) }; Wait-KeyPress }
                 }
             }
             '2' { Show-RemoteInstallMenu }
@@ -1983,7 +1983,7 @@ function Show-FleetMenu {
             }
             'U' {
                 $pcs = @(Select-FleetPcs); if ($pcs.Count -eq 0) { break }
-                $fo = ((Read-Host " Reinstall even if the agent already has v$SCRIPT_VERSION, or has a newer one? (Y/N)").Trim().ToUpper() -in @('Y', 'S'))
+                $fo = ((Read-Host " Reinstall even if the agent already has v$SCRIPT_VERSION, or has a newer one? (Y/N)").Trim().ToUpper() -in @('Y'))
                 $ac = Read-FleetAuthChoice
                 if ((Read-Host (" Update the agent on {0} PC(s) to v{1}. Type YES to continue" -f $pcs.Count, $SCRIPT_VERSION)).Trim().ToUpper() -ne 'YES') { break }
                 [void](Update-FleetAgents -Computers $pcs -Force:$fo -Auth $ac)

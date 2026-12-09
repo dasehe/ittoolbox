@@ -679,14 +679,14 @@ function ConvertTo-DataSections {
     foreach ($v in @($Value)) {
         foreach ($t in ([string]$v -split '[,;\s]+')) {
             switch -regex ($t.Trim().ToLowerInvariant()) {
-                '^(all|todo|todos|everything)$' { $r += $script:DataSectionOrder }
-                '^(config|settings|ajustes|configuracion|configuration|preferences|preferencias)$' { $r += 'Config' }
-                '^apps?$|^aplicaciones?$'        { $r += 'Apps' }
-                '^packs?$|^lists?$|^paquetes?$'  { $r += 'Packs' }
+                (AI-VocabRx 'sec.all' '^(all|everything)$') { $r += $script:DataSectionOrder }
+                (AI-VocabRx 'sec.config' '^(config|settings|configuration|preferences)$') { $r += 'Config' }
+                (AI-VocabRx 'sec.apps' '^apps?$') { $r += 'Apps' }
+                (AI-VocabRx 'sec.packs' '^packs?$|^lists?$') { $r += 'Packs' }
                 '^scripts?$'                     { $r += 'Scripts' }
-                '^wol$|^wake|^dispositivos?$'    { $r += 'WoL' }
-                '^remote(box)?$|^fleet$|^equipos$|^pcs?$' { $r += 'Remote' }
-                '^catalog$|^catalogo$'           { $r += 'Apps'; $r += 'Packs' }
+                (AI-VocabRx 'sec.wol' '^wol$|^wake') { $r += 'WoL' }
+                (AI-VocabRx 'sec.remote' '^remote(box)?$|^fleet$|^pcs?$') { $r += 'Remote' }
+                (AI-VocabRx 'sec.catalog' '^catalog$') { $r += 'Apps'; $r += 'Packs' }
             }
         }
     }
@@ -798,7 +798,7 @@ function Show-DataExportMenu {
     if ($sel -contains 'Config' -and (Test-AnyAiKey)) {
         Write-Host ""
         Write-Host " The AI providers have API keys. They are NOT exported (they are encrypted for this Windows user)." -ForegroundColor Yellow
-        $keys = ((Read-Host " Include them in CLEAR TEXT in the file? (y/N)").Trim().ToUpper() -in @('Y', 'S', 'YES', 'SI'))
+        $keys = ((Read-Host " Include them in CLEAR TEXT in the file? (y/N)").Trim().ToUpper() -in @('Y', 'YES'))
     }
     $path = Show-SaveFileDialog -Title "Export $($sel -join ' + ')" -Default (Get-DataExportDefaultName $sel)
     if (-not $path) { return }
@@ -853,7 +853,7 @@ function Invoke-RemoteImport {
     if (-not $res.Ok) { Show-Message $res.Error "Warning"; Wait-KeyPress; return $false }
     Write-Host (" PCs: {0} new, {1} updated.   Logins: {2} new, {3} already exist." -f $res.NewPcs, $res.UpdPcs, $res.NewCreds, $res.OldCreds) -ForegroundColor White
     Write-Host " Passwords are never exported: new logins must be completed in Credentials manager." -ForegroundColor DarkGray
-    if ((Read-Host " Apply? (Y/N)").Trim().ToUpper() -notin @('Y', 'S', 'YES', 'SI')) { return $false }
+    if ((Read-Host " Apply? (Y/N)").Trim().ToUpper() -notin @('Y', 'YES')) { return $false }
     $res = Merge-FleetImport -Pcs @($j.RemotePcs) -Creds @($j.RemoteCreds) -CheckSec $j.RemoteSettings.CheckSec
     Write-ItbHistory -Action 'Import Remote Box' -Result 'OK' -Detail ("{0} PC(s), {1} login(s)" -f ($res.NewPcs + $res.UpdPcs), $res.NewCreds)
     Show-Message ("Remote Box imported: {0} new PC(s), {1} updated, {2} new login(s) (password pending)." -f $res.NewPcs, $res.UpdPcs, $res.NewCreds) "Success"
@@ -902,7 +902,7 @@ function Invoke-DataImport {
     $info = Get-DataFileSections -Source $Source
     if (-not $info.Ok) { Show-Message "Cannot import: $($info.Error)" "Error"; Wait-KeyPress; return $false }
     $sel = @()
-    foreach ($t in @($Sections)) { switch -regex ("$t".ToLowerInvariant()) { '^(apps?|packs?|catalog|catalogo)$' { $sel += 'Catalog' } '^scripts?$' { $sel += 'Scripts' } '^wol$|^wake' { $sel += 'WoL' } '^remote(box)?$|^fleet$' { $sel += 'Remote' } '^(config|settings|ajustes)$' { $sel += 'Config' } '^(all|todo)$' { $sel += 'Catalog'; $sel += 'Scripts'; $sel += 'WoL'; $sel += 'Remote'; $sel += 'Config' } } }
+    foreach ($t in @($Sections)) { switch -regex ("$t".ToLowerInvariant()) { (AI-VocabRx 'sec.catalog2' '^(apps?|packs?|catalog)$') { $sel += 'Catalog' } '^scripts?$' { $sel += 'Scripts' } '^wol$|^wake' { $sel += 'WoL' } '^remote(box)?$|^fleet$' { $sel += 'Remote' } (AI-VocabRx 'sec.config2' '^(config|settings)$') { $sel += 'Config' } (AI-VocabRx 'sec.all2' '^all$') { $sel += 'Catalog'; $sel += 'Scripts'; $sel += 'WoL'; $sel += 'Remote'; $sel += 'Config' } } }
     $sel = @($sel | Select-Object -Unique | Where-Object { $info[$_] -gt 0 })
     if (@($Sections).Count -eq 0) {
         $sel = Select-DataSections -Title "IMPORT - SECTIONS FOUND IN THE FILE" -Counts $info -ForImport

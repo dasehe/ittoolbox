@@ -440,10 +440,10 @@ switch ($Mode) {
     $true
 }
 Check 'netagent wifi panel: connected AP, same-SSID BSSIDs, security level' {
-    $mk = { param($b, $ap, $band, $ch, $pct, $conn, $ssid) [ordered]@{ conectado = $conn; ssid = $ssid; bssid = $b; ap = $ap; banda = $band; canal = $ch; frecuencia_mhz = 5180; senal_pct = $pct; senal_dbm_aprox = [int]($pct / 2 - 100); estandar = '802.11ax'; seguridad = 'WPA3-Personal'; fabricante = $null; mac_virtual = $null; util_canal = $null; clientes = $null } }
+    $mk = { param($b, $ap, $band, $ch, $pct, $conn, $ssid) [ordered]@{ is_connected = $conn; ssid = $ssid; bssid = $b; ap = $ap; band = $band; channel = $ch; frequency_mhz = 5180; signal_pct = $pct; signal_dbm_approx = [int]($pct / 2 - 100); standard = '802.11ax'; security = 'WPA3-Personal'; vendor = $null; virtual_mac = $null; channel_util = $null; clients = $null } }
     $aps = @((& $mk 'AA:BB:CC:00:00:01' 'AP1' '5 GHz' 36 80 '*' 'Corp'), (& $mk 'AA:BB:CC:00:00:02' 'AP2' '5 GHz' 44 40 '' 'Corp'), (& $mk 'DD:EE:FF:00:00:09' 'AP3' '2.4 GHz' 6 70 '' 'Vecino'))
-    $c = [ordered]@{ ssid = 'Corp'; bssid_ap = 'aa:bb:cc:00:00:01'; banda = '5 GHz'; canal = 36; frecuencia_mhz = 5180; senal_pct = 80; senal_dbm_aprox = -60; estandar = '802.11ax'; autenticacion = 'WPA3-Personal'; cifrado = 'CCMP'; velocidad_rx_mbps = 866; velocidad_tx_mbps = 780; perfil = 'Corp'; interfaz = 'Wi-Fi'; mac_adaptador = '11:22:33:44:55:66'; fabricante_ap = 'Acme'; mac_virtual = $null
-        generacion = (NA-WifiGen '802.11ax' '5 GHz'); calidad = (NA-SigQual 80); ap = 'AP1'; bssid_mismo_ssid = 2; aps_mismo_ssid = 2; aps_cocanal = 0 }
+    $c = [ordered]@{ ssid = 'Corp'; ap_bssid = 'aa:bb:cc:00:00:01'; band = '5 GHz'; channel = 36; frequency_mhz = 5180; signal_pct = 80; signal_dbm_approx = -60; standard = '802.11ax'; authentication = 'WPA3-Personal'; cipher = 'CCMP'; rx_rate_mbps = 866; tx_rate_mbps = 780; profile = 'Corp'; interface = 'Wi-Fi'; adapter_mac = '11:22:33:44:55:66'; ap_vendor = 'Acme'; virtual_mac = $null
+        generation = (NA-WifiGen '802.11ax' '5 GHz'); quality = (NA-SigQual 80); ap = 'AP1'; bssids_same_ssid = 2; aps_same_ssid = 2; cochannel_aps = 0 }
     $lines = @(NA-Render ([ordered]@{ connected = $c; access_points = $aps; notes = @() }))
     $txt = ($lines | ForEach-Object { if ($_ -is [string]) { $_ } else { ($_.Segs | ForEach-Object { $_.T }) -join '' } }) -join "`n"
     $open = (NA-SecLevel 'Open' 'None').Color; $w3 = (NA-SecLevel 'WPA3-Personal' 'CCMP').Color; $tk = (NA-SecLevel 'WPA2-Personal' 'TKIP').Color
@@ -468,7 +468,7 @@ Check 'netagent without AI: presets, guided prompts, web catalog, no-AI entry' {
     $cat = NA-WebCatalog
     $wf = @($cat.actions | Where-Object { $_.name -eq 'wifi_info' })[0]
     $ok3 = ($cat.actions.Count -ge 30) -and ($wf.group -eq 'Wi-Fi') -and ($cat.presets.Count -ge 5)
-    $ok4 = $text.Contains('[switch]$NoAI') -and $text.Contains('Invoke-NetAgent -NoAI') -and $text.Contains("'rapido', 'quick', 'menu'") -and $text.Contains("UI-Op 'netagent.run'") -and $text.Contains("UI-Op 'netagent.preset'") -and $text.Contains('Presets = @(@($na.Presets)')
+    $ok4 = $text.Contains('[switch]$NoAI') -and $text.Contains('Invoke-NetAgent -NoAI') -and $text.Contains("'quick', 'menu'") -and $text.Contains("UI-Op 'netagent.run'") -and $text.Contains("UI-Op 'netagent.preset'") -and $text.Contains('Presets = @(@($na.Presets)')
     $ok1 -and $bad -and $gone -and $ok2 -and $ok3 -and $ok4
 }
 
@@ -507,6 +507,30 @@ Check 'netagent i18n: English module texts, Spanish through the es-ES pack' {
         AI-TrLoad 'en-US'
         $en2 = ((AI-Tr 'My public IPs') -eq 'My public IPs') -and $script:AI_TrExact.Count -eq 0 -and $script:AI_TrTpl.Count -eq 0
         $en1 -and $es1 -and $es2 -and $es3 -and $en2
+    } finally { AI-TrLoad $oldLang -LocalOnly; $script:AI_TrActive = $oldActive; Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+Check 'netagent module self-test (parsers, regexes, English commands)' {
+    if ($PSVersionTable.PSVersion.Major -ge 6 -and -not $IsWindows) { return $true }   # it runs powershell.exe: checked on the Windows test VM
+    $o = (NA-SelfTest *>&1 | Out-String)
+    ($o -notmatch '\[FAIL\]') -and ($o -match 'Self-test: 0 failure')
+}
+
+Check 'vocab: the source understands English only; Spanish words come from the pack' {
+    $oldActive = $script:AI_TrActive; $oldLang = $script:AI_Lang
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ('itb_vc_' + [Guid]::NewGuid().ToString('N')); [void](New-Item -ItemType Directory -Path (Join-Path $tmp 'packs'))
+    foreach ($pn in 'es-ES', 'es-ES.netagent') { Copy-Item -LiteralPath (Join-Path (Join-Path (Split-Path -Parent $path) 'i18n') "$pn.json") -Destination (Join-Path (Join-Path $tmp 'packs') (Split-Path -Leaf "$pn-$($script:SCRIPT_VERSION).json")) }
+    function Get-ItbRoot { return $tmp }
+    try {
+        AI-TrLoad 'en-US'
+        $en = (AI-IsYes 'y') -and -not (AI-IsYes 'si') -and (AI-IsNone 'none') -and -not (AI-IsNone 'ninguno') -and ((AI-NormYes 'Go? (y/N)' 'si') -eq 'si') -and ('close the program' -match (NA-Re 'Exit')) -and -not ('cierra el programa' -match (NA-Re 'Exit'))
+        $selEn = @(AI-SelectTools 'descarga algo')
+        AI-TrLoad 'es-ES' -LocalOnly
+        $es = (AI-IsYes 'si') -and (AI-IsNone 'ninguno') -and ((AI-NormYes 'Go? (y/N)' 'si') -eq 'y') -and ((AI-NormYes 'Name?' 'si') -eq 'si') -and ('cierra el programa' -match (NA-Re 'Exit')) -and ('close the program' -match (NA-Re 'Exit'))
+        $selEs = @(AI-SelectTools 'descarga algo')
+        $tools = $selEs.Count -gt $selEn.Count
+        AI-TrLoad 'en-US'
+        $en -and $es -and $tools
     } finally { AI-TrLoad $oldLang -LocalOnly; $script:AI_TrActive = $oldActive; Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 }
 

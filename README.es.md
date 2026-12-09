@@ -4,7 +4,7 @@ Caja de herramientas para administradores de sistemas **Windows** en **un único
 
 **Idioma:** [English](README.md) · Español (España)
 
-**Versión actual:** 4.38.1 · [Documentación completa](docs/Documentacion.md) ([EN](docs/Documentation.md)) · [Changelog](CHANGELOG.md)
+**Versión actual:** 4.39.0 · [Documentación completa](docs/Documentacion.md) ([EN](docs/Documentation.md)) · [Changelog](CHANGELOG.md)
 
 ## Características
 
@@ -50,7 +50,7 @@ Opciones de la interfaz web: `-Port <n>`, `-Lan` (accesible desde la red local),
 | `ITToolBox.ps1` | El programa completo (un solo archivo, ASCII puro) |
 | `modules/ITToolBox.NetAgent.ps1` (+ `.sha256`) | Módulo NetAgent, se descarga bajo demanda (con comprobación SHA-256) de la última etiqueta de versión publicada, o de la versión elegida en NetAgent; cópialo a una carpeta `modules` junto al script para usarlo sin conexión |
 | `ITToolBox.ps1.sha256` | Suma de comprobación del script, usada por *Actualizar ITToolBox* |
-| `i18n/es-ES.json` | Paquete de idioma español (España) (textos de consola y web), se descarga al elegir español (con comprobación SHA-256) de la etiqueta de la versión en uso; cópialo a una carpeta `i18n` junto al script para usarlo sin conexión |
+| `i18n/es-ES.json` | Paquete de idioma español (España) (textos de consola y web), se descarga al elegir español (con comprobación SHA-256) de la etiqueta de la versión en uso; cópialo a una carpeta `i18n` junto al script para usarlo sin conexión (incluye el `vocab`: las palabras en español que el programa entiende al escribir) |
 | `i18n/es-ES.netagent.json` | Textos en español del módulo NetAgent: solo se descargan si el programa está en español y se usa NetAgent (mismas comprobaciones); si no, NetAgent sale en inglés |
 | `docs/Documentacion.md` / `docs/Documentation.md` | Brochure, características, especificaciones técnicas, manual de usuario y solución de problemas (español / inglés) |
 | `CHANGELOG.md` | Historial detallado de versiones |

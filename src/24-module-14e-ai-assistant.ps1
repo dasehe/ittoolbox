@@ -502,7 +502,7 @@ $script:AI_TrActive  = $false
 # that is downloaded from the tag of THIS version, checked against the SHA-256 pinned below
 # (written by tools/build.ps1) and cached in the ITToolBox folder. A folder "i18n" next to the
 # script is used first (hash checked). Anything not in the pack stays in English.
-$script:I18N_PackSha  = [ordered]@{ 'es-ES' = 'FF1F4842E3F7684C6567B722F01EF7A17CD14322E6F445D33E7DF13870A2E65D'; 'es-ES.netagent' = '80E8FB51399F07E0DF5FAB5EB87A220361818036EE0B407758DC6F9FED8D6FC2' }
+$script:I18N_PackSha  = [ordered]@{ 'es-ES' = '0E7BA0B4A5BF3BA69B340470B17DBF0265938E28CF124574AC00F58C5602C95A'; 'es-ES.netagent' = '200E0793A9DA857F1279EC480394748891DCA37BF25D998D99A19961354CEB1C' }
 $script:I18N_PackBase = 'https://raw.githubusercontent.com/dasehe/ittoolbox'
 $script:AI_PackFail   = @{}
 
@@ -585,6 +585,26 @@ function AI-TrAdd([string]$En, [string]$Tr) {
     $script:AI_TrTpl += ,@{ Rx = (New-Object System.Text.RegularExpressions.Regex($rx, 'Singleline')); Idx = @($idx); Out = $Tr; Len = $lit }
 }
 
+# Input vocabulary: words the user types in the pack's language (intent routing, yes/no, aliases). The program source
+# only holds English; a language pack may carry a "vocab" object { name: regex-fragment } that extends or replaces them.
+$script:AI_Vocab = @{}
+function AI-VocabAdd($Pack) {
+    if ($null -eq $Pack -or $null -eq $Pack.vocab) { return }
+    foreach ($pr in $Pack.vocab.PSObject.Properties) { $script:AI_Vocab[[string]$pr.Name] = [string]$pr.Value }
+}
+# English pattern plus (alternation) the pack's extra words for <Name>, if any.
+function AI-VocabRx([string]$Name, [string]$English) {
+    $x = $script:AI_Vocab[$Name]
+    if ($x) { return "$English|$x" }
+    return $English
+}
+# Whole pattern for <Name>: the pack's version (which also covers the English forms) or the English default.
+function AI-Vocab([string]$Name, [string]$English) {
+    $x = $script:AI_Vocab[$Name]
+    if ($x) { return $x }
+    return $English
+}
+
 # Adds the translations of an on-demand module (pack "<lang>.<name>", e.g. es-ES.netagent) to the tables.
 # Only for a language that has such a pack (English has none). If it cannot be had, English is kept and the
 # reason is shown (AI-PackPath). Returns $true when the module texts are translated.
@@ -595,16 +615,17 @@ function AI-TrLoadModule {
     $pk = AI-PackRead -Lang $key -LocalOnly:$LocalOnly
     if ($null -eq $pk -or $null -eq $pk.text) { return $false }
     foreach ($p in @($pk.text)) { AI-TrAdd ([string]$p[0]) ([string]$p[1]) }
+    AI-VocabAdd $pk
     $script:AI_TrTpl = @($script:AI_TrTpl | Sort-Object { -[int]$_.Len })
     $script:AI_TrActive = $true
     return $true
 }
 
 function AI-TrLoad([string]$Lang, [switch]$LocalOnly) {
-    $script:AI_TrExact = @{}; $script:AI_TrTpl = @()
+    $script:AI_TrExact = @{}; $script:AI_TrTpl = @(); $script:AI_Vocab = @{}
     if (AI-PackHas $Lang) {
         $pk = AI-PackRead -Lang $Lang -LocalOnly:$LocalOnly
-        if ($null -ne $pk -and $null -ne $pk.text) { foreach ($p in @($pk.text)) { AI-TrAdd ([string]$p[0]) ([string]$p[1]) } }
+        if ($null -ne $pk -and $null -ne $pk.text) { foreach ($p in @($pk.text)) { AI-TrAdd ([string]$p[0]) ([string]$p[1]) }; AI-VocabAdd $pk }
     }
     if ($script:NA_Loaded -and (AI-PackHas "$Lang.netagent")) { [void](AI-TrLoadModule -Name 'netagent' -Lang $Lang -LocalOnly:$LocalOnly) }
     $f = AI-I18nFile $Lang
@@ -666,6 +687,7 @@ function AI-ApplyLanguage {
     }
     if (-not (Test-Path 'function:global:Write-Host')) {
         $global:AI_TrHook = { param($t) AI-Tr $t }
+        $global:AI_YesHook = { param($p, $r) AI-NormYes $p $r }
         function global:Write-Host {
             [CmdletBinding()]
             param([Parameter(Position = 0, ValueFromRemainingArguments = $true)][object[]]$Object, [object]$Separator, [System.ConsoleColor]$ForegroundColor, [System.ConsoleColor]$BackgroundColor, [switch]$NoNewline)
@@ -683,7 +705,9 @@ function AI-ApplyLanguage {
             $a = @{}
             if ($AsSecureString) { $a.AsSecureString = $true }
             if ($null -ne $Prompt) { $a.Prompt = $(if ($Prompt -is [string]) { & $global:AI_TrHook $Prompt } else { $Prompt }) }
-            Microsoft.PowerShell.Utility\Read-Host @a
+            $r = Microsoft.PowerShell.Utility\Read-Host @a
+            if (-not $AsSecureString -and $Prompt -is [string] -and $global:AI_YesHook) { return (& $global:AI_YesHook $Prompt $r) }
+            return $r
         }
     }
 }
@@ -2112,8 +2136,16 @@ $script:AI_ArgHints = "Common silent arguments: NSIS '/S' | Inno Setup '/VERYSIL
 
 # Prerequisite from the args (prereq_app / prereq_type + prereq_id + prereq_params).
 # Returns @{ Prereq; Needs; Error; Set } ; Set = $false when the args say nothing about it.
-# "none" in any language the user may use: ninguno / none / no / sin / nada / n/a / -
-function AI-IsNone($v) { return ([string]$v -match '(?i)^\s*(none|ninguno|ninguna|ningun|nada|no|sin|n/?a|nil|null|-+|\(?none\)?|\(?ninguno\)?|no (one|prereq\w*|requisit\w*|args?|arguments?|parameters?)|sin (requisito|argumentos?|parametros?)\w*|ning\S+ (argumento|requisito|app)\w*.*)\s*$') }
+# "none" as typed by the user: none / no / n/a / - (a language pack extends it through its vocab)
+# yes answer to a prompt (a language pack extends it through its vocab)
+# A yes/no prompt (y/N, [Y/n]) answered with the pack's word for yes (e.g. "si") is handed to the code as "y",
+# because the program source only knows English answers.
+function AI-NormYes([string]$Prompt, $Answer) {
+    if ($Prompt -match '(?i)[\[\(]y/n[\]\)]' -and ([string]$Answer) -match (AI-Vocab 'yes' '^\s*(y|yes)\s*$')) { return 'y' }
+    return $Answer
+}
+function AI-IsYes($a) { return ([string]$a -match (AI-Vocab 'yes' '^\s*(y|yes)\s*$')) }
+function AI-IsNone($v) { return ([string]$v -match (AI-Vocab 'none' '(?i)^\s*(none|no|n/?a|nil|null|-+|\(?none\)?|no (one|prereq\w*|requisit\w*|args?|arguments?|parameters?))\s*$')) }
 
 function AI-PrereqFrom($a, [bool]$ParamsDecided) {
     $res = @{ Prereq = @{ Type = 'None'; ID = ''; Params = '' }; Needs = @(); Error = ''; Set = $false }
@@ -2406,7 +2438,7 @@ function AI-BuildActionsExtra {
         return $r.Detail
     } {
         param($a)
-        $op = switch -regex ([string]$a.operation) { '^(?i)list|ls|lista' { 'List' } '^(?i)mkdir|carpeta|folder' { 'Mkdir' } '^(?i)new|crea' { 'NewFile' } '^(?i)ren' { 'Rename' } '^(?i)del|elim|borr' { 'Delete' } '^(?i)down|desc' { 'Download' } default { 'List' } }
+        $op = switch -regex ([string]$a.operation) { (AI-VocabRx 'op.list' '^(?i)list|ls') { 'List' } (AI-VocabRx 'op.mkdir' '^(?i)mkdir|folder') { 'Mkdir' } (AI-VocabRx 'op.new' '^(?i)new') { 'NewFile' } '^(?i)ren' { 'Rename' } (AI-VocabRx 'op.delete' '^(?i)del') { 'Delete' } (AI-VocabRx 'op.download' '^(?i)down') { 'Download' } default { 'List' } }
         $pc = @(ConvertTo-ComputerList ([string]$a.computer)) | Select-Object -First 1; if (-not $pc) { return @{ Error = 'Give a valid computer name.' } }
         $path = "$($a.path)".Trim(); if ($path -and -not (Test-FleetDestPath $path)) { return @{ Error = 'The path must be absolute (C:\Folder).' } }
         if ($op -ne 'List' -and -not $path) { return @{ Error = 'Give the remote path.' } }
@@ -2878,10 +2910,10 @@ $script:AI_ExitWin = @{
     1 = @('fail', 'Generic installer error', 'Usually a wrong silent argument. Check the app''s arguments (help_topic installer_args).')
     2 = @('fail', 'File not found', 'The download may be incomplete or the URL no longer exists.')
     3 = @('fail', 'Path not found', '')
-    5 = @('fail', 'Acceso denegado', 'Run ITToolBox as Administrator and check antivirus/permissions.')
+    5 = @('fail', 'Access denied', 'Run ITToolBox as Administrator and check antivirus/permissions.')
     87 = @('fail', 'Incorrect parameter', 'Check the app''s silent arguments.')
     112 = @('fail', 'Not enough disk space', 'Free up space on the system or target drive.')
-    740 = @('fail', 'Requiere elevacion', 'Run ITToolBox as Administrator.')
+    740 = @('fail', 'Elevation required', 'Run ITToolBox as Administrator.')
     1223 = @('fail', 'Cancelled (UAC denied or window closed)', 'Launch it again and accept the permission prompt.')
     1601 = @('fail', 'The Windows Installer service is not available', 'Restart the machine or run: msiexec /regserver')
     1602 = @('fail', 'Installation cancelled by the user', '')
@@ -2907,7 +2939,7 @@ $script:AI_ExitWinget = @{
     '8A150004' = @('fail', 'winget: invalid package manifest', 'Try later or with another package.')
     '8A150006' = @('fail', 'winget: could not run the installer', 'Run as Administrator.')
     '8A150008' = @('fail', 'winget: download failed', 'Check the connection, proxy or firewall.')
-    '8A15000B' = @('fail', 'winget: fuentes invalidas', 'winget source reset --force')
+    '8A15000B' = @('fail', 'winget: invalid sources', 'winget source reset --force')
     '8A150010' = @('fail', 'winget: no applicable installer for this system', 'Architecture or Windows version not compatible with that package.')
     '8A150011' = @('fail', 'winget: the installer hash does not match', 'Damaged download or outdated manifest. Retry later.')
     '8A150014' = @('fail', 'winget: no package found with that ID', 'Check the ID (search_winget).')
@@ -2975,7 +3007,7 @@ function AI-Capture([scriptblock]$Block) {
     return @($buf)
 }
 
-# Reads the real outcome from the engine messages. Returns @{ Status = OK|YA|FALLO|SIN_CONFIRMAR; Code; Info }
+# Reads the real outcome from the engine messages. Returns @{ Status = OK|ALREADY|FAILED|UNCONFIRMED; Code; Info }
 function AI-ParseOutcome([string[]]$Lines) {
     $txt = ($Lines -join "`n")
     $code = $null
@@ -2983,14 +3015,14 @@ function AI-ParseOutcome([string[]]$Lines) {
     if ($ms.Count -gt 0) { $code = [int64]$ms[$ms.Count - 1].Groups[1].Value }
     $info = $null
     if ($null -ne $code) { $info = AI-ExitInfo $code }
-    $status = 'SIN_CONFIRMAR'
-    if ($txt -match '(?i)not found in windows registry') { return @{ Status = 'NO_INSTALADA'; Code = $null; Info = $null } }
+    $status = 'UNCONFIRMED'
+    if ($txt -match '(?i)not found in windows registry') { return @{ Status = 'NOT_INSTALLED'; Code = $null; Info = $null } }
     if ($info) {
-        if ($info.Kind -eq 'ok') { $status = $(if ($txt -match '(?i)already installed' -or $info.Meaning -match '(?i)ya esta|already installed|already up to date') { 'YA' } else { 'OK' }) }
-        else { $status = 'FALLO' }
-    } elseif ($txt -match '(?i)already installed') { $status = 'YA' }
+        if ($info.Kind -eq 'ok') { $status = $(if ($txt -match '(?i)already installed' -or $info.Meaning -match '(?i)already installed|already up to date') { 'ALREADY' } else { 'OK' }) }
+        else { $status = 'FAILED' }
+    } elseif ($txt -match '(?i)already installed') { $status = 'ALREADY' }
     elseif ($txt -match '(?i)installed successfully|script executed|uninstalled successfully|successfully uninstalled|removed successfully|uninstall(ed)? complete') { $status = 'OK' }
-    elseif ($txt -match '(?i)\b(error|failed|could not|cannot|not found)\b') { $status = 'FALLO' }
+    elseif ($txt -match '(?i)\b(error|failed|could not|cannot|not found)\b') { $status = 'FAILED' }
     return @{ Status = $status; Code = $code; Info = $info }
 }
 
@@ -3020,24 +3052,24 @@ function AI-RunApp([string]$Verb, $App) {
                 for ($n = 0; $n -lt $rn.Names.Count; $n++) { Write-Host ("    {0}) {1}" -f ($n + 1), $rn.Names[$n]) }
                 $r = Read-Host "  Number to uninstall (0 = cancel)"
                 $ix = 0; if ([int]::TryParse($r, [ref]$ix) -and $ix -ge 1 -and $ix -le $rn.Names.Count) { $pick = $rn.Names[$ix - 1] }
-                else { return @{ Status = 'FALLO'; Text = "$($App.Name): CANCELLED by the user (no match chosen). Do not retry unless they ask." } }
+                else { return @{ Status = 'FAILED'; Text = "$($App.Name): CANCELLED by the user (no match chosen). Do not retry unless they ask." } }
             }
             $App = @{}; foreach ($k in $orig.Keys) { $App[$k] = $orig[$k] }; $App['Name'] = $pick
         }
     }
     $lines = AI-Capture { if ($Verb -eq 'install') { Install-App -App $App } else { Uninstall-App -App $App } }
     $o = AI-ParseOutcome $lines
-    $label = switch ($o.Status) { 'OK' { 'OK' } 'YA' { 'WAS ALREADY INSTALLED / NO CHANGES' } 'FALLO' { 'FALLO' } 'NO_INSTALADA' { 'WAS NOT INSTALLED (not in the Windows registry; nothing to uninstall, not a permissions error)' } default { 'UNCONFIRMED (the result could not be read)' } }
+    $label = switch ($o.Status) { 'OK' { 'OK' } 'ALREADY' { 'WAS ALREADY INSTALLED / NO CHANGES' } 'FAILED' { 'FAILED' } 'NOT_INSTALLED' { 'WAS NOT INSTALLED (not in the Windows registry; nothing to uninstall, not a permissions error)' } default { 'UNCONFIRMED (the result could not be read)' } }
     $msg = "$($orig.Name): $label"
     if ($o.Info) { $msg += " - " + (AI-ExitText $o.Info) }
-    if ($o.Status -eq 'FALLO') {
+    if ($o.Status -eq 'FAILED') {
         Write-Host ''
         Write-Host "  [!] $($App.Name) did NOT complete." -ForegroundColor Red
         if ($o.Info) {
             Write-Host "      Code $($o.Info.Code) ($(AI-CodeTag $o.Info)): $($o.Info.Meaning)" -ForegroundColor Yellow
             if ($o.Info.Hint) { Write-Host "      $($o.Info.Hint)" -ForegroundColor Gray }
         }
-    } elseif ($o.Status -eq 'NO_INSTALADA') {
+    } elseif ($o.Status -eq 'NOT_INSTALLED') {
         Write-Host "  [i] $($App.Name): not installed in Windows; nothing to uninstall." -ForegroundColor Yellow
     } elseif ($o.Info -and ($o.Info.Meaning -match '(?i)reinici|restart')) {
         Write-Host "  [i] $($App.Name): $($o.Info.Meaning). $($o.Info.Hint)" -ForegroundColor Yellow
@@ -3055,8 +3087,8 @@ function AI-RunApps([string]$Verb, $Apps) {
             $res += (AI-RunApp $Verb $x)
         }
     } finally { Complete-Progress -Id 2 }
-    $fail = @($res | Where-Object { $_.Status -eq 'FALLO' }).Count
-    $unk = @($res | Where-Object { $_.Status -eq 'SIN_CONFIRMAR' }).Count
+    $fail = @($res | Where-Object { $_.Status -eq 'FAILED' }).Count
+    $unk = @($res | Where-Object { $_.Status -eq 'UNCONFIRMED' }).Count
     $head = "REAL result ($(@($res).Count) app(s)): " + $(if ($fail -eq 0 -and $unk -eq 0) { 'no errors (those marked WAS NOT INSTALLED need no action; do not invent causes such as permissions).' } else { "$fail with FAILURE, $unk unconfirmed. Do NOT say what failed was installed/uninstalled; explain the code and propose the next step (retry, prerequisite, arguments, run as Administrator)." })
     return ($head + "`n" + ((@($res | ForEach-Object { $_.Text })) -join "`n"))
 }
@@ -3073,6 +3105,8 @@ function AI-WgForce([string]$Id) {
 }
 
 # Cause of a failed winget run: ELEV (installer refuses admin), HASH, INUSE, OTHER
+# NOTE: winget / Windows print their messages in the OS language, so the patterns below also match the Spanish
+# wording that a Spanish Windows emits (parsing of foreign output, not program text).
 function AI-WgCause([string]$Txt) {
     if ($Txt -match '(?i)hash del instalador no coincide|hash does not match|installer hash') { return 'HASH' }
     if ($Txt -match '(?i)user scope cannot be uninstalled|ambito de usuario|contexto de administrador|administrator context|cannot be (run|executed) .{0,30}administrator|salida:\s*23\b|exit code:\s*23\b') { return 'ELEV' }
@@ -3153,7 +3187,7 @@ function AI-LastResort([string]$Id, [string]$Name, [bool]$Unel) {
     Write-Host "  [DANGER] LAST RESORT for $Id : UNINSTALL and INSTALL again." -ForegroundColor Red
     Write-Host "  You may lose the app's settings; if the reinstall fails, the app would stay uninstalled." -ForegroundColor Red
     $ans = (Read-Host "  Type YES to allow it (anything else = no)").Trim().ToLowerInvariant()
-    if ($ans -notin @('si', 'yes', 'y')) { return @{ Status = 'FALLO'; Text = "${Id}: still failing; the user did NOT authorize the last resort (uninstall and reinstall)." } }
+    if (-not (AI-IsYes $ans)) { return @{ Status = 'FAILED'; Text = "${Id}: still failing; the user did NOT authorize the last resort (uninstall and reinstall)." } }
     [void](AI-OfferClose $Id $Name)
     $ua = '--accept-source-agreements'
     $code = $null
@@ -3166,7 +3200,7 @@ function AI-LastResort([string]$Id, [string]$Name, [bool]$Unel) {
         $code = (AI-WgForce $Id).Code
     }
     if ($code -eq 0) { return @{ Status = 'OK'; Text = "${Id}: OK (last resort: uninstalled and reinstalled)" } }
-    return @{ Status = 'FALLO'; Text = "${Id}: FAILED after uninstalling and reinstalling (install code: $code). It may have been left UNINSTALLED: check with check_installed." }
+    return @{ Status = 'FAILED'; Text = "${Id}: FAILED after uninstalling and reinstalling (install code: $code). It may have been left UNINSTALLED: check with check_installed." }
 }
 
 # EXTREME: installer hash differs from winget's manifest (vendor changed the installer). Installs ignoring the hash check,
@@ -3177,7 +3211,7 @@ function AI-HashOverride([string]$Id, [string]$Name) {
     Write-Host "  Installing while ignoring the hash does NOT verify the integrity of the downloaded installer." -ForegroundColor Red
     Write-Host "  Only reasonable if you trust the vendor (the official installer often changes before the manifest)." -ForegroundColor Red
     $ans = (Read-Host "  Type YES to install ignoring the hash (anything else = no)").Trim().ToLowerInvariant()
-    if ($ans -notin @('si', 'yes', 'y')) { return @{ Status = 'FALLO'; Text = "${Id}: wrong hash; the user did NOT authorize ignoring the hash. Options: update from the app itself or wait for the manifest." } }
+    if (-not (AI-IsYes $ans)) { return @{ Status = 'FAILED'; Text = "${Id}: wrong hash; the user did NOT authorize ignoring the hash. Options: update from the app itself or wait for the manifest." } }
     [void](AI-OfferClose $Id $Name)
     $ua = '--accept-source-agreements --accept-package-agreements'
     $code = $null
@@ -3196,7 +3230,7 @@ function AI-HashOverride([string]$Id, [string]$Name) {
         [void](AI-Capture { & winget settings --disable InstallerHashOverride })
     }
     if ($code -eq 0) { return @{ Status = 'OK'; Text = "${Id}: OK (installed ignoring hash verification, authorized by the user)" } }
-    return @{ Status = 'FALLO'; Text = "${Id}: FAILED even ignoring the hash (code $code). If it was uninstalled, check with check_installed." }
+    return @{ Status = 'FAILED'; Text = "${Id}: FAILED even ignoring the hash (code $code). If it was uninstalled, check with check_installed." }
 }
 
 # Package that refuses Administrator: force-install without admin; if it still fails, offer the last resort (also without admin).
@@ -3224,7 +3258,7 @@ function AI-FindProcs([string]$Id, [string]$Name) {
 }
 
 function AI-WingetUpgradeOne([string]$Id, [bool]$Force, [string]$Name = '') {
-    if ($Id -notmatch '^[A-Za-z0-9][\w.+\-]*$') { return @{ Status = 'FALLO'; Text = "${Id}: invalid ID"; Elev = $false } }
+    if ($Id -notmatch '^[A-Za-z0-9][\w.+\-]*$') { return @{ Status = 'FAILED'; Text = "${Id}: invalid ID"; Elev = $false } }
     $r = $null
     if (-not $Force) {
         $global:LASTEXITCODE = 0
@@ -3233,7 +3267,7 @@ function AI-WingetUpgradeOne([string]$Id, [bool]$Force, [string]$Name = '') {
         if ($r.Code -eq 0 -or $r.Code -eq -1978335189) { return @{ Status = 'OK'; Text = "${Id}: OK (updated or already up to date)"; Elev = $false } }
         $cause = AI-WgCause ($r.Lines -join "`n")
         if ($cause -eq 'ELEV' -and (AI-IsAdmin)) { return (AI-UserPath $Id $Name) }
-        if ($cause -in @('INUSE', 'HASH')) { return @{ Status = 'FALLO'; Text = "${Id}: FAILED - " + (AI-WgCauseText $cause); Elev = $false } }
+        if ($cause -in @('INUSE', 'HASH')) { return @{ Status = 'FAILED'; Text = "${Id}: FAILED - " + (AI-WgCauseText $cause); Elev = $false } }
     }
     Write-Host "  [i] $Id : installing with --force..." -ForegroundColor Yellow
     $f = AI-WgForce $Id
@@ -3251,9 +3285,9 @@ function AI-WingetUpgradeOne([string]$Id, [bool]$Force, [string]$Name = '') {
                 Start-Sleep -Seconds 3
                 $f2 = AI-WgForce $Id
                 if ($f2.Code -eq 0) { return @{ Status = 'OK'; Text = "${Id}: OK (app closed and reinstalled with --force)"; Elev = $false } }
-                return @{ Status = 'FALLO'; Text = "${Id}: FAILED after closing the app and retrying (code $($f2.Code))."; Elev = $false }
+                return @{ Status = 'FAILED'; Text = "${Id}: FAILED after closing the app and retrying (code $($f2.Code))."; Elev = $false }
             }
-            return @{ Status = 'FALLO'; Text = "${Id}: FAILED - in use; the user did NOT want to close it. They can close it manually and ask to retry."; Elev = $false }
+            return @{ Status = 'FAILED'; Text = "${Id}: FAILED - in use; the user did NOT want to close it. They can close it manually and ask to retry."; Elev = $false }
         }
     }
     $t = "${Id}: FAILED - " + (AI-WgCauseText $c2)
@@ -3262,7 +3296,7 @@ function AI-WingetUpgradeOne([string]$Id, [bool]$Force, [string]$Name = '') {
     $t += AI-LogTail ($f.Lines -join "`n")
     if ($c2 -ne 'HASH') { $lr = AI-LastResort $Id $Name $false; return @{ Status = $lr.Status; Text = $t + ' || ' + $lr.Text; Elev = $false } }
     if ($c2 -eq 'HASH') { $ho = AI-HashOverride $Id $Name; return @{ Status = $ho.Status; Text = $t + ' || ' + $ho.Text; Elev = $false } }
-    return @{ Status = 'FALLO'; Text = $t; Elev = $false }
+    return @{ Status = 'FAILED'; Text = $t; Elev = $false }
 }
 
 # winget upgrade --all (as the classic option [3]); failed packages are recovered the way the menu does:
@@ -3285,7 +3319,7 @@ function AI-WingetUpgradeAll {
         $okTxt = $b.Text -match '(?i)instalado correctamente|successfully installed|instalaci.{1,4}n correcta'
         $failTxt = $b.Text -match '(?i)salida:\s*-?\d+|exit code:\s*-?\d+|cannot be uninstalled|no coincide|does not match|otra aplicaci|failed|fall.{1,3}\b|error'
         if ($okTxt -and -not $failTxt) { $res += @{ Status = 'OK'; Text = "$($b.Name) ($id): OK" }; continue }
-        if (-not $failTxt) { $res += @{ Status = 'SIN_CONFIRMAR'; Text = "$($b.Name) ($id): UNCONFIRMED (the output does not indicate success)" }; continue }
+        if (-not $failTxt) { $res += @{ Status = 'UNCONFIRMED'; Text = "$($b.Name) ($id): UNCONFIRMED (the output does not indicate success)" }; continue }
         $cause = AI-WgCause $b.Text
         $r = AI-WingetUpgradeOne $id $true $b.Name
         if ($r.Status -eq 'ELEV') { $elev += "$($b.Name) ($id)" }
@@ -3298,7 +3332,7 @@ function AI-WingetUpgradeAll {
     $i = AI-ExitInfo $ec
     $head = "winget upgrade --all termino: $(AI-ExitText $i)"
     if ($res.Count -eq 0) { return $head + "`nNo package was detected in the output (there may be no updates)." }
-    $nf = @($res | Where-Object { $_.Status -eq 'FALLO' }).Count
+    $nf = @($res | Where-Object { $_.Status -eq 'FAILED' }).Count
     $out = "$head`nREAL result per package ($($res.Count)): $nf FAILED. Those marked ELEV were delegated to the non-admin pass (separate window, its result is shown there: do not claim they were updated). Summarize ONLY this.`n" + ((@($res | ForEach-Object { $_.Text })) -join "`n")
     return $out
 }
@@ -3326,21 +3360,21 @@ function AI-SelectTools([string]$UserText) {
     $sel = @('show_status', 'list_apps', 'app_info', 'list_categories', 'check_installed', 'list_packs', 'show_pack', 'open_menu', 'find_in_script', 'call_function', 'help_topic', 'explain_error_code')
     $t = $UserText.ToLowerInvariant()
     $rules = @(
-        @{ re = 'wifi|wi-fi|wlan|bssid|ssid|\bap\b|ping|traceroute|tracert|dns|puerto|port|nmap|escane|scan|red\b|network|router|gateway|latencia|latency|ip\b|ips\b|internet|preset|netagent|conexion|connection|firewall|arp|mtu';  add = @('netagent_list', 'netagent_run') },
-        @{ re = 'actualiz|upgrade|update|forzad|force'; add = @('pending_upgrades', 'upgrade_all', 'upgrade_apps') },
-        @{ re = 'instal|descarg|pon(er|me)|quiero|necesito|winget|busca|desinstal|quita|elimin|borra|remove|uninstall|install|download|need|want|search|find|delete|get'; add = @('install_apps', 'uninstall_apps', 'install_category', 'search_winget', 'pending_upgrades', 'upgrade_all', 'upgrade_apps', 'add_app', 'run_script_source') },
-        @{ re = 'pack|lista|grupo|conjunto'; add = @('install_pack', 'uninstall_pack', 'create_pack', 'add_to_pack', 'remove_from_pack', 'delete_pack', 'rename_pack', 'export_data', 'import_data') },
-        @{ re = 'histor|registro|log\b|inventar|inventory|versi[oo]n|programad|schedul|tarea|task|remot|otros (pc|equipos)|other pcs|equipos|winrm|deploy|desplieg|nocturn|nightly|agente|agent|orquest|descubr|discover|fleet|flota|apag|reinici|credencial|credential|explor|carpeta|folder|envia.*archiv|send.*file|copia.*archiv|shutdown|restart|reboot|wake|encend|enciende|remote box'; add = @('show_history', 'inventory_report', 'list_scheduled_tasks', 'schedule_task', 'delete_scheduled_task', 'deploy_apps', 'discover_pcs', 'agent_mode', 'remote_power', 'orchestrator_mode', 'pcs_to_wol', 'send_files', 'list_credentials', 'remote_files') },
-        @{ re = 'cat[a]?logo|categor|a[nn]ad|agreg|edit|cambi|modific|renombr|mueve|mover|borra|elimin|url|exe|msi|requisito|prerequisito|argumento|par[a]?metro|depend|reset|vaciar|catalog|add|change|modify|rename|move|delete|requirement|prereq|argument|param|empty'; add = @('add_app', 'search_winget', 'edit_app', 'delete_apps', 'move_apps', 'rename_category', 'delete_category', 'reset_database') },
-        @{ re = 'export|import|json|copia|backup|sincron|sync|base de datos|archivo|fichero|espejo|fusion|merge|database|file|mirror'; add = @('export_data', 'import_data', 'sync_catalog', 'get_sync_settings', 'set_sync_settings') },
-        @{ re = 'wol|wake|enciende|despierta|arranca|lan|mac|dispositivo|device|turn on|power on'; add = @('list_wol', 'wake_devices', 'add_wol_device', 'edit_wol_device', 'delete_wol_devices', 'edit_wol_pack', 'export_data', 'import_data') },
-        @{ re = 'script|powershell|ps1|biblioteca|codigo|library|code'; add = @('list_scripts', 'run_library_script', 'add_script', 'edit_script', 'delete_scripts', 'export_data', 'import_data', 'run_script_source') },
-        @{ re = 'servidor|server|http|servicio|service|segundo plano|background|puerto|port|matar|kill|detener|stop|carpeta|folder|ollama'; add = @('service_status', 'service_control') },
-        @{ re = 'restablecer|resetear|reset|limpiar todo|limpia todo|borrar todo|borra todo|de fabrica|factory|wipe|clean everything'; add = @('factory_reset') },
-        @{ re = 'inicio|iniciar|arranque|arrancar|ajuste|config|startup|setting'; add = @('get_sync_settings', 'set_sync_settings') },
-        @{ re = 'error|codigo|c[o]?digo|fall|1603|0x|significa|por que|porque|code|mean|fail|why'; add = @('explain_error_code') },
-        @{ re = 'idioma|language|ingles|english|spanish|espanol|castellano|traduc|translat|lengua'; add = @('set_language') },
-        @{ re = 'modelo|proveedor|ollama|lm studio|lmstudio|openai|ia\b|red\b|model|provider|network|ai\b'; add = @('list_models', 'switch_model', 'list_providers', 'switch_provider') }
+        @{ re = (AI-VocabRx 'intent.0' 'wifi|wi-fi|wlan|bssid|ssid|\bap\b|ping|traceroute|tracert|dns|port|nmap|scan|network|router|gateway|latency|ip\b|ips\b|internet|preset|netagent|connection|firewall|arp|mtu');  add = @('netagent_list', 'netagent_run') },
+        @{ re = (AI-VocabRx 'intent.1' 'upgrade|update|force'); add = @('pending_upgrades', 'upgrade_all', 'upgrade_apps') },
+        @{ re = (AI-VocabRx 'intent.2' 'instal|winget|remove|uninstall|install|download|need|want|search|find|delete|get'); add = @('install_apps', 'uninstall_apps', 'install_category', 'search_winget', 'pending_upgrades', 'upgrade_all', 'upgrade_apps', 'add_app', 'run_script_source') },
+        @{ re = (AI-VocabRx 'intent.3' 'pack'); add = @('install_pack', 'uninstall_pack', 'create_pack', 'add_to_pack', 'remove_from_pack', 'delete_pack', 'rename_pack', 'export_data', 'import_data') },
+        @{ re = (AI-VocabRx 'intent.4' 'log\b|inventory|schedul|task|remot|other pcs|winrm|deploy|nightly|agent|discover|fleet|credential|folder|send.*file|shutdown|restart|reboot|wake|encend|remote box'); add = @('show_history', 'inventory_report', 'list_scheduled_tasks', 'schedule_task', 'delete_scheduled_task', 'deploy_apps', 'discover_pcs', 'agent_mode', 'remote_power', 'orchestrator_mode', 'pcs_to_wol', 'send_files', 'list_credentials', 'remote_files') },
+        @{ re = (AI-VocabRx 'intent.5' 'edit|url|exe|msi|reset|catalog|add|change|modify|rename|move|delete|requirement|prereq|argument|param|empty'); add = @('add_app', 'search_winget', 'edit_app', 'delete_apps', 'move_apps', 'rename_category', 'delete_category', 'reset_database') },
+        @{ re = (AI-VocabRx 'intent.6' 'export|import|json|backup|sync|merge|database|file|mirror'); add = @('export_data', 'import_data', 'sync_catalog', 'get_sync_settings', 'set_sync_settings') },
+        @{ re = (AI-VocabRx 'intent.7' 'wol|wake|lan|mac|device|turn on|power on'); add = @('list_wol', 'wake_devices', 'add_wol_device', 'edit_wol_device', 'delete_wol_devices', 'edit_wol_pack', 'export_data', 'import_data') },
+        @{ re = (AI-VocabRx 'intent.8' 'script|powershell|ps1|library|code'); add = @('list_scripts', 'run_library_script', 'add_script', 'edit_script', 'delete_scripts', 'export_data', 'import_data', 'run_script_source') },
+        @{ re = (AI-VocabRx 'intent.9' 'server|http|service|background|port|kill|stop|folder|ollama'); add = @('service_status', 'service_control') },
+        @{ re = (AI-VocabRx 'intent.10' 'reset|factory|wipe|clean everything'); add = @('factory_reset') },
+        @{ re = (AI-VocabRx 'intent.11' 'config|startup|setting'); add = @('get_sync_settings', 'set_sync_settings') },
+        @{ re = (AI-VocabRx 'intent.12' 'error|1603|0x|code|mean|fail|why'); add = @('explain_error_code') },
+        @{ re = (AI-VocabRx 'intent.13' 'language|english|spanish|translat'); add = @('set_language') },
+        @{ re = (AI-VocabRx 'intent.14' 'ollama|lm studio|lmstudio|openai|model|provider|network|ai\b'); add = @('list_models', 'switch_model', 'list_providers', 'switch_provider') }
     )
     foreach ($r in $rules) { if ($t -match $r.re) { $sel += $r.add } }
     if ($t -match 'actualiz|upgrade|update' -and $t -notmatch 'instal|a[nn]ad|agreg|cat[a]?logo|busca|add|search|catalog') { $sel = @($sel | Where-Object { $_ -notin @('add_app', 'add_app_winget', 'add_app_url', 'search_winget', 'install_apps') }) }
@@ -3507,7 +3541,7 @@ function AI-AgentTurn([string]$UserText) {
     [void]$script:AI_History.Add(@{ role = 'user'; content = $UserText })
     AI-TrimHistory
     # winget / MS Store search only when the user asks for it or accepts the offer
-    $script:AI_AllowWinget = ($UserText -match '(?i)winget|store|tienda|busca|buscar|search|find|agrega|agregar|anade|anadir|a.ade|a.adir|add|nueva app|new app|^\s*(s.?|y|vale|ok|dale|yes|yeah|sure|claro|adelante|go ahead)\W*$')
+    $script:AI_AllowWinget = ($UserText -match (AI-VocabRx 'winget' '(?i)winget|store|search|find|add|new app|^\s*(y|ok|yes|yeah|sure|go ahead)\W*$'))
     $names = AI-SelectTools $UserText
     $tools = AI-ToolsFor $names
     $max = [int]$script:AI_State.MaxSteps; if ($max -lt 1) { $max = 6 }
@@ -3754,7 +3788,7 @@ function AI-SelfTest {
     $i1 = AI-ExitInfo 1603; $i2 = AI-ExitInfo -1978335212; $i3 = AI-ExitInfo 3010; $i4 = AI-ExitInfo 987654
     T 'codes: MSI 1603 / winget -1978335212 / 3010 ok / unknown' ($i1.Kind -eq 'fail' -and $i2.Meaning -match 'ID' -and $i3.Kind -eq 'ok' -and $i4.Kind -eq 'unknown' -and $i2.Hex -eq '0x8A150014')
     $o = AI-ParseOutcome @('Running silent installer (msi)...', '[!]  Installer finished with exit code 1603.')
-    T 'real result: exit code 1603 = FAILED' ($o.Status -eq 'FALLO')
+    T 'real result: exit code 1603 = FAILED' ($o.Status -eq 'FAILED')
     $o = AI-ParseOutcome @('Installed successfully: X')
     T 'real result: Installed successfully = OK' ($o.Status -eq 'OK')
     T 'i18n: English loads no translation' ((AI-PackPath -Lang 'en-US') -eq '' -and -not (AI-PackHas 'en-US'))

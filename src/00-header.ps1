@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.38.1
+    ITToolBox v4.39.0
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -61,6 +61,18 @@
                    Description, Code }
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
+
+    CHANGELOG v4.39.0:
+      CHG   The source is English only. The Spanish words the program used to understand while typing (yes / no / none,
+            intent routing of the AI assistant, data-section names, NetAgent natural-language commands and slash command
+            names, spreadsheet header words, prompt words read by the web page) moved out of the code into the "vocab"
+            part of the language packs (es-ES.json, es-ES.netagent.json), which is only loaded when the program is in
+            Spanish. Internal status codes and the cancel message are English too. What stays Spanish in the source is
+            only the parsing of messages that Windows / winget / netsh print in the OS language, the names a user may
+            type for a language and the legacy Spanish keys of old data files.
+      CHG   A yes/no prompt ((y/N), [Y/n]) answered with the pack's word for yes ("si") now works in the console.
+      FIX   NetAgent slash commands are English (/help, /actions, /files, /interface, /model...); Spanish names keep
+            working in Spanish mode through the pack.
 
     CHANGELOG v4.38.1:
       FIX   The TrustedHosts question of the web page (4.37.3) did not appear when the WinRM service was

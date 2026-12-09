@@ -201,7 +201,7 @@ function Show-InventoryReport {
     Write-Host " CSV : $($r.Csv)" -ForegroundColor Gray
     Write-Host " HTML: $($r.Html)" -ForegroundColor Gray
     Write-ItbHistory -Action 'Inventory' -Result 'OK' -Detail ("{0} apps, {1} installed, {2} updates" -f $r.Total, $r.Installed, $r.Updates)
-    if ((Read-Host " Open the HTML report? (Y/N)").Trim().ToUpper() -in @('Y', 'S')) { try { Start-Process -FilePath $r.Html } catch { } }
+    if ((Read-Host " Open the HTML report? (Y/N)").Trim().ToUpper() -in @('Y')) { try { Start-Process -FilePath $r.Html } catch { } }
 }
 
 # ---- scheduled tasks -------------------------------------------------------------------
