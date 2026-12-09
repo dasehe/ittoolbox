@@ -513,7 +513,8 @@ Check 'netagent i18n: English module texts, Spanish through the es-ES pack' {
 Check 'netagent module self-test (parsers, regexes, English commands)' {
     if ($PSVersionTable.PSVersion.Major -ge 6 -and -not $IsWindows) { return $true }   # it runs powershell.exe: checked on the Windows test VM
     $o = (NA-SelfTest *>&1 | Out-String)
-    ($o -notmatch '\[FAIL\]') -and ($o -match 'Self-test: 0 failure')
+    if (($o -match '\[FAIL\]') -or ($o -notmatch 'Self-test: 0 failure')) { throw (($o -split "`n" | Where-Object { $_ -match 'FAIL|Self-test' }) -join ' / ') }
+    $true
 }
 
 Check 'vocab: the source understands English only; Spanish words come from the pack' {
