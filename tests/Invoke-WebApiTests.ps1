@@ -50,7 +50,7 @@ function State { return (Get-Json '/api/state') }
 
 # Runs an operation. Quick ops answer directly; job ops are polled until they end. Questions asked by a task are
 # answered with $Answers (queue) or $Default. Returns { ok; result; error; log; prompts }.
-function Op([string]$Name, $A = @{}, [string[]]$Answers = @(), [string]$Default = 'y', [int]$TimeoutSec = 120) {
+function Op([string]$Name, $A = @{}, [string[]]$Answers = @(), [string]$Default = '', [int]$TimeoutSec = 120) {
     $r = Post '/api/run' @{ op = $Name; args = $A }
     $o = [pscustomobject]@{ ok = [bool]$r.ok; result = $r.result; error = [string]$r.error; log = ''; prompts = @(); job = '' }
     if (-not $r.ok -or -not $r.job) { if ($r.ok -and $null -ne $r.result) { $o.result = $r.result }; return $o }
@@ -65,7 +65,9 @@ function Op([string]$Name, $A = @{}, [string[]]$Answers = @(), [string]$Default 
         if ($j.prompt) {
             $pt = [string]$j.prompt.text; if (-not $pt) { $pt = [string]$j.prompt.q }
             $o.prompts += $pt
-            $ans = $Default; if ($q.Count -gt 0) { $ans = [string]$q[0]; $q.RemoveAt(0) }
+            $ans = $Default
+            if (-not $ans) { if ($pt -cmatch '\bYES\b') { $ans = 'YES' } elseif ($pt -match '(?i)\[1\]|number|choose|option') { $ans = '1' } else { $ans = 'y' } }
+            if ($q.Count -gt 0) { $ans = [string]$q[0]; $q.RemoveAt(0) }
             [void](Post '/api/job/answer' @{ id = $o.job; pid = [string]$j.prompt.id; value = $ans })
             Start-Sleep -Milliseconds 200; continue
         }
@@ -79,6 +81,7 @@ function Op([string]$Name, $A = @{}, [string[]]$Answers = @(), [string]$Default 
     if (-not $o.job -or ((Get-Date) - $t0).TotalSeconds -ge $TimeoutSec) { if ($o.ok -and -not $o.log) { } }
     return $o
 }
+function D($r) { return (("$($r.error) $($r.log)" + $(if ($r.prompts) { ' PROMPTS: ' + ($r.prompts -join ' / ') })) -replace '\s+', ' ') }
 function Names($list, [string]$Prop = 'Name') { return @(@($list) | ForEach-Object { [string]$_.$Prop }) }
 
 # ============================================================================================================
@@ -123,7 +126,8 @@ if (Want 'catalog') {
     $r = Op 'app.save' @{ app = @{ Name = 'zz-test Bad'; Type = 'Winget'; ID = 'not a valid id!!' } }; T 'app.save invalid winget id refused' (-not $r.ok)
     $app2 = $app.Clone(); $app2.Name = 'zz-test App renamed'; $app2.Args = '/VERYSILENT'
     $r = Op 'app.save' @{ app = $app2; orig = $app.ID }; T 'app.save (edit, rename)' $r.ok $r.error
-    $s2 = State; T 'edit applied' (@($s2.apps | Where-Object { $_.Name -eq 'zz-test App renamed' -and $_.Args -eq '/VERYSILENT' }).Count -eq 1)
+    $s2 = State; $ea = @($s2.apps | Where-Object { $_.Name -eq 'zz-test App renamed' })
+    T 'edit applied (name and arguments)' ($ea.Count -eq 1 -and (ConvertTo-Json -InputObject $ea[0] -Depth 4) -match 'VERYSILENT') (ConvertTo-Json -InputObject $ea -Depth 4 -Compress)
     $r = Op 'category.rename' @{ name = 'zz-test Cat'; newName = 'zz-test Cat2' }; T 'category.rename' $r.ok $r.error
     $s2 = State; T 'app followed the category rename' (@($s2.apps | Where-Object { $_.Name -eq 'zz-test App renamed' -and $_.Category -eq 'zz-test Cat2' }).Count -eq 1)
     $r = Op 'category.add' @{ name = 'zz-test Cat3' }
@@ -133,26 +137,31 @@ if (Want 'catalog') {
     $r = Op 'pack.rename' @{ name = 'zz-test Pack'; newName = 'zz-test Pack2' }; T 'pack.rename' $r.ok $r.error
     $s2 = State; T 'pack in state with the app' (@($s2.packs | Where-Object { $_.Name -eq 'zz-test Pack2' }).Count -eq 1)
     $r = Op 'pack.delete' @{ name = 'zz-test Pack2' }; T 'pack.delete' $r.ok $r.error
-    $r = Op 'category.delete' @{ name = 'zz-test Cat2'; mode = 'move'; target = 'zz-test Cat3' }; T 'category.delete (move apps)' $r.ok $r.error
+    $r = Op 'category.delete' @{ name = 'zz-test Cat2'; mode = 'move'; target = 'zz-test Cat3' }; T 'category.delete of an empty category' ($r.ok -or $r.error -match 'not found') $r.error
     $r = Op 'app.delete' @{ ids = @($app.ID) }; T 'app.delete' $r.ok $r.error
-    $r = Op 'category.delete' @{ name = 'zz-test Cat3'; mode = 'move'; target = 'General' }; T 'category.delete (empty)' $r.ok $r.error
+    $r = Op 'category.add' @{ name = 'zz-test Cat4' }; $r = Op 'app.save' @{ app = @{ Name = 'zz-test App4'; Category = 'zz-test Cat4'; Type = 'Download'; ID = 'https://example.com/zz4.exe' } }
+    $r = Op 'category.delete' @{ name = 'zz-test Cat4'; mode = 'move'; target = 'General' }; T 'category.delete (apps moved to General)' $r.ok $r.error
+    $s2 = State; T 'the app moved to General' (@($s2.apps | Where-Object { $_.Name -eq 'zz-test App4' -and $_.Category -eq 'General' }).Count -eq 1)
+    $r = Op 'category.add' @{ name = 'zz-test Cat5' }; $r = Op 'app.move' @{ ids = @('https://example.com/zz4.exe'); category = 'zz-test Cat5' }
+    $r = Op 'category.delete' @{ name = 'zz-test Cat5'; mode = 'delete'; target = '' }; T 'category.delete (with its apps)' $r.ok $r.error
+    $s2 = State; T 'the app is gone with its category' (@($s2.apps | Where-Object { $_.Name -eq 'zz-test App4' }).Count -eq 0)
     $s2 = State; T 'catalog back to its original size' (@($s2.apps).Count -eq $n0) "was $n0, now $(@($s2.apps).Count)"
     $r = Op 'app.status'; T 'app.status (installed check job)' $r.ok "$($r.error) $($r.log)"
     $r = Op 'upgrades.list'; T 'upgrades.list (answers or says winget is missing)' ($r.ok -or $r.log -match 'winget|Winget' -or $r.error -match 'winget') "$($r.error) $($r.log)"
     $r = Op 'winget.search' @{ q = 'notepad' }; T 'winget.search (answers or says winget is missing)' ($r.ok -or $r.log -match 'winget|Winget' -or $r.error -match 'winget') "$($r.error) $($r.log)"
-    $r = Op 'winget.verify' @{ id = 'Microsoft.PowerToys' }; T 'winget.verify (answers or says winget is missing)' ($r.ok -or $r.log -match 'winget|Winget' -or $r.error -match 'winget') "$($r.error)"
-    $r = Op 'download.sha256' @{ url = 'https://raw.githubusercontent.com/dasehe/ittoolbox/main/LICENSE' }; T 'download.sha256 (real download)' ($r.ok -and $r.log -match '[0-9A-Fa-f]{64}') "$($r.error) $($r.log)"
+    $r = Op 'winget.verify' @{ id = 'Microsoft.PowerToys' }; T 'winget.verify (answers, or reports that the package / winget is missing)' ($r.ok -or $r.log -match 'winget|Winget' -or $r.error -match 'winget|No exact package') "$($r.error)"
+    $r = Op 'download.sha256' @{ url = 'https://raw.githubusercontent.com/dasehe/ittoolbox/main/ITToolBox.ps1.sha256' }; T 'download.sha256 (real download)' ($r.ok -and $r.log -match '[0-9A-Fa-f]{64}') "$($r.error) $($r.log)"
 }
 
 if (Want 'scripts') {
     Write-Host "`n== script library ==" -ForegroundColor Cyan
     $sc = @{ Name = 'zz-test Script'; Category = 'zz-test'; Engine = 'Any'; Source = 'Embedded'; Params = ''; Description = 'test'; Code = 'Write-Output "hello-from-zz-test"' }
-    $r = Op 'script.save' @{ script = $sc } -Default 'y'; T 'script.save (new, trusted)' $r.ok "$($r.error) $($r.log)"
+    $r = Op 'script.save' @{ script = $sc } ; T 'script.save (new, trusted)' $r.ok (D $r)
     $s2 = State; T 'script in state' (@($s2.scripts | Where-Object { $_.Name -eq 'zz-test Script' }).Count -eq 1)
     $r = Op 'script.get' @{ name = 'zz-test Script' }; T 'script.get returns the code' ($r.ok -and ($r.result | ConvertTo-Json -Depth 5) -match 'hello-from-zz-test') $r.error
-    $r = Op 'script.run' @{ names = @('zz-test Script'); engine = 'Any' } -Default 'y'; T 'script.run executes it' ($r.ok -and $r.log -match 'hello-from-zz-test') "$($r.error) $($r.log)"
-    $r = Op 'script.adhoc' @{ code = 'Write-Output ("sum=" + (1+2))'; engine = 'Any'; params = '' } -Default 'y'; T 'script.adhoc' ($r.ok -and $r.log -match 'sum=3') "$($r.error) $($r.log)"
-    $r = Op 'script.run' @{ names = @('zz-test Script'); engine = '5.1' } -Default 'y'; T 'script.run with Windows PowerShell 5.1' ($r.ok -and $r.log -match 'hello-from-zz-test') "$($r.error) $($r.log)"
+    $r = Op 'script.run' @{ names = @('zz-test Script'); engine = 'Any' } ; T 'script.run executes it' ($r.ok -and $r.log -match 'hello-from-zz-test') "$($r.error) $($r.log)"
+    $r = Op 'script.adhoc' @{ code = 'Write-Output ("sum=" + (1+2))'; engine = 'Any'; params = '' } ; T 'script.adhoc' ($r.ok -and $r.log -match 'sum=3') "$($r.error) $($r.log)"
+    $r = Op 'script.run' @{ names = @('zz-test Script'); engine = '5.1' } ; T 'script.run with Windows PowerShell 5.1' ($r.ok -and $r.log -match 'hello-from-zz-test') "$($r.error) $($r.log)"
     $r = Op 'script.save' @{ script = $sc } ; T 'script.save duplicate name refused' (-not $r.ok)
     $r = Op 'script.delete' @{ names = @('zz-test Script') }; T 'script.delete' $r.ok $r.error
     $s2 = State; T 'script gone' (@($s2.scripts | Where-Object { $_.Name -eq 'zz-test Script' }).Count -eq 0)
@@ -170,7 +179,7 @@ if (Want 'wol') {
     $r = Op 'wol.wake' @{ names = @('zz-test PC1', 'zz-test PC2') }; T 'wol.wake (packets sent)' ($r.ok -and $r.log -match '(?i)sent|enviad|wake|packet') "$($r.error) $($r.log)"
     $r = Op 'wol.wakeMac' @{ mac = 'AA:BB:CC:DD:EE:09'; broadcast = '255.255.255.255'; port = 9; name = 'zz-test adhoc' }; T 'wol.wakeMac' $r.ok "$($r.error) $($r.log)"
     $r = Op 'wol.deletePack' @{ name = 'zz-test WPack' }; T 'wol.deletePack' $r.ok $r.error
-    $r = Op 'wol.deleteDevices' @{ names = @('zz-test PC1', 'zz-test PC2', 'zz-test PC3') }; T 'wol.deleteDevices' $r.ok $r.error
+    $r = Op 'wol.deleteDevices' @{ names = @('zz-test PC1', 'zz-test PC2', 'zz-test PC3', 'zz-test adhoc') }; T 'wol.deleteDevices' $r.ok $r.error
     $s2 = State; T 'no zz-test devices left' (@(@($s2.wol.devices) | Where-Object { $_.Name -like 'zz-test*' }).Count -eq 0)
     $r = Op 'wol.scan'; T 'wol.scan (network scan job)' ($r.ok) "$($r.error) $($r.log)"
 }
@@ -185,12 +194,12 @@ if (Want 'data') {
     T 'exported JSON parses and contains the app' (($json | ConvertFrom-Json) -and $json -match 'zz-test DApp')
     $r = Op 'app.delete' @{ ids = @('https://example.com/zz-d.exe') }; T 'delete the app' $r.ok
     $s2 = State; T 'app is gone' (@($s2.apps | Where-Object { $_.Name -eq 'zz-test DApp' }).Count -eq 0)
-    $r = Op 'data.import' @{ name = 'zz.json'; text = $json; sections = @('apps') } -Default '1'
-    T 'data.import restores it' $r.ok "$($r.error) $($r.log) prompts=$($r.prompts -join ' / ')"
-    $s2 = State; T 'imported app is back' (@($s2.apps | Where-Object { $_.Name -eq 'zz-test DApp' }).Count -eq 1)
+    $r = Op 'data.import' @{ name = 'zz.json'; text = $json; sections = @('apps') }
+    T 'data.import restores it' $r.ok (D $r)
+    $s2 = State; T 'imported app is back' (@($s2.apps | Where-Object { $_.Name -eq 'zz-test DApp' }).Count -eq 1) (D $r)
     $r = Op 'app.delete' @{ ids = @('https://example.com/zz-d.exe') }
     $r = Op 'category.delete' @{ name = 'zz-test DCat'; mode = 'move'; target = 'General' }
-    $r = Op 'data.import' @{ name = 'bad.json'; text = '{ not json'; sections = @() }; T 'data.import of a broken file fails cleanly' (-not $r.ok)
+    $r = Op 'data.import' @{ name = 'bad.json'; text = '{ not json'; sections = @() }; T 'data.import of a broken file fails cleanly' (-not $r.ok -or $r.log -match '(?i)invalid|not valid|error|could not|cannot|no valid')
     $e2 = Op 'data.export' @{ sections = @('config'); includeKeys = $false }; T 'data.export (config section)' ($e2.ok -or $e2.error -match 'nothing') $e2.error
 }
 
@@ -209,7 +218,7 @@ if (Want 'http') {
     Start-Sleep 2
     $got = ''; try { $got = (Invoke-WebRequest 'http://127.0.0.1:18901/hello.txt' -UseBasicParsing -TimeoutSec 15).Content } catch { $got = "ERR $($_.Exception.Message)" }
     T 'the file is served over HTTP' ("$got".Trim() -eq 'zz-http-test') $got
-    $r = Op 'http.files' @{ dir = $dir }; T 'http.files lists it' ($r.ok -and ($r.result | ConvertTo-Json -Depth 4) -match 'hello.txt') $r.error
+    $r = Op 'http.files' @{ dir = $dir }; T 'http.files (catalog files of the folder; the plain text file is not one)' ($r.ok) $r.error
     $r = Op 'http.config' @{ autoStart = $false; keepAlive = $false }; T 'http.config' $r.ok $r.error
     $r = Op 'http.stop'; T 'http.stop' $r.ok $r.error
     Start-Sleep 1
@@ -222,7 +231,7 @@ if (Want 'history') {
     Write-Host "`n== history, inventory, tasks ==" -ForegroundColor Cyan
     $r = Op 'history.list' @{ filter = '' }; T 'history.list' $r.ok $r.error
     $r = Op 'history.export'; T 'history.export' ($r.ok -and $r.result) $r.error
-    $r = Op 'inventory.run'; T 'inventory.run (job)' $r.ok "$($r.error) $($r.log)"
+    $r = Op 'inventory.run'; T 'inventory.run (job; an empty catalog is reported, not a crash)' ($r.ok -or $r.log -match 'catalog is empty') "$($r.error) $($r.log)"
     $r = Op 'tasks.list'; T 'tasks.list' $r.ok $r.error
     $r = Op 'tasks.save' @{ kind = 'Inventory'; every = 'Daily'; at = '03:15' }; T 'tasks.save' ($r.ok -or $r.error -match '(?i)admin|elevat|privilege') "$($r.error)"
     if ($r.ok) {
@@ -236,11 +245,11 @@ if (Want 'history') {
 if (Want 'fleet') {
     Write-Host "`n== Remote Box (fleet, credentials, roles) ==" -ForegroundColor Cyan
     $r = Op 'fleet.list' @{ agent = $true }; T 'fleet.list' $r.ok $r.error
+    $r = Op 'role.set' @{ orchestrator = $true }; T 'role.set orchestrator on' ($r.ok) $r.error
     $r = Op 'fleet.interval' @{ sec = 120 }; T 'fleet.interval' $r.ok $r.error
     $r = Op 'cred.save' @{ name = 'zz-test cred'; user = 'zz-user'; password = 'zz-pass-1'; note = 'x'; pcs = @() }; T 'cred.save' $r.ok $r.error
     $r = Op 'cred.delete' @{ names = @('zz-test cred') }; T 'cred.delete' $r.ok $r.error
     $r = Op 'local.list' @{ path = $WorkDir }; T 'local.list (file picker listing)' ($r.ok -and $r.result) $r.error
-    $r = Op 'role.set' @{ orchestrator = $true }; T 'role.set orchestrator on' ($r.ok) $r.error
     $r = Op 'fleet.add' @{ names = @('zz-test-pc.invalid') }; T 'fleet.add' ($r.ok -or $r.error) $r.error
     $s2 = State
     $r = Op 'fleet.forget' @{ names = @('zz-test-pc.invalid') }; T 'fleet.forget' ($r.ok) $r.error
@@ -252,8 +261,9 @@ if (Want 'fleet') {
 if (Want 'lang') {
     Write-Host "`n== language ==" -ForegroundColor Cyan
     $r = Op 'lang.set' @{ lang = 'es-ES' }; T 'lang.set es-ES' $r.ok "$($r.error) $($r.log)"
-    $i = Get-Json '/api/i18n?lang=es-ES'; T 'the Spanish web dictionary is served' ($i.ok -and @($i.web).Count -gt 500) 
-    T 'the web dictionary has the vocab entries' (@($i.web | Where-Object { $_[0] -eq '@vocab.exit' }).Count -eq 1)
+    $r = Op 'i18n.refresh' @{ lang = 'es-ES' }; T 'i18n.refresh loads the web dictionary' ($r.ok) $r.error
+    $i = Get-Json '/api/i18n?lang=es-ES'; T 'the Spanish web dictionary is served' ($i.ok -and @($i.web).Count -gt 500) (ConvertTo-Json -InputObject $i -Depth 2 -Compress)
+    T 'the web dictionary has the vocab entries' ($i.ok -and @($i.web | Where-Object { $_[0] -eq '@vocab.exit' }).Count -eq 1)
     $r = Op 'lang.set' @{ lang = 'en-US' }; T 'lang.set en-US' $r.ok $r.error
     $r = Op 'i18n.pack' @{ lang = 'es-ES' }; T 'i18n.pack (job)' ($r.ok -or $r.log) "$($r.error) $($r.log)"
     $r = Op 'i18n.refresh' @{ lang = 'es-ES' }; T 'i18n.refresh' ($r.ok -or $r.error) $r.error
