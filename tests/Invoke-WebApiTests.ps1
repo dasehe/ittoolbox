@@ -98,6 +98,11 @@ if ($Group -contains 'shapes') {
         Write-Host ("  $k = " + $x.Substring(0, [Math]::Min(500, $x.Length))) -ForegroundColor DarkGray
     }
 }
+if ($Group -contains 'dbg') {
+    $r = Post '/api/run' @{ op = 'script.save'; args = @{ script = @{ Name = 'zz-test Dbg'; Category = 'zz'; Engine = 'Any'; Source = 'Embedded'; Params = ''; Description = ''; Code = 'Write-Output 1' } } }
+    Write-Host ("  run: " + (ConvertTo-Json -InputObject $r -Compress -Depth 3))
+    for ($i = 0; $i -lt 12; $i++) { $j = Get-Json "/api/job?id=$($r.job)&from=0"; Write-Host ("  poll $i state=$($j.state) prompt=" + (ConvertTo-Json -InputObject $j.prompt -Compress -Depth 3) + " lines=" + @($j.lines).Count); Start-Sleep 1; if ($j.state -ne 'running' -and -not $j.prompt) { break } }
+}
 if (Want 'basic') {
     Write-Host "`n== basic ==" -ForegroundColor Cyan
     $p = Get-Json '/api/ping'; T 'ping answers' ($p.ok -eq $true)
