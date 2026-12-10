@@ -15,6 +15,7 @@ param(
     [string[]]$Group = @(),
     [string]$WorkDir = $(Join-Path ([IO.Path]::GetTempPath()) 'itb_apitest')
 )
+$Group = @($Group | ForEach-Object { $_ -split ',' } | Where-Object { $_ })   # -File passes 'a,b' as one string
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 [void](New-Item -ItemType Directory -Path $WorkDir -Force)
