@@ -2867,6 +2867,8 @@ function debounce(fn, ms) { var t; return function () { var a = arguments, th = 
 var ES = {}; /* the Spanish texts come from the es-ES language pack (GET /api/i18n), none are built in */
 var PK = { ok: {}, tried: {} };
 var LANG = 'en';
+/* 'busy' is thrown on purpose when a task is already running (the running task is shown): not an error to report */
+window.addEventListener('unhandledrejection', function (e) { if (e.reason && e.reason.message === 'busy') { e.preventDefault(); } });
 function voc(k, base) { var x = Object.prototype.hasOwnProperty.call(ES, '@vocab.' + k) ? ES['@vocab.' + k] : ''; return x ? base + '|' + x : base; }
 function t(s) { if (LANG === 'es' && Object.prototype.hasOwnProperty.call(ES, s)) { return ES[s]; } return s; }
 

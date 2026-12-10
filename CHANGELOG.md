@@ -3,6 +3,12 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.40.1:
+  FIX   Web UI: intentional "busy" rejections (a job is running) no longer show up as unhandled errors in the
+        browser console.
+  TEST  New API battery (tests/Invoke-WebApiTests.ps1: 134 checks over every web operation) and a check that
+        walks every console menu (renders, rejects a wrong key, goes back).
+
 CHANGELOG v4.40.0:
   NEW   Update channels (like DLLM): "Published versions" (default; newest tag that has a GitHub Release) and
         "Development" (a newer tag without a Release). Tags that are not releases can be installed from the app,

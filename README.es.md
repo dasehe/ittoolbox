@@ -4,7 +4,7 @@ Caja de herramientas para administradores de sistemas **Windows** en **un único
 
 **Idioma:** [English](README.md) · Español (España)
 
-**Versión actual:** 4.40.0 · [Documentación completa](docs/Documentacion.md) ([EN](docs/Documentation.md)) · [Changelog](CHANGELOG.md)
+**Versión actual:** 4.40.1 · [Documentación completa](docs/Documentacion.md) ([EN](docs/Documentation.md)) · [Changelog](CHANGELOG.md)
 
 ## Características
 

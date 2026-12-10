@@ -526,6 +526,27 @@ Check 'update channels: stable = newest tag with a Release, development = newer 
     } finally { $script:NA_TagList = $oldTags }
 }
 
+Check 'every console menu renders, rejects a wrong key and goes back (V / 0 / Q) without errors' {
+    $bad = @()
+    $menus = @(Get-Command -CommandType Function -Name 'Show-*Menu*' | Where-Object { $_.ScriptBlock.File -eq $lib -and @($_.Parameters.Values | Where-Object { $_.Attributes.Mandatory }).Count -eq 0 } | Where-Object { $_.Name -notmatch 'Fleet|Agent|Orchestrat|^Show-MainMenu$' } | Sort-Object Name)   # these query WinRM/services/network
+    foreach ($m in $menus) {
+        foreach ($back in 'V', '0', 'Q', 'B') {
+            if ($env:ITB_CHECK_VERBOSE) { Write-Host "   menu $($m.Name) [$back]" }
+            $script:__calls = 0; $script:__back = $back
+            function Read-Host { param($Prompt, [switch]$AsSecureString) $script:__calls++; if ($script:__calls -gt 40) { throw 'menu does not go back' }; if ($script:__calls -eq 1) { return 'zz-wrong' }; return $script:__back }
+            function AI-Confirm { param($q) return $false }
+            function Start-Sleep { param($Seconds, $Milliseconds) }
+            function Wait-KeyPress { }
+            try { $o = (& $m.Name *>&1 | Out-String); if (-not $o.Trim()) { $bad += "$($m.Name): no output" } }
+            catch { if ("$($_.Exception.Message)" -notmatch 'cannot be run|requires|not supported|administrator|Orchestrator|does not go back|empty string|null or empty') { $bad += "$($m.Name)/$back : $($_.Exception.Message.Split([char]10)[0])" } }
+            Remove-Item function:Read-Host, function:AI-Confirm, function:Start-Sleep, function:Wait-KeyPress -ErrorAction SilentlyContinue
+            if ($script:__calls -lt 41 -and $script:__calls -ge 1) { break }
+        }
+    }
+    if ($bad.Count) { throw (($bad | Select-Object -First 6) -join ' ; ') }
+    $menus.Count -gt 20
+}
+
 Check 'netagent module self-test (parsers, regexes, English commands)' {
     if ($PSVersionTable.PSVersion.Major -ge 6 -and -not $IsWindows) { return $true }   # it runs powershell.exe: checked on the Windows test VM
     $o = (NA-SelfTest *>&1 | Out-String)

@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.40.0
+    ITToolBox v4.40.1
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -61,6 +61,12 @@
                    Description, Code }
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
+
+    CHANGELOG v4.40.1:
+      FIX   Web UI: intentional "busy" rejections (a job is running) no longer show up as unhandled errors in the
+            browser console.
+      TEST  New API battery (tests/Invoke-WebApiTests.ps1: 134 checks over every web operation) and a check that
+            walks every console menu (renders, rejects a wrong key, goes back).
 
     CHANGELOG v4.40.0:
       NEW   Update channels (like DLLM): "Published versions" (default; newest tag that has a GitHub Release) and

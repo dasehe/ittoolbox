@@ -1,8 +1,8 @@
-# ITToolBox v4.40.0 - Product documentation and user manual
+# ITToolBox v4.40.1 - Product documentation and user manual
 
 **Language:** English · [Español (España)](Documentacion.md)
 
-> Documented version: **4.40.0** (script `ITToolBox.ps1` on GitHub `dasehe/ittoolbox`). This document is updated with every new version.
+> Documented version: **4.40.1** (script `ITToolBox.ps1` on GitHub `dasehe/ittoolbox`). This document is updated with every new version.
 
 ---
 
@@ -353,6 +353,7 @@ Conventions: in lists, **number** = tick / untick, **T** = all, action letter = 
 
 | Version | Main changes |
 |---|---|
+| **4.40.1** | Web fix (intentional "busy" rejections no longer log errors) and test batteries (API and menus). |
 | **4.40.0** | Update channels: published versions (with a GitHub Release) or development (newer tag without Release, with a beta warning). |
 | **4.39.1** | Web task log line "Starting a separate process" translated; NetAgent module menu flags an unpublished local version. |
 | **4.39.0** | The source is English only: the Spanish input words (yes/no, intent routing, section names, NetAgent commands) live in the `vocab` of the language packs; NetAgent slash commands are English. |

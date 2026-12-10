@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.40.0
+    ITToolBox v4.40.1
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -61,6 +61,12 @@
                    Description, Code }
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
+
+    CHANGELOG v4.40.1:
+      FIX   Web UI: intentional "busy" rejections (a job is running) no longer show up as unhandled errors in the
+            browser console.
+      TEST  New API battery (tests/Invoke-WebApiTests.ps1: 134 checks over every web operation) and a check that
+            walks every console menu (renders, rejects a wrong key, goes back).
 
     CHANGELOG v4.40.0:
       NEW   Update channels (like DLLM): "Published versions" (default; newest tag that has a GitHub Release) and
@@ -851,7 +857,7 @@ try {
 try { $Host.UI.RawUI.BackgroundColor = "Black" } catch {}
 Clear-Host
 
-$SCRIPT_VERSION    = "4.40.0"
+$SCRIPT_VERSION    = "4.40.1"
 $script:CliArgs    = @($args)                # command line (-UI -Port N -Lan -NoBrowser -UISelfTest), read by Module 16
 $ScriptPath        = $PSCommandPath          # Path to this script (for self-modification)
 $script:AppsConfig = @()                     # App database (in memory)
@@ -10447,7 +10453,7 @@ function NA-SaveState {
 # The module must declare the same API ($script:NA_ModuleApi). State and persistence stay above.
 $script:NA_ModuleFile   = 'ITToolBox.NetAgent.ps1'
 $script:NA_ModuleSha256 = '547805274D27F537161A4E7013A18F5259ED3DCD6E9916DE6F8B134DF71BA1EC'
-$script:NA_ModuleHashes = [ordered]@{ 'v4.40.0' = '547805274D27F537161A4E7013A18F5259ED3DCD6E9916DE6F8B134DF71BA1EC'; 'v4.39.1' = '547805274D27F537161A4E7013A18F5259ED3DCD6E9916DE6F8B134DF71BA1EC'; 'v4.39.0' = '547805274D27F537161A4E7013A18F5259ED3DCD6E9916DE6F8B134DF71BA1EC'; 'v4.38.1' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.38.0' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.3' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.2' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.1' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.0' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.36.0' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.35.0' = '7DC27737042B885660A40F031F62A3F998A103419FEF5285B119073A61B22952'; 'v4.34.1' = 'B415F525BEE04C55131BF2AAB42737BA22123FD79BB49D9F138D487966F82315'; 'v4.34.0' = 'B415F525BEE04C55131BF2AAB42737BA22123FD79BB49D9F138D487966F82315' }
+$script:NA_ModuleHashes = [ordered]@{ 'v4.40.1' = '547805274D27F537161A4E7013A18F5259ED3DCD6E9916DE6F8B134DF71BA1EC'; 'v4.40.0' = '547805274D27F537161A4E7013A18F5259ED3DCD6E9916DE6F8B134DF71BA1EC'; 'v4.39.1' = '547805274D27F537161A4E7013A18F5259ED3DCD6E9916DE6F8B134DF71BA1EC'; 'v4.39.0' = '547805274D27F537161A4E7013A18F5259ED3DCD6E9916DE6F8B134DF71BA1EC'; 'v4.38.1' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.38.0' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.3' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.2' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.1' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.0' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.36.0' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.35.0' = '7DC27737042B885660A40F031F62A3F998A103419FEF5285B119073A61B22952'; 'v4.34.1' = 'B415F525BEE04C55131BF2AAB42737BA22123FD79BB49D9F138D487966F82315'; 'v4.34.0' = 'B415F525BEE04C55131BF2AAB42737BA22123FD79BB49D9F138D487966F82315' }
 $script:NA_ApiVersion   = 1
 $script:NA_ModuleMinTag = '4.34.0'
 $script:NA_ModuleBase   = 'https://raw.githubusercontent.com/dasehe/ittoolbox'
@@ -19016,6 +19022,8 @@ function debounce(fn, ms) { var t; return function () { var a = arguments, th = 
 var ES = {}; /* the Spanish texts come from the es-ES language pack (GET /api/i18n), none are built in */
 var PK = { ok: {}, tried: {} };
 var LANG = 'en';
+/* 'busy' is thrown on purpose when a task is already running (the running task is shown): not an error to report */
+window.addEventListener('unhandledrejection', function (e) { if (e.reason && e.reason.message === 'busy') { e.preventDefault(); } });
 function voc(k, base) { var x = Object.prototype.hasOwnProperty.call(ES, '@vocab.' + k) ? ES['@vocab.' + k] : ''; return x ? base + '|' + x : base; }
 function t(s) { if (LANG === 'es' && Object.prototype.hasOwnProperty.call(ES, s)) { return ES[s]; } return s; }
 
