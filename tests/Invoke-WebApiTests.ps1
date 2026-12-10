@@ -86,6 +86,9 @@ function Names($list, [string]$Prop = 'Name') { return @(@($list) | ForEach-Obje
 
 # ============================================================================================================
 Write-Host "ITToolBox web API tests against $Base" -ForegroundColor Cyan
+# a task left waiting from an earlier run would make every change answer "busy": cancel them first
+try { foreach ($jid in @((Get-Json '/api/ping').jobs)) { if ($jid) { [void](Post '/api/job/cancel' @{ id = [string]$jid }); Write-Host "  (cancelled a leftover task $jid)" -ForegroundColor DarkGray } } } catch { }
+Start-Sleep 1
 $st = State
 $ver = [string]$st.meta.version
 T 'state: meta.version present' ($ver -match '^\d+\.\d+\.\d+')
@@ -102,6 +105,7 @@ if ($Group -contains 'dbg') {
     $r = Post '/api/run' @{ op = 'script.save'; args = @{ script = @{ Name = 'zz-test Dbg'; Category = 'zz'; Engine = 'Any'; Source = 'Embedded'; Params = ''; Description = ''; Code = 'Write-Output 1' } } }
     Write-Host ("  run: " + (ConvertTo-Json -InputObject $r -Compress -Depth 3))
     for ($i = 0; $i -lt 12; $i++) { $j = Get-Json "/api/job?id=$($r.job)&from=0"; Write-Host ("  poll $i state=$($j.state) prompt=" + (ConvertTo-Json -InputObject $j.prompt -Compress -Depth 3) + " lines=" + @($j.lines).Count); Start-Sleep 1; if ($j.state -ne 'running' -and -not $j.prompt) { break } }
+    [void](Post '/api/job/cancel' @{ id = $r.job })
 }
 if (Want 'basic') {
     Write-Host "`n== basic ==" -ForegroundColor Cyan
