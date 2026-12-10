@@ -66,7 +66,8 @@ function Op([string]$Name, $A = @{}, [string[]]$Answers = @(), [string]$Default 
             $pt = [string]$j.prompt.text; if (-not $pt) { $pt = [string]$j.prompt.q }
             $o.prompts += $pt
             $ans = $Default
-            if (-not $ans) { if ($pt -cmatch '\bYES\b') { $ans = 'YES' } elseif ($pt -match '(?i)\[1\]|number|choose|option') { $ans = '1' } else { $ans = 'y' } }
+            if ($pt -cmatch 'Type YES|YES =') { $ans = 'YES' }
+            elseif (-not $ans) { if ($pt -match '(?i)\[1\]|number|choose|option') { $ans = '1' } else { $ans = 'y' } }
             if ($q.Count -gt 0) { $ans = [string]$q[0]; $q.RemoveAt(0) }
             [void](Post '/api/job/answer' @{ id = $o.job; pid = [string]$j.prompt.id; value = $ans })
             Start-Sleep -Milliseconds 200; continue
@@ -234,7 +235,7 @@ if (Want 'data') {
     T 'exported JSON parses and contains the app' (($json | ConvertFrom-Json) -and $json -match 'zz-test DApp')
     $r = Op 'app.delete' @{ ids = @('https://example.com/zz-d.exe') }; T 'delete the app' $r.ok
     $s2 = State; T 'app is gone' (@($s2.apps | Where-Object { $_.Name -eq 'zz-test DApp' }).Count -eq 0)
-    $r = Op 'data.import' @{ name = 'zz.json'; text = $json; sections = @('apps') } -Answers @('A', 'YES')
+    $r = Op 'data.import' @{ name = 'zz.json'; text = $json; sections = @('apps') } -Default 'A'
     T 'data.import restores it' $r.ok (D $r)
     $s2 = State; T 'imported app is back' (@($s2.apps | Where-Object { $_.Name -eq 'zz-test DApp' }).Count -eq 1) (D $r)
     $r = Op 'app.delete' @{ ids = @('https://example.com/zz-d.exe') }
