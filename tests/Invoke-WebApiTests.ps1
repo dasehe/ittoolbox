@@ -117,6 +117,10 @@ if ($Group -contains 'dbg2') {
         }
     }
 }
+if ($Group -contains 'jobs') {
+    $pg = Get-Json '/api/ping'; Write-Host ("  ping: " + (ConvertTo-Json -InputObject $pg -Compress))
+    foreach ($jid in @($pg.jobs)) { $j = Get-Json "/api/job?id=$jid&from=0"; Write-Host ("  job $jid op=$($j.op) state=$($j.state) prompt=" + (ConvertTo-Json -InputObject $j.prompt -Compress) + " lines=" + @($j.lines).Count); @($j.lines | Select-Object -Last 6) | ForEach-Object { Write-Host ("     " + $_.t) } }
+}
 if ($Group -contains 'dbg3') {
     $ck = ($Sess.Cookies.GetCookies($Base) | ForEach-Object { $_.Name + '=' + $_.Value }) -join '; '
     foreach ($h in @('', 'X-ITB: 1')) {
