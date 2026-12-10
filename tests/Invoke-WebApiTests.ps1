@@ -88,6 +88,13 @@ $ver = [string]$st.meta.version
 T 'state: meta.version present' ($ver -match '^\d+\.\d+\.\d+')
 Write-Host ("  state keys: " + (($st | Get-Member -MemberType NoteProperty | ForEach-Object Name) -join ',')) -ForegroundColor DarkGray
 
+if ($Group -contains 'shapes') {
+    foreach ($k in 'apps', 'categories', 'packs', 'scripts', 'wol', 'sync', 'netagent', 'svc') {
+        $v = $st.$k
+        $x = if ($v -is [array]) { "array[$($v.Count)] first=" + (ConvertTo-Json -InputObject @($v)[0] -Depth 3 -Compress) } else { ConvertTo-Json -InputObject $v -Depth 2 -Compress }
+        Write-Host ("  $k = " + $x.Substring(0, [Math]::Min(500, $x.Length))) -ForegroundColor DarkGray
+    }
+}
 if (Want 'basic') {
     Write-Host "`n== basic ==" -ForegroundColor Cyan
     $p = Get-Json '/api/ping'; T 'ping answers' ($p.ok -eq $true)
