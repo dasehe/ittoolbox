@@ -135,8 +135,17 @@ if (Want 'basic') {
     $r = Op 'nonexistent.op'; T 'unknown operation is refused' (-not $r.ok)
     $r = Op 'state'; T 'state op' $r.ok
     try { $x = Invoke-WebRequest "$Base/api/state" -UseBasicParsing -ErrorAction Stop; T 'no cookie -> 401' $false } catch { T 'no cookie -> 401' ([int]$_.Exception.Response.StatusCode -eq 401) }
-    $code = 0; try { $x = Invoke-WebRequest "$Base/api/run" -Method Post -Body '{}' -ContentType 'application/json' -WebSession $Sess -UseBasicParsing -ErrorAction Stop; $code = [int]$x.StatusCode } catch { if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode; try { $body403 = (New-Object IO.StreamReader($_.Exception.Response.GetResponseStream())).ReadToEnd() } catch { } } }
-    T 'POST without X-ITB -> 403' ($code -eq 403) "status $code $body403"
+    # a fresh session (a session remembers the headers of earlier calls) that has the cookie but sends no X-ITB header
+    $s3 = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+    foreach ($c in @($Sess.Cookies.GetCookies($Base))) { $s3.Cookies.Add($c) }
+    $code = 0; $body403 = ''
+    try { $x = Invoke-WebRequest "$Base/api/run" -Method Post -Body '{"op":"state"}' -ContentType 'application/json' -WebSession $s3 -UseBasicParsing -ErrorAction Stop; $code = [int]$x.StatusCode } catch { if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode } }
+    T 'POST without X-ITB -> 403' ($code -eq 403) "status $code"
+    $s4 = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+    foreach ($c in @($Sess.Cookies.GetCookies($Base))) { $s4.Cookies.Add($c) }
+    $code = 0
+    try { $x = Invoke-WebRequest "$Base/api/run" -Method Post -Body '{"op":"state"}' -ContentType 'application/json' -Headers @{ 'X-ITB' = '1'; 'Origin' = 'http://evil.example' } -WebSession $s4 -UseBasicParsing -ErrorAction Stop; $code = [int]$x.StatusCode } catch { if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode } }
+    T 'POST from a foreign Origin -> 403' ($code -eq 403) "status $code"
     $r = Op 'ui.saveConfig' @{ cfg = @{ theme = 'dark'; accent = 'blue' } }; T 'ui.saveConfig' $r.ok $r.error
     $r = Op 'self.check'; T 'self.check (GitHub)' ($r.ok -and $r.result.current -eq $ver) ($r.error)
     if ($r.ok) { Write-Host ("    stable=$($r.result.latest) dev=$($r.result.dev) newer=$($r.result.newer) devNewer=$($r.result.devNewer)") -ForegroundColor DarkGray }
