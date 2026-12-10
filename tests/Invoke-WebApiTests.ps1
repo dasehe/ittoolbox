@@ -116,6 +116,13 @@ if ($Group -contains 'dbg2') {
         }
     }
 }
+if ($Group -contains 'dbg3') {
+    $ck = ($Sess.Cookies.GetCookies($Base) | ForEach-Object { $_.Name + '=' + $_.Value }) -join '; '
+    foreach ($h in @('', 'X-ITB: 1')) {
+        $args2 = @('-s', '-i', '-X', 'POST', "$Base/api/run", '-H', "Cookie: $ck", '-H', 'Content-Type: application/json', '-d', '{"op":"state"}'); if ($h) { $args2 += @('-H', $h) }
+        $o = (& curl.exe @args2 2>&1 | Out-String); Write-Host ("  [" + $h + "] " + ($o -split "`n" | Select-Object -First 1) + " | " + ($o.Substring([Math]::Max(0, $o.Length - 80)) -replace '\s+', ' '))
+    }
+}
 if ($Group -contains 'dbg') {
     $r = Post '/api/run' @{ op = 'script.save'; args = @{ script = @{ Name = 'zz-test Dbg'; Category = 'zz'; Engine = 'Any'; Source = 'Embedded'; Params = ''; Description = ''; Code = 'Write-Output 1' } } }
     Write-Host ("  run: " + (ConvertTo-Json -InputObject $r -Compress -Depth 3))
