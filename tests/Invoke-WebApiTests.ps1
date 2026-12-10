@@ -90,6 +90,12 @@ Write-Host "ITToolBox web API tests against $Base" -ForegroundColor Cyan
 try { foreach ($jid in @((Get-Json '/api/ping').jobs)) { if ($jid) { [void](Post '/api/job/cancel' @{ id = [string]$jid }); Write-Host "  (cancelled a leftover task $jid)" -ForegroundColor DarkGray } } } catch { }
 Start-Sleep 1
 $st = State
+foreach ($lo in @($st.apps | Where-Object { $_.Name -like 'zz-test*' })) { [void](Op 'app.delete' @{ ids = @([string]$lo.ID) }) }
+foreach ($lo in @($st.scripts | Where-Object { $_.Name -like 'zz-test*' })) { [void](Op 'script.delete' @{ names = @([string]$lo.Name) }) }
+foreach ($lo in @($st.packs | Where-Object { $_.Name -like 'zz-test*' })) { [void](Op 'pack.delete' @{ name = [string]$lo.Name }) }
+foreach ($lo in @($st.categories | Where-Object { [string]$_ -like 'zz-test*' })) { [void](Op 'category.delete' @{ name = [string]$lo; mode = 'move'; target = 'General' }) }
+foreach ($lo in 'zz-test Cat', 'zz-test Cat2', 'zz-test Cat3', 'zz-test Cat4', 'zz-test Cat5', 'zz-test DCat') { [void](Op 'category.delete' @{ name = $lo; mode = 'move'; target = 'General' }) }
+$st = State
 $ver = [string]$st.meta.version
 T 'state: meta.version present' ($ver -match '^\d+\.\d+\.\d+')
 Write-Host ("  state keys: " + (($st | Get-Member -MemberType NoteProperty | ForEach-Object Name) -join ',')) -ForegroundColor DarkGray
@@ -113,8 +119,8 @@ if (Want 'basic') {
     $r = Op 'nonexistent.op'; T 'unknown operation is refused' (-not $r.ok)
     $r = Op 'state'; T 'state op' $r.ok
     try { $x = Invoke-WebRequest "$Base/api/state" -UseBasicParsing -ErrorAction Stop; T 'no cookie -> 401' $false } catch { T 'no cookie -> 401' ([int]$_.Exception.Response.StatusCode -eq 401) }
-    $code = 0; try { $x = Invoke-WebRequest "$Base/api/run" -Method Post -Body '{}' -ContentType 'application/json' -WebSession $Sess -UseBasicParsing -ErrorAction Stop; $code = [int]$x.StatusCode } catch { if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode } }
-    T 'POST without X-ITB -> 403' ($code -eq 403) "status $code"
+    $code = 0; try { $x = Invoke-WebRequest "$Base/api/run" -Method Post -Body '{}' -ContentType 'application/json' -WebSession $Sess -UseBasicParsing -ErrorAction Stop; $code = [int]$x.StatusCode } catch { if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode; try { $body403 = (New-Object IO.StreamReader($_.Exception.Response.GetResponseStream())).ReadToEnd() } catch { } } }
+    T 'POST without X-ITB -> 403' ($code -eq 403) "status $code $body403"
     $r = Op 'ui.saveConfig' @{ cfg = @{ theme = 'dark'; accent = 'blue' } }; T 'ui.saveConfig' $r.ok $r.error
     $r = Op 'self.check'; T 'self.check (GitHub)' ($r.ok -and $r.result.current -eq $ver) ($r.error)
     if ($r.ok) { Write-Host ("    stable=$($r.result.latest) dev=$($r.result.dev) newer=$($r.result.newer) devNewer=$($r.result.devNewer)") -ForegroundColor DarkGray }
@@ -203,7 +209,7 @@ if (Want 'data') {
     T 'exported JSON parses and contains the app' (($json | ConvertFrom-Json) -and $json -match 'zz-test DApp')
     $r = Op 'app.delete' @{ ids = @('https://example.com/zz-d.exe') }; T 'delete the app' $r.ok
     $s2 = State; T 'app is gone' (@($s2.apps | Where-Object { $_.Name -eq 'zz-test DApp' }).Count -eq 0)
-    $r = Op 'data.import' @{ name = 'zz.json'; text = $json; sections = @('apps') }
+    $r = Op 'data.import' @{ name = 'zz.json'; text = $json; sections = @('apps') } -Default 'A'
     T 'data.import restores it' $r.ok (D $r)
     $s2 = State; T 'imported app is back' (@($s2.apps | Where-Object { $_.Name -eq 'zz-test DApp' }).Count -eq 1) (D $r)
     $r = Op 'app.delete' @{ ids = @('https://example.com/zz-d.exe') }
@@ -240,7 +246,7 @@ if (Want 'history') {
     Write-Host "`n== history, inventory, tasks ==" -ForegroundColor Cyan
     $r = Op 'history.list' @{ filter = '' }; T 'history.list' $r.ok $r.error
     $r = Op 'history.export'; T 'history.export' ($r.ok -and $r.result) $r.error
-    $r = Op 'inventory.run'; T 'inventory.run (job; an empty catalog is reported, not a crash)' ($r.ok -or $r.log -match 'catalog is empty') "$($r.error) $($r.log)"
+    $r = Op 'inventory.run'; T 'inventory.run (job; an empty catalog is reported, not a crash)' ($r.ok -or "$($r.log) $($r.error)" -match 'catalog is empty') "$($r.error) $($r.log)"
     $r = Op 'tasks.list'; T 'tasks.list' $r.ok $r.error
     $r = Op 'tasks.save' @{ kind = 'Inventory'; every = 'Daily'; at = '03:15' }; T 'tasks.save' ($r.ok -or $r.error -match '(?i)admin|elevat|privilege') "$($r.error)"
     if ($r.ok) {
