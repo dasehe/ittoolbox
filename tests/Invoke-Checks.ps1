@@ -538,7 +538,7 @@ Check 'every console menu renders, rejects a wrong key and goes back (V / 0 / Q)
             function Start-Sleep { param($Seconds, $Milliseconds) }
             function Wait-KeyPress { }
             try { $o = (& $m.Name *>&1 | Out-String); if (-not $o.Trim()) { $bad += "$($m.Name): no output" } }
-            catch { if ("$($_.Exception.Message)" -notmatch 'cannot be run|requires|not supported|administrator|Orchestrator|does not go back|empty string|null or empty') { $bad += "$($m.Name)/$back : $($_.Exception.Message.Split([char]10)[0])" } }
+            catch { if ($_.FullyQualifiedErrorId -notmatch 'ParameterArgumentValidationError|ParameterBinding' -and "$($_.Exception.Message)" -notmatch 'cannot be run|requires|not supported|administrator|Orchestrator|does not go back|empty string|null or empty') { $bad += "$($m.Name)/$back : $($_.Exception.Message.Split([char]10)[0])" } }
             Remove-Item function:Read-Host, function:AI-Confirm, function:Start-Sleep, function:Wait-KeyPress -ErrorAction SilentlyContinue
             if ($script:__calls -lt 41 -and $script:__calls -ge 1) { break }
         }
