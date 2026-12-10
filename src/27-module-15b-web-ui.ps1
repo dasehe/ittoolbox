@@ -866,7 +866,7 @@ function UI-BuildOps {
     UI-Op 'self.check' $false $false 'Update ITToolBox' {
         param($a)
         $l = Get-ItbLatestVersion
-        UI-Result @{ current = "$SCRIPT_VERSION"; latest = $l.Version; newer = [bool]$l.Newer; role = (Get-ItbRole) }
+        UI-Result @{ current = "$SCRIPT_VERSION"; latest = $l.Version; newer = [bool]$l.Newer; dev = $l.DevVersion; devNewer = [bool]$l.DevNewer; runningDev = [bool]$l.RunningDev; role = (Get-ItbRole) }
     }
     UI-Op 'self.update' $true $true 'Update ITToolBox' {
         param($a)
@@ -5270,6 +5270,7 @@ PAGES.settings = {
       '<label class="f">' + esc(t('Default port')) + '<input class="in mono" id="wuPort" type="number" min="1024" max="65535" value="' + esc(w.Port || 8765) + '"></label><div style="align-self:end">' + sw('wuLan', w.Lan, t('Allow other PCs (LAN)')) + '</div>' +
       '<div class="full">' + sw('wuOpen', w.OpenBrowser !== false, t('Open the browser automatically')) + '</div></div><div class="btns mt">' + btn(t('Save'), 'wuSave', { kind: 'pri', ic: 'check' }) + '</div></div>' +
       '<div class="card"><h3>' + ico('info') + esc(t('About')) + '</h3><div class="sub">&nbsp;</div><dl class="kv"><dt>ITToolBox</dt><dd>' + esc(m.version) + '</dd><dt>Web UI</dt><dd>' + esc(UIV) + ' / ' + esc(m.uiVersion || '') + '</dd><dt>PowerShell</dt><dd>' + esc(m.ps) + '</dd><dt>' + esc(t('Script file')) + '</dt><dd class="mono small">' + esc(m.scriptPath || '-') + '</dd></dl>' +
+      '<label class="f mt">' + esc(t('Update channel')) + '<select class="in" id="updCh"><option value="release">' + esc(t('Published versions (recommended)')) + '</option><option value="dev">' + esc(t('Development (latest tag, not published)')) + '</option></select></label>' +
       '<div class="btns mt">' + btn(t('Update ITToolBox'), 'selfUpdate', { kind: 'pri' }) + btn(t('Reset interface settings'), 'cfReset', { kind: 'ghost' }) + btn(t('Stop the Web UI'), 'uiStop', { kind: 'danger', ic: 'stop' }) + '</div></div></div>';
   },
   mount: function () {
@@ -5283,12 +5284,15 @@ PAGES.settings = {
 };
 A.accent = function (el) { S.cfg.accent = el.getAttribute('data-v'); saveCfg(); render(true); };
 A.selfUpdate = function () {
+  var dev = (inVal('updCh') === 'dev');
   return quick('self.check', {}, null, t('Checking GitHub...')).then(function (r) {
-    if (!r || !r.newer) { toast(t('ITToolBox is up to date.') + ' (v' + (r ? r.current : '') + ')', 'ok'); return; }
+    var ver = dev ? (r && r.devNewer ? r.dev : '') : (r && r.newer ? r.latest : '');
+    if (!ver) { toast(t('ITToolBox is up to date.') + ' (v' + (r ? r.current : '') + ')' + (r && r.runningDev ? ' - ' + t('development version') : ''), 'ok'); return; }
     var role = r.role === 'Orchestrator' ? '<p class="muted">' + esc(t('This PC is an Orchestrator: after restarting, update the agent PCs from Remote Box.')) + '</p>' : '';
-    return confirmBox(t('Update ITToolBox'), '<p>v' + esc(r.current) + ' \u2192 <b>v' + esc(r.latest) + '</b></p><p>' + esc(t('Your catalog, packs, scripts, Wake on LAN devices and settings are kept. A backup of the current script is saved.')) + '</p>' + role, { ok: t('Update') }).then(function (yes) {
+    var warn = dev ? '<p><b>' + esc(t('This is a development (beta) version, not a release. It may contain bugs.')) + '</b></p>' : '';
+    return confirmBox(dev ? t('Development version') : t('Update ITToolBox'), '<p>v' + esc(r.current) + ' \u2192 <b>v' + esc(ver) + '</b></p>' + warn + '<p>' + esc(t('Your catalog, packs, scripts, Wake on LAN devices and settings are kept. A backup of the current script is saved.')) + '</p>' + role, { ok: dev ? t('Install anyway') : t('Update'), danger: dev }).then(function (yes) {
       if (!yes) { return; }
-      return job('self.update', { version: 'v' + r.latest }, t('Update ITToolBox')).then(function () { toast(t('Restart ITToolBox to run the new version.'), 'ok', 12000); });
+      return job('self.update', { version: 'v' + ver }, t('Update ITToolBox')).then(function () { toast(t('Restart ITToolBox to run the new version.'), 'ok', 12000); });
     });
   });
 };

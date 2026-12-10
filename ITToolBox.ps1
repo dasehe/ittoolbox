@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.39.1
+    ITToolBox v4.40.0
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -61,6 +61,14 @@
                    Description, Code }
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
+
+    CHANGELOG v4.40.0:
+      NEW   Update channels (like DLLM): "Published versions" (default; newest tag that has a GitHub Release) and
+            "Development" (a newer tag without a Release). Tags that are not releases can be installed from the app,
+            with the same checksum check, data kept and backup, and a clear warning that it is a development (beta)
+            version. Web Settings > About has the channel selector; console [S] > [3] offers both. The matching
+            NetAgent module and language packs are downloaded on demand from that tag, as for any version.
+            A development build says so when it is the one you are running.
 
     CHANGELOG v4.39.1:
       FIX   Web task log: "Starting a separate process for this task..." (and its error) now follow the language.
@@ -843,7 +851,7 @@ try {
 try { $Host.UI.RawUI.BackgroundColor = "Black" } catch {}
 Clear-Host
 
-$SCRIPT_VERSION    = "4.39.1"
+$SCRIPT_VERSION    = "4.40.0"
 $script:CliArgs    = @($args)                # command line (-UI -Port N -Lan -NoBrowser -UISelfTest), read by Module 16
 $ScriptPath        = $PSCommandPath          # Path to this script (for self-modification)
 $script:AppsConfig = @()                     # App database (in memory)
@@ -5080,11 +5088,32 @@ function New-ItbUpdatePackage {
 # the file, keeping a backup of the current one. The running process keeps the old code until it is restarted.
 # An Orchestrator then updates its agent PCs from Remote Box (the agents are pushed THIS version, so restart first).
 $script:ITB_RawBase = 'https://raw.githubusercontent.com/dasehe/ittoolbox'
+# Tags that have a published GitHub Release = the stable versions. $null when the API cannot be read.
+function Get-ItbReleaseTags {
+    $pp = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'
+    try {
+        $r = Invoke-RestMethod -Uri 'https://api.github.com/repos/dasehe/ittoolbox/releases?per_page=50' -Headers @{ 'User-Agent' = 'ITToolBox'; 'Accept' = 'application/vnd.github+json' } -TimeoutSec 20 -ErrorAction Stop
+        return @(@($r) | Where-Object { $_ -and -not $_.draft -and -not $_.prerelease } | ForEach-Object { [string]$_.tag_name })
+    } catch { return $null } finally { $ProgressPreference = $pp }
+}
+# Stable = newest tag with a GitHub Release. Development (beta) = a newer tag that has no release yet: it is
+# downloadable too, but may be unfinished. Without a readable release list every tag counts as stable.
+# Tag / Version / Newer describe the stable one; DevTag / DevVersion / DevNewer the development one ('' when none).
 function Get-ItbLatestVersion {
-    $t = @(Get-NetAgentTags -Max 1 -Refresh)
-    if ($t.Count -eq 0) { throw 'No published version found on GitHub.' }
-    $v = $t[0].Tag.TrimStart('v')
-    return [pscustomobject]@{ Tag = $t[0].Tag; Version = $v; Newer = ([version]$v -gt [version]$SCRIPT_VERSION) }
+    $all = @(Get-NetAgentTags -Max 100 -Refresh)
+    if ($all.Count -eq 0) { throw 'No published version found on GitHub.' }
+    $rel = Get-ItbReleaseTags
+    $stable = $null
+    if ($rel -and $rel.Count -gt 0) { $stable = @($all | Where-Object { $rel -contains $_.Tag })[0] }
+    $verified = [bool]$stable
+    if (-not $stable) { $stable = $all[0] }
+    $sv = $stable.Tag.TrimStart('v')
+    $o = [ordered]@{ Tag = $stable.Tag; Version = $sv; Newer = ([version]$sv -gt [version]$SCRIPT_VERSION)
+        DevTag = ''; DevVersion = ''; DevNewer = $false; Verified = $verified; RunningDev = ($verified -and ($rel -notcontains "v$SCRIPT_VERSION")) }
+    if ($verified -and ([version]$all[0].Tag.TrimStart('v') -gt [version]$sv)) {
+        $o.DevTag = $all[0].Tag; $o.DevVersion = $all[0].Tag.TrimStart('v'); $o.DevNewer = ([version]$o.DevVersion -gt [version]$SCRIPT_VERSION)
+    }
+    return [pscustomobject]$o
 }
 # New script text with every data section taken from the current one (sections missing in the new one are dropped).
 function Merge-ItbConfig {
@@ -5163,12 +5192,25 @@ function Show-UpdateSelfMenu {
     Show-PageTitle 'UPDATE ITTOOLBOX'
     Write-Host "  Installed: v$SCRIPT_VERSION   ($ScriptPath)" -ForegroundColor Gray
     try { $l = Get-ItbLatestVersion } catch { Show-Message "Could not read the latest version from GitHub: $("$($_.Exception.Message)".Split("`n")[0])" 'Warning'; Wait-KeyPress; return }
-    if (-not $l.Newer) { Show-Message "ITToolBox v$SCRIPT_VERSION is the latest published version." 'Success'; Wait-KeyPress; return }
-    Write-Host "  Latest published: $($l.Tag)" -ForegroundColor Green
+    if ($l.RunningDev) { Write-Host "  This is a DEVELOPMENT version (beta): it has no published release." -ForegroundColor Yellow }
+    Write-Host ("  Stable (release): $($l.Tag)" + $(if ($l.Newer) { '   <- newer' } else { '   (you have it or newer)' })) -ForegroundColor $(if ($l.Newer) { 'Green' } else { 'Gray' })
+    if ($l.DevTag) { Write-Host ("  Development (beta): $($l.DevTag)" + $(if ($l.DevNewer) { '   <- newer, NOT released: may be unfinished or unstable' } else { '   (you have it)' })) -ForegroundColor Yellow }
     Write-Host "  Your catalog, packs, scripts, Wake on LAN devices and settings are kept; a backup of this script is saved." -ForegroundColor DarkGray
     if ((Get-ItbRole) -eq 'Orchestrator') { Write-Host "  This PC is an Orchestrator: afterwards, update the agent PCs from Remote Box." -ForegroundColor DarkGray }
-    if (-not (AI-Confirm "Update to $($l.Tag) now?")) { return }
-    try { [void](Update-ItbSelf -Tag $l.Tag) } catch { Show-Message "Update failed: $("$($_.Exception.Message)".Split("`n")[0])" 'Error' }
+    $opts = @(); $tags = @{}
+    if ($l.Newer) { $opts += '[1] Update to the stable version'; $tags['1'] = $l.Tag }
+    if ($l.DevNewer) { $opts += '[2] Install the DEVELOPMENT version (beta)'; $tags['2'] = $l.DevTag }
+    if ($opts.Count -eq 0) { Show-Message "ITToolBox v$SCRIPT_VERSION is the latest version." 'Success'; Wait-KeyPress; return }
+    foreach ($o in $opts) { Write-Host "  $o" -ForegroundColor Yellow }
+    Write-Host "  [V] Back" -ForegroundColor Yellow
+    $c = (Read-Host).Trim().ToUpper()
+    if (-not $tags.ContainsKey($c)) { return }
+    $tag = $tags[$c]
+    if ($c -eq '2') {
+        Write-Host "  WARNING: $tag is a development (beta) version, not a release. It may contain bugs. A backup of the current script is kept so you can go back." -ForegroundColor Yellow
+        if (-not (AI-Confirm "Install the development version $tag anyway?")) { return }
+    } elseif (-not (AI-Confirm "Update to $tag now?")) { return }
+    try { [void](Update-ItbSelf -Tag $tag) } catch { Show-Message "Update failed: $("$($_.Exception.Message)".Split("`n")[0])" 'Error' }
     Wait-KeyPress
 }
 
@@ -10405,7 +10447,7 @@ function NA-SaveState {
 # The module must declare the same API ($script:NA_ModuleApi). State and persistence stay above.
 $script:NA_ModuleFile   = 'ITToolBox.NetAgent.ps1'
 $script:NA_ModuleSha256 = '547805274D27F537161A4E7013A18F5259ED3DCD6E9916DE6F8B134DF71BA1EC'
-$script:NA_ModuleHashes = [ordered]@{ 'v4.39.1' = '547805274D27F537161A4E7013A18F5259ED3DCD6E9916DE6F8B134DF71BA1EC'; 'v4.39.0' = '547805274D27F537161A4E7013A18F5259ED3DCD6E9916DE6F8B134DF71BA1EC'; 'v4.38.1' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.38.0' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.3' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.2' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.1' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.0' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.36.0' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.35.0' = '7DC27737042B885660A40F031F62A3F998A103419FEF5285B119073A61B22952'; 'v4.34.1' = 'B415F525BEE04C55131BF2AAB42737BA22123FD79BB49D9F138D487966F82315'; 'v4.34.0' = 'B415F525BEE04C55131BF2AAB42737BA22123FD79BB49D9F138D487966F82315' }
+$script:NA_ModuleHashes = [ordered]@{ 'v4.40.0' = '547805274D27F537161A4E7013A18F5259ED3DCD6E9916DE6F8B134DF71BA1EC'; 'v4.39.1' = '547805274D27F537161A4E7013A18F5259ED3DCD6E9916DE6F8B134DF71BA1EC'; 'v4.39.0' = '547805274D27F537161A4E7013A18F5259ED3DCD6E9916DE6F8B134DF71BA1EC'; 'v4.38.1' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.38.0' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.3' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.2' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.1' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.0' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.36.0' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.35.0' = '7DC27737042B885660A40F031F62A3F998A103419FEF5285B119073A61B22952'; 'v4.34.1' = 'B415F525BEE04C55131BF2AAB42737BA22123FD79BB49D9F138D487966F82315'; 'v4.34.0' = 'B415F525BEE04C55131BF2AAB42737BA22123FD79BB49D9F138D487966F82315' }
 $script:NA_ApiVersion   = 1
 $script:NA_ModuleMinTag = '4.34.0'
 $script:NA_ModuleBase   = 'https://raw.githubusercontent.com/dasehe/ittoolbox'
@@ -11121,7 +11163,7 @@ $script:AI_TrActive  = $false
 # that is downloaded from the tag of THIS version, checked against the SHA-256 pinned below
 # (written by tools/build.ps1) and cached in the ITToolBox folder. A folder "i18n" next to the
 # script is used first (hash checked). Anything not in the pack stays in English.
-$script:I18N_PackSha  = [ordered]@{ 'es-ES' = '018C9A49CDA81C34805D0E3D44923D20BD8FED4E3B4D8D0B34106CA82FF8094D'; 'es-ES.netagent' = '200E0793A9DA857F1279EC480394748891DCA37BF25D998D99A19961354CEB1C' }
+$script:I18N_PackSha  = [ordered]@{ 'es-ES' = 'D2861D75AFD424471596309FA30C6A450250ED9C9CD17A7C8FB971C79F0F0356'; 'es-ES.netagent' = '200E0793A9DA857F1279EC480394748891DCA37BF25D998D99A19961354CEB1C' }
 $script:I18N_PackBase = 'https://raw.githubusercontent.com/dasehe/ittoolbox'
 $script:AI_PackFail   = @{}
 
@@ -16973,7 +17015,7 @@ function UI-BuildOps {
     UI-Op 'self.check' $false $false 'Update ITToolBox' {
         param($a)
         $l = Get-ItbLatestVersion
-        UI-Result @{ current = "$SCRIPT_VERSION"; latest = $l.Version; newer = [bool]$l.Newer; role = (Get-ItbRole) }
+        UI-Result @{ current = "$SCRIPT_VERSION"; latest = $l.Version; newer = [bool]$l.Newer; dev = $l.DevVersion; devNewer = [bool]$l.DevNewer; runningDev = [bool]$l.RunningDev; role = (Get-ItbRole) }
     }
     UI-Op 'self.update' $true $true 'Update ITToolBox' {
         param($a)
@@ -21377,6 +21419,7 @@ PAGES.settings = {
       '<label class="f">' + esc(t('Default port')) + '<input class="in mono" id="wuPort" type="number" min="1024" max="65535" value="' + esc(w.Port || 8765) + '"></label><div style="align-self:end">' + sw('wuLan', w.Lan, t('Allow other PCs (LAN)')) + '</div>' +
       '<div class="full">' + sw('wuOpen', w.OpenBrowser !== false, t('Open the browser automatically')) + '</div></div><div class="btns mt">' + btn(t('Save'), 'wuSave', { kind: 'pri', ic: 'check' }) + '</div></div>' +
       '<div class="card"><h3>' + ico('info') + esc(t('About')) + '</h3><div class="sub">&nbsp;</div><dl class="kv"><dt>ITToolBox</dt><dd>' + esc(m.version) + '</dd><dt>Web UI</dt><dd>' + esc(UIV) + ' / ' + esc(m.uiVersion || '') + '</dd><dt>PowerShell</dt><dd>' + esc(m.ps) + '</dd><dt>' + esc(t('Script file')) + '</dt><dd class="mono small">' + esc(m.scriptPath || '-') + '</dd></dl>' +
+      '<label class="f mt">' + esc(t('Update channel')) + '<select class="in" id="updCh"><option value="release">' + esc(t('Published versions (recommended)')) + '</option><option value="dev">' + esc(t('Development (latest tag, not published)')) + '</option></select></label>' +
       '<div class="btns mt">' + btn(t('Update ITToolBox'), 'selfUpdate', { kind: 'pri' }) + btn(t('Reset interface settings'), 'cfReset', { kind: 'ghost' }) + btn(t('Stop the Web UI'), 'uiStop', { kind: 'danger', ic: 'stop' }) + '</div></div></div>';
   },
   mount: function () {
@@ -21390,12 +21433,15 @@ PAGES.settings = {
 };
 A.accent = function (el) { S.cfg.accent = el.getAttribute('data-v'); saveCfg(); render(true); };
 A.selfUpdate = function () {
+  var dev = (inVal('updCh') === 'dev');
   return quick('self.check', {}, null, t('Checking GitHub...')).then(function (r) {
-    if (!r || !r.newer) { toast(t('ITToolBox is up to date.') + ' (v' + (r ? r.current : '') + ')', 'ok'); return; }
+    var ver = dev ? (r && r.devNewer ? r.dev : '') : (r && r.newer ? r.latest : '');
+    if (!ver) { toast(t('ITToolBox is up to date.') + ' (v' + (r ? r.current : '') + ')' + (r && r.runningDev ? ' - ' + t('development version') : ''), 'ok'); return; }
     var role = r.role === 'Orchestrator' ? '<p class="muted">' + esc(t('This PC is an Orchestrator: after restarting, update the agent PCs from Remote Box.')) + '</p>' : '';
-    return confirmBox(t('Update ITToolBox'), '<p>v' + esc(r.current) + ' \u2192 <b>v' + esc(r.latest) + '</b></p><p>' + esc(t('Your catalog, packs, scripts, Wake on LAN devices and settings are kept. A backup of the current script is saved.')) + '</p>' + role, { ok: t('Update') }).then(function (yes) {
+    var warn = dev ? '<p><b>' + esc(t('This is a development (beta) version, not a release. It may contain bugs.')) + '</b></p>' : '';
+    return confirmBox(dev ? t('Development version') : t('Update ITToolBox'), '<p>v' + esc(r.current) + ' \u2192 <b>v' + esc(ver) + '</b></p>' + warn + '<p>' + esc(t('Your catalog, packs, scripts, Wake on LAN devices and settings are kept. A backup of the current script is saved.')) + '</p>' + role, { ok: dev ? t('Install anyway') : t('Update'), danger: dev }).then(function (yes) {
       if (!yes) { return; }
-      return job('self.update', { version: 'v' + r.latest }, t('Update ITToolBox')).then(function () { toast(t('Restart ITToolBox to run the new version.'), 'ok', 12000); });
+      return job('self.update', { version: 'v' + ver }, t('Update ITToolBox')).then(function () { toast(t('Restart ITToolBox to run the new version.'), 'ok', 12000); });
     });
   });
 };

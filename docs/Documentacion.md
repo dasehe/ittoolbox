@@ -1,8 +1,8 @@
-# ITToolBox v4.39.1 - Documentacion de producto y manual de usuario
+# ITToolBox v4.40.0 - Documentacion de producto y manual de usuario
 
 **Idioma:** [English](Documentation.md) · Español (España)
 
-> Version documentada: **4.39.1** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
+> Version documentada: **4.40.0** (script `ITToolBox.ps1` en GitHub `dasehe/ittoolbox`; el proyecto no admite mas versiones por tamano). Este documento se actualiza en cada version nueva.
 
 ---
 
@@ -358,6 +358,7 @@ Convenciones: en las listas, **numero** = marcar/desmarcar, **T** = todo, letra 
 
 | Version | Cambios principales |
 |---|---|
+| **4.40.0** | Canales de actualizacion: versiones publicadas (con Release en GitHub) o desarrollo (etiqueta mas nueva sin Release, con aviso de beta). |
 | **4.39.1** | Se traduce la linea "Iniciando un proceso aparte" del log de tareas web; el menu del modulo NetAgent avisa si la version cargada es local y aun no esta publicada. |
 | **4.39.0** | El codigo fuente es solo ingles: las palabras en espanol que se escriben (si/no, deteccion de intencion, nombres de seccion, comandos de NetAgent) viven en el `vocab` de los paquetes de idioma; los comandos / de NetAgent son en ingles. |
 | **4.38.1** | La pregunta de TrustedHosts de la web tambien sale con el servicio WinRM parado (se arranca antes). |

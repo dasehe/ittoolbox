@@ -2041,7 +2041,18 @@
 ["This PC is an Orchestrator: after restarting, open Remote Box and update the agent PCs ([U]) to push the new version.", "Este equipo es Orquestador: tras reiniciar, abre Remote Box y actualiza los equipos agente ([U]) para enviarles la nueva versi\u00f3n."],
 ["Starting a separate process for this task...", "Iniciando un proceso aparte para esta tarea..."],
 ["Could not start a separate process: {0}", "No se pudo iniciar un proceso aparte: {0}"],
-["Loaded version {0} is not published yet (local copy).", "La version cargada {0} aun no esta publicada (copia local)."]
+["Loaded version {0} is not published yet (local copy).", "La version cargada {0} aun no esta publicada (copia local)."],
+["This is a DEVELOPMENT version (beta): it has no published release.", "Esta es una version de DESARROLLO (beta): no tiene release publicado."],
+["Stable (release): {0}", "Estable (release): {0}"],
+["Stable (release): {0}   <- newer", "Estable (release): {0}   <- mas nueva"],
+["Stable (release): {0}   (you have it or newer)", "Estable (release): {0}   (ya la tienes o una mas nueva)"],
+["Development (beta): {0}   <- newer, NOT released: may be unfinished or unstable", "Desarrollo (beta): {0}   <- mas nueva, SIN publicar: puede estar sin terminar o ser inestable"],
+["Development (beta): {0}   (you have it)", "Desarrollo (beta): {0}   (ya la tienes)"],
+["[1] Update to the stable version", "[1] Actualizar a la version estable"],
+["[2] Install the DEVELOPMENT version (beta)", "[2] Instalar la version de DESARROLLO (beta)"],
+["WARNING: {0} is a development (beta) version, not a release. It may contain bugs. A backup of the current script is kept so you can go back.", "AVISO: {0} es una version de desarrollo (beta), no un release. Puede tener errores. Se guarda una copia del script actual para poder volver."],
+["Install the development version {0} anyway?", "Instalar de todos modos la version de desarrollo {0}?"],
+["ITToolBox v{0} is the latest version.", "ITToolBox v{0} es la ultima version."]
 ],
 "web": [
 ["Local network", "Red local"],
@@ -2827,6 +2838,13 @@
 ["@vocab.yn", "s"],
 ["@vocab.type", "Escribe"],
 ["@vocab.to", "para"],
-["@vocab.yes", "SI|S\u00cd"]
+["@vocab.yes", "SI|S\u00cd"],
+["Update channel", "Canal de actualizacion"],
+["Published versions (recommended)", "Versiones publicadas (recomendado)"],
+["Development (latest tag, not published)", "Desarrollo (ultima version etiquetada, sin publicar)"],
+["development version", "version de desarrollo"],
+["Development version", "Version de desarrollo"],
+["This is a development (beta) version, not a release. It may contain bugs.", "Esta es una version de desarrollo (beta), no un release. Puede tener errores."],
+["Install anyway", "Instalar de todos modos"]
 ]
 }

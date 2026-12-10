@@ -510,6 +510,22 @@ Check 'netagent i18n: English module texts, Spanish through the es-ES pack' {
     } finally { AI-TrLoad $oldLang -LocalOnly; $script:AI_TrActive = $oldActive; Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
+Check 'update channels: stable = newest tag with a Release, development = newer tag without one' {
+    $oldTags = $script:NA_TagList
+    function Get-NetAgentTags { param($Max, [switch]$Refresh) @(foreach ($t in 'v99.0.2', 'v99.0.1', 'v99.0.0') { [pscustomobject]@{ Tag = $t; Latest = ($t -eq 'v99.0.2'); Known = $false; Own = $false } }) }
+    try {
+        function Get-ItbReleaseTags { return @('v99.0.1', 'v99.0.0') }
+        $a = Get-ItbLatestVersion
+        function Get-ItbReleaseTags { return $null }
+        $b = Get-ItbLatestVersion
+        function Get-ItbReleaseTags { return @('v99.0.2') }
+        $c = Get-ItbLatestVersion
+        ($a.Tag -eq 'v99.0.1' -and $a.Newer -and $a.DevTag -eq 'v99.0.2' -and $a.DevNewer -and $a.Verified) -and
+        ($b.Tag -eq 'v99.0.2' -and -not $b.DevTag -and -not $b.Verified) -and
+        ($c.Tag -eq 'v99.0.2' -and -not $c.DevTag)
+    } finally { $script:NA_TagList = $oldTags }
+}
+
 Check 'netagent module self-test (parsers, regexes, English commands)' {
     if ($PSVersionTable.PSVersion.Major -ge 6 -and -not $IsWindows) { return $true }   # it runs powershell.exe: checked on the Windows test VM
     $o = (NA-SelfTest *>&1 | Out-String)

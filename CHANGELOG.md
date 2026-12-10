@@ -3,6 +3,14 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.40.0:
+  NEW   Update channels (like DLLM): "Published versions" (default; newest tag that has a GitHub Release) and
+        "Development" (a newer tag without a Release). Tags that are not releases can be installed from the app,
+        with the same checksum check, data kept and backup, and a clear warning that it is a development (beta)
+        version. Web Settings > About has the channel selector; console [S] > [3] offers both. The matching
+        NetAgent module and language packs are downloaded on demand from that tag, as for any version.
+        A development build says so when it is the one you are running.
+
 CHANGELOG v4.39.1:
   FIX   Web task log: "Starting a separate process for this task..." (and its error) now follow the language.
   FIX   NetAgent module menu: says so when the loaded version is a local copy that is not published as a tag yet.

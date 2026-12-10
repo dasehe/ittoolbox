@@ -1288,11 +1288,32 @@ function New-ItbUpdatePackage {
 # the file, keeping a backup of the current one. The running process keeps the old code until it is restarted.
 # An Orchestrator then updates its agent PCs from Remote Box (the agents are pushed THIS version, so restart first).
 $script:ITB_RawBase = 'https://raw.githubusercontent.com/dasehe/ittoolbox'
+# Tags that have a published GitHub Release = the stable versions. $null when the API cannot be read.
+function Get-ItbReleaseTags {
+    $pp = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'
+    try {
+        $r = Invoke-RestMethod -Uri 'https://api.github.com/repos/dasehe/ittoolbox/releases?per_page=50' -Headers @{ 'User-Agent' = 'ITToolBox'; 'Accept' = 'application/vnd.github+json' } -TimeoutSec 20 -ErrorAction Stop
+        return @(@($r) | Where-Object { $_ -and -not $_.draft -and -not $_.prerelease } | ForEach-Object { [string]$_.tag_name })
+    } catch { return $null } finally { $ProgressPreference = $pp }
+}
+# Stable = newest tag with a GitHub Release. Development (beta) = a newer tag that has no release yet: it is
+# downloadable too, but may be unfinished. Without a readable release list every tag counts as stable.
+# Tag / Version / Newer describe the stable one; DevTag / DevVersion / DevNewer the development one ('' when none).
 function Get-ItbLatestVersion {
-    $t = @(Get-NetAgentTags -Max 1 -Refresh)
-    if ($t.Count -eq 0) { throw 'No published version found on GitHub.' }
-    $v = $t[0].Tag.TrimStart('v')
-    return [pscustomobject]@{ Tag = $t[0].Tag; Version = $v; Newer = ([version]$v -gt [version]$SCRIPT_VERSION) }
+    $all = @(Get-NetAgentTags -Max 100 -Refresh)
+    if ($all.Count -eq 0) { throw 'No published version found on GitHub.' }
+    $rel = Get-ItbReleaseTags
+    $stable = $null
+    if ($rel -and $rel.Count -gt 0) { $stable = @($all | Where-Object { $rel -contains $_.Tag })[0] }
+    $verified = [bool]$stable
+    if (-not $stable) { $stable = $all[0] }
+    $sv = $stable.Tag.TrimStart('v')
+    $o = [ordered]@{ Tag = $stable.Tag; Version = $sv; Newer = ([version]$sv -gt [version]$SCRIPT_VERSION)
+        DevTag = ''; DevVersion = ''; DevNewer = $false; Verified = $verified; RunningDev = ($verified -and ($rel -notcontains "v$SCRIPT_VERSION")) }
+    if ($verified -and ([version]$all[0].Tag.TrimStart('v') -gt [version]$sv)) {
+        $o.DevTag = $all[0].Tag; $o.DevVersion = $all[0].Tag.TrimStart('v'); $o.DevNewer = ([version]$o.DevVersion -gt [version]$SCRIPT_VERSION)
+    }
+    return [pscustomobject]$o
 }
 # New script text with every data section taken from the current one (sections missing in the new one are dropped).
 function Merge-ItbConfig {
@@ -1371,12 +1392,25 @@ function Show-UpdateSelfMenu {
     Show-PageTitle 'UPDATE ITTOOLBOX'
     Write-Host "  Installed: v$SCRIPT_VERSION   ($ScriptPath)" -ForegroundColor Gray
     try { $l = Get-ItbLatestVersion } catch { Show-Message "Could not read the latest version from GitHub: $("$($_.Exception.Message)".Split("`n")[0])" 'Warning'; Wait-KeyPress; return }
-    if (-not $l.Newer) { Show-Message "ITToolBox v$SCRIPT_VERSION is the latest published version." 'Success'; Wait-KeyPress; return }
-    Write-Host "  Latest published: $($l.Tag)" -ForegroundColor Green
+    if ($l.RunningDev) { Write-Host "  This is a DEVELOPMENT version (beta): it has no published release." -ForegroundColor Yellow }
+    Write-Host ("  Stable (release): $($l.Tag)" + $(if ($l.Newer) { '   <- newer' } else { '   (you have it or newer)' })) -ForegroundColor $(if ($l.Newer) { 'Green' } else { 'Gray' })
+    if ($l.DevTag) { Write-Host ("  Development (beta): $($l.DevTag)" + $(if ($l.DevNewer) { '   <- newer, NOT released: may be unfinished or unstable' } else { '   (you have it)' })) -ForegroundColor Yellow }
     Write-Host "  Your catalog, packs, scripts, Wake on LAN devices and settings are kept; a backup of this script is saved." -ForegroundColor DarkGray
     if ((Get-ItbRole) -eq 'Orchestrator') { Write-Host "  This PC is an Orchestrator: afterwards, update the agent PCs from Remote Box." -ForegroundColor DarkGray }
-    if (-not (AI-Confirm "Update to $($l.Tag) now?")) { return }
-    try { [void](Update-ItbSelf -Tag $l.Tag) } catch { Show-Message "Update failed: $("$($_.Exception.Message)".Split("`n")[0])" 'Error' }
+    $opts = @(); $tags = @{}
+    if ($l.Newer) { $opts += '[1] Update to the stable version'; $tags['1'] = $l.Tag }
+    if ($l.DevNewer) { $opts += '[2] Install the DEVELOPMENT version (beta)'; $tags['2'] = $l.DevTag }
+    if ($opts.Count -eq 0) { Show-Message "ITToolBox v$SCRIPT_VERSION is the latest version." 'Success'; Wait-KeyPress; return }
+    foreach ($o in $opts) { Write-Host "  $o" -ForegroundColor Yellow }
+    Write-Host "  [V] Back" -ForegroundColor Yellow
+    $c = (Read-Host).Trim().ToUpper()
+    if (-not $tags.ContainsKey($c)) { return }
+    $tag = $tags[$c]
+    if ($c -eq '2') {
+        Write-Host "  WARNING: $tag is a development (beta) version, not a release. It may contain bugs. A backup of the current script is kept so you can go back." -ForegroundColor Yellow
+        if (-not (AI-Confirm "Install the development version $tag anyway?")) { return }
+    } elseif (-not (AI-Confirm "Update to $tag now?")) { return }
+    try { [void](Update-ItbSelf -Tag $tag) } catch { Show-Message "Update failed: $("$($_.Exception.Message)".Split("`n")[0])" 'Error' }
     Wait-KeyPress
 }
 
