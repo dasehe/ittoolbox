@@ -405,10 +405,10 @@ if ($Mode -eq 'api') { $script:Src = Join-Path $Root 'api.ps1'; [IO.File]::Write
 $script:PubSha = Get-NetAgentModuleSha $script:Src
 if ($Mode -eq 'unknownbad') { $script:PubSha = ('0' * 64) }
 if ($Mode -eq 'fallback') { $script:Fail99 = $true }
-function Invoke-RestMethod { param($Uri, $Headers, $TimeoutSec, $ErrorAction) return @('v4.33.2', "v$SCRIPT_VERSION", 'v9.9.9', 'v4.40.0', 'junk', 'v4.34.0') | ForEach-Object { [pscustomobject]@{ name = $_ } } }
+function Invoke-RestMethod { param($Uri, $Headers, $TimeoutSec, $ErrorAction) return @('v4.33.2', "v$SCRIPT_VERSION", 'v9.9.9', 'v4.99.0', 'junk', 'v4.34.0') | ForEach-Object { [pscustomobject]@{ name = $_ } } }
 function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing, $TimeoutSec, $ErrorAction)
     if ($script:Fail99 -and $Uri -like '*/v9.9.9/*') { throw '404 Not Found' }
-    if ($script:Fail99 -and $Uri -like '*/v4.40.0/*') { throw '404 Not Found' }
+    if ($script:Fail99 -and $Uri -like '*/v4.99.0/*') { throw '404 Not Found' }
     if ($Uri -like '*.sha256') { [IO.File]::WriteAllText($OutFile, "$($script:PubSha)  ITToolBox.NetAgent.ps1`n") } else { Copy-Item -LiteralPath $script:Src -Destination $OutFile } }
 $r = ''
 switch ($Mode) {
@@ -424,7 +424,7 @@ switch ($Mode) {
     [IO.File]::WriteAllText($child, $body)
     $v = "v$([regex]::Match($text, '\$SCRIPT_VERSION\s*=\s*"([\d.]+)"').Groups[1].Value)"
     $exp = [ordered]@{
-        tags = $(if ([version]$v.Substring(1) -lt [version]'4.40.0') { "v9.9.9:100,v4.40.0:000,$($v):011" } else { "v9.9.9:100,$($v):011,v4.40.0:000" })
+        tags = $(if ([version]$v.Substring(1) -lt [version]'4.99.0') { "v9.9.9:100,v4.99.0:000,$($v):011" } else { "v9.9.9:100,$($v):011,v4.99.0:000" })
         unknown = 'True,v9.9.9,checksum published with the tag'
         unknownbad = 'False,True'
         fallback = "True,$v,$v"
