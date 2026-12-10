@@ -29,7 +29,7 @@ $script:Fail = 0; $script:Pass = 0; $script:Skip = 0
 
 function T([string]$Name, $Cond, [string]$Detail = '') {
     if ([bool]$Cond) { $script:Pass++; Write-Host "  [OK]   $Name" -ForegroundColor Green }
-    else { $script:Fail++; Write-Host "  [FAIL] $Name $(if ($Detail) { '| ' + ($Detail.Substring(0, [Math]::Min(300, $Detail.Length))) })" -ForegroundColor Red }
+    else { $script:Fail++; Write-Host "  [FAIL] $Name $(if ($Detail) { '| ' + ($Detail.Substring(0, [Math]::Min(900, $Detail.Length))) })" -ForegroundColor Red }
 }
 function Skip([string]$Name, [string]$Why) { $script:Skip++; Write-Host "  [SKIP] $Name ($Why)" -ForegroundColor DarkYellow }
 function Want([string]$G) { return ($Group.Count -eq 0 -or $Group -contains $G) }
@@ -81,7 +81,7 @@ function Op([string]$Name, $A = @{}, [string[]]$Answers = @(), [string]$Default 
     if (-not $o.job -or ((Get-Date) - $t0).TotalSeconds -ge $TimeoutSec) { if ($o.ok -and -not $o.log) { } }
     return $o
 }
-function D($r) { return (("$($r.error) $($r.log)" + $(if ($r.prompts) { ' PROMPTS: ' + ($r.prompts -join ' / ') })) -replace '\s+', ' ') }
+function D($r) { $l = ([string]$r.log -replace '[=\-]{5,}', '' -replace '\s+', ' '); if ($l.Length -gt 600) { $l = '...' + $l.Substring($l.Length - 600) }; return (("$($r.error) $l" + $(if ($r.prompts) { ' PROMPTS: ' + ($r.prompts -join ' / ') })) ) }
 function Names($list, [string]$Prop = 'Name') { return @(@($list) | ForEach-Object { [string]$_.$Prop }) }
 
 # ============================================================================================================
@@ -119,7 +119,7 @@ if (Want 'basic') {
 if (Want 'catalog') {
     Write-Host "`n== catalog: apps, categories, packs ==" -ForegroundColor Cyan
     $n0 = @($st.apps).Count
-    $app = @{ Name = 'zz-test App'; Category = 'zz-test Cat'; Type = 'Download'; ID = 'https://example.com/zz-test.exe'; Args = '/S'; Prerequisite = '' }
+    $app = @{ Name = 'zz-test App'; Category = 'zz-test Cat'; Type = 'Download'; ID = 'https://example.com/zz-test.exe'; Params = '/S' }
     $r = Op 'category.add' @{ name = 'zz-test Cat' }; T 'category.add' $r.ok $r.error
     $r = Op 'category.add' @{ name = 'zz-test Cat' }; T 'category.add duplicate refused' (-not $r.ok)
     $r = Op 'app.save' @{ app = $app }; T 'app.save (new)' $r.ok "$($r.error) $($r.log)"
@@ -129,7 +129,7 @@ if (Want 'catalog') {
     $r = Op 'app.save' @{ app = $app }; T 'app.save duplicate ID refused' (-not $r.ok)
     $r = Op 'app.save' @{ app = @{ Name = ''; Type = 'Download'; ID = 'https://example.com/x.exe' } }; T 'app.save empty name refused' (-not $r.ok)
     $r = Op 'app.save' @{ app = @{ Name = 'zz-test Bad'; Type = 'Winget'; ID = 'not a valid id!!' } }; T 'app.save invalid winget id refused' (-not $r.ok)
-    $app2 = $app.Clone(); $app2.Name = 'zz-test App renamed'; $app2.Args = '/VERYSILENT'
+    $app2 = $app.Clone(); $app2.Name = 'zz-test App renamed'; $app2.Params = '/VERYSILENT'
     $r = Op 'app.save' @{ app = $app2; orig = $app.ID }; T 'app.save (edit, rename)' $r.ok $r.error
     $s2 = State; $ea = @($s2.apps | Where-Object { $_.Name -eq 'zz-test App renamed' })
     T 'edit applied (name and arguments)' ($ea.Count -eq 1 -and (ConvertTo-Json -InputObject $ea[0] -Depth 4) -match 'VERYSILENT') (ConvertTo-Json -InputObject $ea -Depth 4 -Compress)
@@ -155,17 +155,17 @@ if (Want 'catalog') {
     $r = Op 'upgrades.list'; T 'upgrades.list (answers or says winget is missing)' ($r.ok -or $r.log -match 'winget|Winget' -or $r.error -match 'winget') "$($r.error) $($r.log)"
     $r = Op 'winget.search' @{ q = 'notepad' }; T 'winget.search (answers or says winget is missing)' ($r.ok -or $r.log -match 'winget|Winget' -or $r.error -match 'winget') "$($r.error) $($r.log)"
     $r = Op 'winget.verify' @{ id = 'Microsoft.PowerToys' }; T 'winget.verify (answers, or reports that the package / winget is missing)' ($r.ok -or $r.log -match 'winget|Winget' -or $r.error -match 'winget|No exact package') "$($r.error)"
-    $r = Op 'download.sha256' @{ url = 'https://raw.githubusercontent.com/dasehe/ittoolbox/main/ITToolBox.ps1.sha256' }; T 'download.sha256 (real download)' ($r.ok -and $r.log -match '[0-9A-Fa-f]{64}') "$($r.error) $($r.log)"
+    $r = Op 'download.sha256' @{ url = 'https://raw.githubusercontent.com/dasehe/ittoolbox/main/ITToolBox.ps1.sha256' }; T 'download.sha256 (real download)' ($r.ok -and (("$($r.log) " + (ConvertTo-Json -InputObject $r.result -Depth 4 -Compress)) -match '[0-9A-Fa-f]{64}')) (D $r)
 }
 
 if (Want 'scripts') {
     Write-Host "`n== script library ==" -ForegroundColor Cyan
-    $sc = @{ Name = 'zz-test Script'; Category = 'zz-test'; Engine = 'Any'; Source = 'Embedded'; Params = ''; Description = 'test'; Code = 'Write-Output "hello-from-zz-test"' }
+    $sc = @{ Name = 'zz-test Script'; Category = 'zz-test'; Engine = 'Any'; Source = 'Embedded'; Params = ''; Description = 'test'; Code = ('Write-Output "hello-from-zz-test"  # ' + [guid]::NewGuid().ToString('N')) }
     $r = Op 'script.save' @{ script = $sc } ; T 'script.save (new, trusted)' $r.ok (D $r)
     $s2 = State; T 'script in state' (@($s2.scripts | Where-Object { $_.Name -eq 'zz-test Script' }).Count -eq 1)
     $r = Op 'script.get' @{ name = 'zz-test Script' }; T 'script.get returns the code' ($r.ok -and ($r.result | ConvertTo-Json -Depth 5) -match 'hello-from-zz-test') $r.error
     $r = Op 'script.run' @{ names = @('zz-test Script'); engine = 'Any' } ; T 'script.run executes it' ($r.ok -and $r.log -match 'hello-from-zz-test') "$($r.error) $($r.log)"
-    $r = Op 'script.adhoc' @{ code = 'Write-Output ("sum=" + (1+2))'; engine = 'Any'; params = '' } ; T 'script.adhoc' ($r.ok -and $r.log -match 'sum=3') "$($r.error) $($r.log)"
+    $r = Op 'script.adhoc' @{ code = ('Write-Output ("sum=" + (1+2))  # ' + [guid]::NewGuid().ToString('N')); engine = 'Any'; params = '' } ; T 'script.adhoc' ($r.ok -and $r.log -match 'sum=3') "$($r.error) $($r.log)"
     $r = Op 'script.run' @{ names = @('zz-test Script'); engine = '5.1' } ; T 'script.run with Windows PowerShell 5.1' ($r.ok -and $r.log -match 'hello-from-zz-test') "$($r.error) $($r.log)"
     $r = Op 'script.save' @{ script = $sc } ; T 'script.save duplicate name refused' (-not $r.ok)
     $r = Op 'script.delete' @{ names = @('zz-test Script') }; T 'script.delete' $r.ok $r.error
