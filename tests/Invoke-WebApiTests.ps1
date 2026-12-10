@@ -107,6 +107,15 @@ if ($Group -contains 'shapes') {
         Write-Host ("  $k = " + $x.Substring(0, [Math]::Min(500, $x.Length))) -ForegroundColor DarkGray
     }
 }
+if ($Group -contains 'dbg2') {
+    foreach ($hdr in @{}, @{ 'X-ITB' = '1' }) {
+        foreach ($ct in 'application/json', 'text/plain') {
+            $code = 0; $b = ''
+            try { $x = Invoke-WebRequest "$Base/api/run" -Method Post -Body '{"op":"nonexistent"}' -ContentType $ct -Headers $hdr -WebSession $Sess -UseBasicParsing -ErrorAction Stop; $code = [int]$x.StatusCode; $b = $x.Content } catch { if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode; $b = (New-Object IO.StreamReader($_.Exception.Response.GetResponseStream())).ReadToEnd() } else { $b = $_.Exception.Message } }
+            Write-Host ("  hdr=" + ($hdr.Keys -join ',') + " ct=$ct -> $code $b")
+        }
+    }
+}
 if ($Group -contains 'dbg') {
     $r = Post '/api/run' @{ op = 'script.save'; args = @{ script = @{ Name = 'zz-test Dbg'; Category = 'zz'; Engine = 'Any'; Source = 'Embedded'; Params = ''; Description = ''; Code = 'Write-Output 1' } } }
     Write-Host ("  run: " + (ConvertTo-Json -InputObject $r -Compress -Depth 3))
@@ -209,7 +218,7 @@ if (Want 'data') {
     T 'exported JSON parses and contains the app' (($json | ConvertFrom-Json) -and $json -match 'zz-test DApp')
     $r = Op 'app.delete' @{ ids = @('https://example.com/zz-d.exe') }; T 'delete the app' $r.ok
     $s2 = State; T 'app is gone' (@($s2.apps | Where-Object { $_.Name -eq 'zz-test DApp' }).Count -eq 0)
-    $r = Op 'data.import' @{ name = 'zz.json'; text = $json; sections = @('apps') } -Default 'A'
+    $r = Op 'data.import' @{ name = 'zz.json'; text = $json; sections = @('apps') } -Answers @('A', 'YES')
     T 'data.import restores it' $r.ok (D $r)
     $s2 = State; T 'imported app is back' (@($s2.apps | Where-Object { $_.Name -eq 'zz-test DApp' }).Count -eq 1) (D $r)
     $r = Op 'app.delete' @{ ids = @('https://example.com/zz-d.exe') }
