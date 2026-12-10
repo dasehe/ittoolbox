@@ -1,7 +1,7 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    ITToolBox v4.39.0
+    ITToolBox v4.39.1
 .DESCRIPTION
     Modular software management tool for Windows.
     Compatible with PowerShell 5.1 and PowerShell 7+.
@@ -61,6 +61,10 @@
                    Description, Code }
       Older exports (AppsConfig only, a single "List", or a bare array of apps)
       are accepted as well.
+
+    CHANGELOG v4.39.1:
+      FIX   Web task log: "Starting a separate process for this task..." (and its error) now follow the language.
+      FIX   NetAgent module menu: says so when the loaded version is a local copy that is not published as a tag yet.
 
     CHANGELOG v4.39.0:
       CHG   The source is English only. The Spanish words the program used to understand while typing (yes / no / none,
@@ -839,7 +843,7 @@ try {
 try { $Host.UI.RawUI.BackgroundColor = "Black" } catch {}
 Clear-Host
 
-$SCRIPT_VERSION    = "4.39.0"
+$SCRIPT_VERSION    = "4.39.1"
 $script:CliArgs    = @($args)                # command line (-UI -Port N -Lan -NoBrowser -UISelfTest), read by Module 16
 $ScriptPath        = $PSCommandPath          # Path to this script (for self-modification)
 $script:AppsConfig = @()                     # App database (in memory)
@@ -10401,7 +10405,7 @@ function NA-SaveState {
 # The module must declare the same API ($script:NA_ModuleApi). State and persistence stay above.
 $script:NA_ModuleFile   = 'ITToolBox.NetAgent.ps1'
 $script:NA_ModuleSha256 = '547805274D27F537161A4E7013A18F5259ED3DCD6E9916DE6F8B134DF71BA1EC'
-$script:NA_ModuleHashes = [ordered]@{ 'v4.39.0' = '547805274D27F537161A4E7013A18F5259ED3DCD6E9916DE6F8B134DF71BA1EC'; 'v4.38.1' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.38.0' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.3' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.2' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.1' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.0' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.36.0' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.35.0' = '7DC27737042B885660A40F031F62A3F998A103419FEF5285B119073A61B22952'; 'v4.34.1' = 'B415F525BEE04C55131BF2AAB42737BA22123FD79BB49D9F138D487966F82315'; 'v4.34.0' = 'B415F525BEE04C55131BF2AAB42737BA22123FD79BB49D9F138D487966F82315' }
+$script:NA_ModuleHashes = [ordered]@{ 'v4.39.1' = '547805274D27F537161A4E7013A18F5259ED3DCD6E9916DE6F8B134DF71BA1EC'; 'v4.39.0' = '547805274D27F537161A4E7013A18F5259ED3DCD6E9916DE6F8B134DF71BA1EC'; 'v4.38.1' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.38.0' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.3' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.2' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.1' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.37.0' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.36.0' = '2B0E53DFEAC64D38693F87AF38D98F6C26CD27A0FCAC46162B4587E929B03D17'; 'v4.35.0' = '7DC27737042B885660A40F031F62A3F998A103419FEF5285B119073A61B22952'; 'v4.34.1' = 'B415F525BEE04C55131BF2AAB42737BA22123FD79BB49D9F138D487966F82315'; 'v4.34.0' = 'B415F525BEE04C55131BF2AAB42737BA22123FD79BB49D9F138D487966F82315' }
 $script:NA_ApiVersion   = 1
 $script:NA_ModuleMinTag = '4.34.0'
 $script:NA_ModuleBase   = 'https://raw.githubusercontent.com/dasehe/ittoolbox'
@@ -10565,6 +10569,9 @@ function Show-NetAgentModuleMenu {
     Write-Host ""
     $tags = @()
     try { $tags = @(Get-NetAgentTags -Max 3 -Refresh) } catch { Show-Message "Could not read the versions from GitHub: $("$($_.Exception.Message)".Split("`n")[0])" 'Warning' }
+    if ($script:NA_Loaded -and $tags.Count -gt 0 -and @($script:NA_TagList) -notcontains $script:NA_ModuleTag) {
+        Write-Host "  Loaded version $($script:NA_ModuleTag) is not published yet (local copy)." -ForegroundColor Yellow
+    }
     for ($i = 0; $i -lt $tags.Count; $i++) {
         $t = $tags[$i]; $marks = @()
         if ($t.Latest) { $marks += 'latest published' }
@@ -11114,7 +11121,7 @@ $script:AI_TrActive  = $false
 # that is downloaded from the tag of THIS version, checked against the SHA-256 pinned below
 # (written by tools/build.ps1) and cached in the ITToolBox folder. A folder "i18n" next to the
 # script is used first (hash checked). Anything not in the pack stays in English.
-$script:I18N_PackSha  = [ordered]@{ 'es-ES' = '0E7BA0B4A5BF3BA69B340470B17DBF0265938E28CF124574AC00F58C5602C95A'; 'es-ES.netagent' = '200E0793A9DA857F1279EC480394748891DCA37BF25D998D99A19961354CEB1C' }
+$script:I18N_PackSha  = [ordered]@{ 'es-ES' = '018C9A49CDA81C34805D0E3D44923D20BD8FED4E3B4D8D0B34106CA82FF8094D'; 'es-ES.netagent' = '200E0793A9DA857F1279EC480394748891DCA37BF25D998D99A19961354CEB1C' }
 $script:I18N_PackBase = 'https://raw.githubusercontent.com/dasehe/ittoolbox'
 $script:AI_PackFail   = @{}
 
@@ -17944,10 +17951,10 @@ function UI-SpawnWorker {
         catch { $p = Start-Process -FilePath $exe -ArgumentList $argText -PassThru -ErrorAction Stop -RedirectStandardOutput (Join-Path (UI-TempDir) "itb_w_$($Job.Id).out") -RedirectStandardError (Join-Path (UI-TempDir) "itb_w_$($Job.Id).err") }
         $r = $script:UI_Sync.Running[$Job.Id]; if ($r) { $r.Worker = $true; $r.Proc = $p }
         if ($p) { Register-ItbChild -ProcId $p.Id }
-        UI-JobAdd $Job ' Starting a separate process for this task...' 'DarkGray'
+        UI-JobAdd $Job (AI-Tr ' Starting a separate process for this task...') 'DarkGray'
         return $true
     } catch {
-        UI-JobAdd $Job (' Could not start a separate process: ' + $_.Exception.Message) 'Yellow'
+        UI-JobAdd $Job ((AI-Tr ' Could not start a separate process: {0}').Replace('{0}', $_.Exception.Message)) 'Yellow'
         return $false
     } finally { foreach ($k in $old.Keys) { [Environment]::SetEnvironmentVariable($k, $old[$k]) } }
 }

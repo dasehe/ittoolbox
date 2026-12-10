@@ -2038,7 +2038,10 @@
 ["SHA-256 checked.", "SHA-256 comprobado."],
 ["Your data was copied into the new version ({0} sections).", "Tus datos se copiaron a la nueva versi\u00f3n ({0} secciones)."],
 ["ITToolBox updated: v{0} -> {1}. Backup: {2}", "ITToolBox actualizado: v{0} -> {1}. Copia: {2}"],
-["This PC is an Orchestrator: after restarting, open Remote Box and update the agent PCs ([U]) to push the new version.", "Este equipo es Orquestador: tras reiniciar, abre Remote Box y actualiza los equipos agente ([U]) para enviarles la nueva versi\u00f3n."]
+["This PC is an Orchestrator: after restarting, open Remote Box and update the agent PCs ([U]) to push the new version.", "Este equipo es Orquestador: tras reiniciar, abre Remote Box y actualiza los equipos agente ([U]) para enviarles la nueva versi\u00f3n."],
+["Starting a separate process for this task...", "Iniciando un proceso aparte para esta tarea..."],
+["Could not start a separate process: {0}", "No se pudo iniciar un proceso aparte: {0}"],
+["Loaded version {0} is not published yet (local copy).", "La version cargada {0} aun no esta publicada (copia local)."]
 ],
 "web": [
 ["Local network", "Red local"],

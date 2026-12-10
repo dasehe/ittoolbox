@@ -3,6 +3,10 @@
 Detailed history copied from the header of `ITToolBox.ps1`. Summary in Spanish: [docs/Documentacion.md](docs/Documentacion.md#6-historial-de-versiones-resumen).
 
 ```text
+CHANGELOG v4.39.1:
+  FIX   Web task log: "Starting a separate process for this task..." (and its error) now follow the language.
+  FIX   NetAgent module menu: says so when the loaded version is a local copy that is not published as a tag yet.
+
 CHANGELOG v4.39.0:
   CHG   The source is English only. The Spanish words the program used to understand while typing (yes / no / none,
         intent routing of the AI assistant, data-section names, NetAgent natural-language commands and slash command

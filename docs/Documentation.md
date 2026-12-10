@@ -1,8 +1,8 @@
-# ITToolBox v4.39.0 - Product documentation and user manual
+# ITToolBox v4.39.1 - Product documentation and user manual
 
 **Language:** English · [Español (España)](Documentacion.md)
 
-> Documented version: **4.39.0** (script `ITToolBox.ps1` on GitHub `dasehe/ittoolbox`). This document is updated with every new version.
+> Documented version: **4.39.1** (script `ITToolBox.ps1` on GitHub `dasehe/ittoolbox`). This document is updated with every new version.
 
 ---
 
@@ -353,6 +353,7 @@ Conventions: in lists, **number** = tick / untick, **T** = all, action letter = 
 
 | Version | Main changes |
 |---|---|
+| **4.39.1** | Web task log line "Starting a separate process" translated; NetAgent module menu flags an unpublished local version. |
 | **4.39.0** | The source is English only: the Spanish input words (yes/no, intent routing, section names, NetAgent commands) live in the `vocab` of the language packs; NetAgent slash commands are English. |
 | **4.38.1** | The web TrustedHosts question also appears when the WinRM service was stopped (it is started first). |
 | **4.38.0** | **Update ITToolBox** (console `[S]` > `[3]`, web Settings): downloads the latest tag's `ITToolBox.ps1`, checks `ITToolBox.ps1.sha256`, copies all data sections of the current script into it, keeps a backup in `<data folder>\backups` and swaps the file; restart to use it. Orchestrator: update the agents from Remote Box afterwards; Agent PCs are refused. |

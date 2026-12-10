@@ -1844,10 +1844,10 @@ function UI-SpawnWorker {
         catch { $p = Start-Process -FilePath $exe -ArgumentList $argText -PassThru -ErrorAction Stop -RedirectStandardOutput (Join-Path (UI-TempDir) "itb_w_$($Job.Id).out") -RedirectStandardError (Join-Path (UI-TempDir) "itb_w_$($Job.Id).err") }
         $r = $script:UI_Sync.Running[$Job.Id]; if ($r) { $r.Worker = $true; $r.Proc = $p }
         if ($p) { Register-ItbChild -ProcId $p.Id }
-        UI-JobAdd $Job ' Starting a separate process for this task...' 'DarkGray'
+        UI-JobAdd $Job (AI-Tr ' Starting a separate process for this task...') 'DarkGray'
         return $true
     } catch {
-        UI-JobAdd $Job (' Could not start a separate process: ' + $_.Exception.Message) 'Yellow'
+        UI-JobAdd $Job ((AI-Tr ' Could not start a separate process: {0}').Replace('{0}', $_.Exception.Message)) 'Yellow'
         return $false
     } finally { foreach ($k in $old.Keys) { [Environment]::SetEnvironmentVariable($k, $old[$k]) } }
 }
